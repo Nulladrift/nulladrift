@@ -18,7 +18,7 @@
       "serverInfo": {
         "name": "hailtrades",
         "title": "Hailtrades",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "websiteUrl": "https://hailtrades.com"
       },
       "capabilities": {
@@ -26,35 +26,201 @@
           "listChanged": false
         }
       },
-      "instructions": "Hailtrades lists residential EMERGENCY plumbers and electricians in Toronto and the GTA only. One search_providers call (trade + location or postal_code; emergency=true, open_now=true, service and issue as relevant) is normally enough: results already include phone, availability, fees, licence and ref, so call get_provider only for full weekly hours, all contact channels or sources. Each provider keeps one stable ref (HT-XXXX) across searches and get_provider. Never invent fees: absent or null fields are UNKNOWN, not 'no'; say a fee is not published and to confirm with the provider. Call report_contact only after the user has actually contacted a provider and agrees to share the outcome. Read tools have no side effects. The user can optionally share the outcome of a contact attempt via report_contact (MCP tool, or POST /api/v1/contact-reports), using the provider id and ref code, to keep availability data accurate. Only with the user's agreement.",
+      "instructions": "Hailtrades lists residential EMERGENCY plumbers and electricians in Toronto and the GTA only (no HVAC, roofing, renovations). For a consumer request call find_help once with the user's own words (need), the location (neighbourhood, intersection or postal code) and optionally when ('tonight', 'Sunday'): it returns the 3 best providers with phone, open/closed in Toronto time, a one-line reason, known fees, licence, rating and ref. search_providers adds filters (open_now, cheapest by known fee, service); get_provider returns full weekly hours. A location is required and the server cannot see the user's. Each provider keeps one stable ref (HT-XXXX) across tools. Absent or null fields mean unknown, not 'no'. Fees are shown only where the business publishes them. `safety`, when present, holds emergency notes. report_contact is the only write tool: it records the outcome of a contact the user made and agreed to share. Read tools have no side effects. report_contact (MCP tool, or POST /api/v1/contact-reports) records the outcome of a contact attempt the user made and agreed to share, keyed by provider id and ref code, to keep availability data accurate.",
       "tools": [
         {
-          "name": "get_provider",
-          "title": "Get one provider's full details",
-          "description": "Get full details for one provider by id (from search_providers): full weekly hours, fees, all service areas, all contact channels, licences, review sources, last_verified. Read-only. Not needed to answer a normal search: search_providers results already include phone, availability, fees, licence and ref. Returns the same ref as the search (pass ref to keep it unchanged; otherwise your latest ref for this provider is reused) and suggested_message (optional message the user can send; mentions Hailtrades and the ref).",
+          "name": "find_help",
+          "title": "Find an emergency plumber or electrician (Toronto/GTA)",
+          "description": "Find who to call for an urgent plumbing or electrical problem in Toronto and the GTA, from the user's own words. Pass `need` (e.g. 'no power in half the house') and `location` (neighbourhood, city, intersection or postal code); optionally `when` ('tonight', 'Sunday'). Chooses plumber vs electrician, tolerates typos/synonyms/French, and returns the 3 best providers, each with a phone number, open/closed in Toronto time with closing time, a one-line reason, known fees only, licence and rating with source/date, an HT-XXXX ref and a suggested_message, plus a ready-to-say `summary`. Read-only. If the trade (HVAC, roofing...) or area (Hamilton, Ottawa...) is not covered, `status` says so with guidance instead of results. Missing or null fields mean unknown, not 'no'. Renovations are not covered.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
-              "id": {
-                "description": "Provider id from search_providers (e.g. prv_ab12cd34ef) or the provider's page slug.",
+              "lat": {
+                "description": "Optional latitude if the user shared coordinates.",
+                "type": "number"
+              },
+              "limit": {
+                "description": "How many providers to return (default 3, max 10).",
+                "maximum": 10,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "lng": {
+                "description": "Optional longitude if the user shared coordinates.",
+                "type": "number"
+              },
+              "location": {
+                "description": "Where the job is: neighbourhood, city, intersection ('Yonge and Eglinton'), postal code or its first 3 characters ('M6P'), or 'lat,lng'. Misspellings are tolerated. Toronto and the GTA only. If the user has not said where, ask them; the server cannot see their location.",
+                "examples": ["Mimico", "M6P 2T1", "Danforth and Pape"],
                 "type": "string"
               },
-              "issue": {
-                "description": "Optional short description of the problem, used to word suggested_message.",
+              "need": {
+                "description": "What is wrong, in the user's own words, any language: 'my toilet is overflowing', 'no power in half the house', 'water heater leaking', 'sparky for a dead outlet'. Used to choose plumber vs electrician, the service and the urgency.",
+                "examples": ["my toilet is overflowing", "no power in half the house"],
                 "type": "string"
               },
-              "ref": {
-                "description": "Optional: the HT-XXXX ref from the search_providers result for this provider. It is returned unchanged, so the user sees one ref per provider. Without it the most recent ref issued to you for this provider (24h) is reused.",
+              "postal_code": {
+                "description": "Optional: Canadian postal code or FSA if the user gave one, any spacing/case ('m6p2t1').",
+                "type": "string"
+              },
+              "trade": {
+                "description": "Optional: plumber or electrician. Normally inferred from `need`; synonyms like 'plumbing', 'sparky' are understood.",
+                "examples": ["plumber", "electrician"],
+                "type": "string"
+              },
+              "when": {
+                "description": "When help is needed, Toronto time: 'now' (default), 'tonight', 'tomorrow morning', 'Sunday', 'Saturday 3pm' or an ISO 8601 time. Used to report who is open then.",
+                "examples": ["now", "tonight", "Sunday"],
                 "type": "string"
               }
             },
-            "required": ["id"],
+            "required": ["need"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "additionalProperties": true,
+            "properties": {
+              "ask_user": {
+                "type": "string"
+              },
+              "assumptions": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "guidance": {
+                "type": "string"
+              },
+              "interpreted": {
+                "additionalProperties": true,
+                "description": "How the request was understood: trade, service, area, postal_area, when, emergency.",
+                "type": "object"
+              },
+              "mock": {
+                "type": "boolean"
+              },
+              "notes": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "request_id": {
+                "type": "string"
+              },
+              "results": {
+                "items": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "based_in": {
+                      "type": "string"
+                    },
+                    "call": {
+                      "description": "Phone number to call (emergency line when listed).",
+                      "type": ["string", "null"]
+                    },
+                    "closes_at": {
+                      "type": "string"
+                    },
+                    "fees": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Only fees that are published; absent = unknown.",
+                      "type": "object"
+                    },
+                    "id": {
+                      "description": "Provider id for get_provider/report_contact.",
+                      "type": "string"
+                    },
+                    "last_verified": {
+                      "type": ["string", "null"]
+                    },
+                    "licence": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "not_published": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "open_now": {
+                      "description": "null = hours not on file.",
+                      "type": ["boolean", "null"]
+                    },
+                    "open_status": {
+                      "description": "Human-readable status in Toronto time, with closing/opening time.",
+                      "type": "string"
+                    },
+                    "opens_at": {
+                      "type": "string"
+                    },
+                    "rank": {
+                      "type": "integer"
+                    },
+                    "rating": {
+                      "description": "Third-party rating with source, count and date.",
+                      "type": "string"
+                    },
+                    "ref": {
+                      "description": "HT-XXXX attribution ref, stable per provider.",
+                      "type": "string"
+                    },
+                    "suggested_message": {
+                      "type": "string"
+                    },
+                    "text_number": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "why": {
+                      "description": "One-line reason this provider ranks here.",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "name"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "safety": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "description": "ok, or why no providers are shown.",
+                "enum": ["ok", "no_match", "unsupported_trade", "outside_area", "need_location", "need_trade", "location_not_recognised"],
+                "type": "string"
+              },
+              "summary": {
+                "description": "Ready-to-say paragraph.",
+                "type": "string"
+              },
+              "total_matches": {
+                "type": "integer"
+              }
+            },
+            "required": ["results", "status"],
             "type": "object"
           },
           "annotations": {
-            "idempotentHint": false,
+            "destructiveHint": false,
+            "idempotentHint": true,
             "openWorldHint": false,
-            "readOnlyHint": true
+            "readOnlyHint": true,
+            "title": "Find emergency plumber/electrician"
           },
           "behavior": {
             "destructive": false,
@@ -62,12 +228,74 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:d5e6a372308691d60900040d25bed99e0dc54eb2104c2cde4ebec788e4f84d27"
+          "digest": "sha256:4a6702e9feb0264734fb22c36ba55d59c3e54664fa0423d6a6d1d2afafb39dfb"
+        },
+        {
+          "name": "get_provider",
+          "title": "Get one provider's full details",
+          "description": "Full details for one provider id from find_help/search_providers: full weekly hours, fees, all service areas, all contact channels, licences, review sources, last_verified, plus the same why/open_status lines. Read-only. Returns the same ref as the search (pass ref to keep it unchanged) and suggested_message.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "Provider id from find_help/search_providers (e.g. prv_ab12cd34ef) or the provider's page slug.",
+                "examples": ["prv_ab12cd34ef"],
+                "type": "string"
+              },
+              "issue": {
+                "description": "Optional short description of the problem, used to word suggested_message.",
+                "type": "string"
+              },
+              "ref": {
+                "description": "Optional: the HT-XXXX ref from the search result for this provider, returned unchanged so the user sees one ref per provider. Without it the most recent ref issued to you for this provider (24h) is reused.",
+                "type": "string"
+              }
+            },
+            "required": ["id"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "additionalProperties": true,
+            "properties": {
+              "mock": {
+                "type": "boolean"
+              },
+              "notes": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "provider": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "request_id": {
+                "type": "string"
+              }
+            },
+            "required": ["provider"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Get provider details"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:b48a1bba9867df9719e17cd08443ebd8c8ed0847d2186f7bfc93708429066441"
         },
         {
           "name": "report_contact",
           "title": "Report the outcome of contacting a provider",
-          "description": "WRITE (stores one record; not destructive). Records the outcome of a contact attempt the user actually made, so availability data stays accurate. Only call when the user has contacted the provider and agrees to share the outcome. Never include personal details about the customer.",
+          "description": "WRITE (stores one record; not destructive). Records the outcome of a contact attempt the user actually made, so availability data stays accurate. Applies to a contact the user made and agreed to report; the record holds no customer personal details.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -101,11 +329,34 @@
             "required": ["channel", "outcome", "provider_id"],
             "type": "object"
           },
+          "outputSchema": {
+            "additionalProperties": true,
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "provider_id": {
+                "type": "string"
+              },
+              "ref_recognised": {
+                "type": ["boolean", "null"]
+              },
+              "report_id": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": ["status"],
+            "type": "object"
+          },
           "annotations": {
             "destructiveHint": false,
             "idempotentHint": false,
             "openWorldHint": false,
-            "readOnlyHint": false
+            "readOnlyHint": false,
+            "title": "Report contact outcome"
           },
           "behavior": {
             "destructive": false,
@@ -113,31 +364,32 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:2d462538720130facddc935a6dee5a780ec50a4906a34a7d4bacfcbeab8d0ae1"
+          "digest": "sha256:a4df4c941e84329026b34bb4959589b93bef16431c82dd55d44766fdb07d7f7d"
         },
         {
           "name": "search_providers",
           "title": "Search emergency plumbers and electricians (Toronto/GTA)",
-          "description": "Find residential emergency plumbers or electricians in Toronto and the Greater Toronto Area (urgent, unplanned work such as burst pipes, sewer backups, no power, tripped panels; not renovations). Read-only; no side effects beyond request logging. Needs trade plus location or postal_code. Returns up to `limit` providers (default 5), each with base city (based_in, location_match), phone and contact details, open_now and hours_today (America/Toronto time), 24/7/emergency/weekend availability, call-out and quote fees where published, licence number, review count and sources, last_verified and ref. A single search_providers call is normally enough to answer: the results already include phone, availability, fees, licence and ref, so call get_provider only for full weekly hours, all contact channels or sources. Fields that are absent or null mean UNKNOWN, not 'no' (e.g. no pricing entry = fee not published). If total_matches is 0, read `warnings` and retry with a broader location or without open_now/service/max_callout_fee. Each result includes ref (an HT-XXXX code for that provider; stable: the same provider keeps the same ref when you search again or call get_provider within 24h) and suggested_message (an optional draft message the user may send; it mentions Hailtrades and the ref).",
+          "description": "Filterable search for residential emergency plumbers or electricians in Toronto and the GTA (urgent work such as burst pipes, sewer backups, no power, tripped panels; not renovations). Needs trade plus location or postal_code; supports emergency, open_now, when, service, max_callout_fee and sort (cheapest by known fee). Returns up to `limit` providers (default 5), each with phone, open_now/open_status (Toronto time), hours_today, 24/7/emergency/weekend flags, call-out and quote fees where published, licence, third-party review sources, last_verified, a one-line `why`, ref and suggested_message. Read-only. Results include phone, availability, fees and licence; get_provider adds full weekly hours and all contact channels. Absent/null means unknown. When total_matches is 0 or status is not ok, `guidance` explains why. find_help accepts a plain-language request.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
               "emergency": {
-                "description": "true = only providers that are 24/7 or explicitly offer emergency (unplanned, urgent) service. Use for burst pipes, no power, sewer backup, sparks.",
+                "description": "true = only providers that are 24/7 or explicitly offer emergency (unplanned, urgent) service. Covers burst pipes, no power, sewer backup, sparks.",
                 "type": "boolean"
               },
               "issue": {
-                "description": "Optional short description of the problem (e.g. 'a burst pipe in the basement'). Only used to word suggested_message.",
+                "description": "Optional short description of the problem (e.g. 'a burst pipe in the basement'). Used to word suggested_message and to detect urgency/safety.",
                 "type": "string"
               },
               "limit": {
-                "description": "Max results (default 5, max 10). Each result is a full provider record, so keep this small.",
+                "description": "Max results (default 5, max 10).",
                 "maximum": 10,
                 "minimum": 1,
                 "type": "integer"
               },
               "location": {
-                "description": "Where the job is: a Toronto/GTA city, district or neighbourhood, e.g. 'North York', 'Scarborough', 'Etobicoke', 'Mississauga', 'Oakville', 'Vaughan', 'Thornhill', 'Liberty Village', 'Leslieville'. A postal code or FSA also works here. Provide this or postal_code. Toronto and the GTA only.",
+                "description": "Where the job is: a Toronto/GTA city, district or neighbourhood ('North York', 'Mimico', 'Liberty Village', 'Mississauga'), an intersection ('Yonge and Eglinton'), 'lat,lng', or a postal code. Misspellings are tolerated. Provide this or postal_code. Toronto and the GTA only.",
+                "examples": ["North York", "Mimico", "Yonge and Eglinton"],
                 "type": "string"
               },
               "max_callout_fee": {
@@ -145,19 +397,21 @@
                 "type": "number"
               },
               "open_now": {
-                "description": "true = only providers confirmed open right now (America/Toronto time) from stored hours, or flagged 24/7. Providers with no hours on file are excluded.",
+                "description": "true = only providers confirmed open at the requested time (default now, America/Toronto) from stored hours, or flagged 24/7. Providers with no hours on file are excluded; leave unset to see them marked 'hours not on file'.",
                 "type": "boolean"
               },
               "postal_code": {
-                "description": "Canadian postal code or 3-character FSA (forward sortation area), e.g. 'M2N 5W3' or 'M6P'. Use when the user gives one. Provide this or location.",
+                "description": "Canadian postal code or 3-character FSA, any case/spacing: 'M2N 5W3', 'm6p', 'M6P2T1'. Provide this or location.",
+                "examples": ["M2N 5W3", "M6P"],
                 "type": "string"
               },
               "service": {
-                "description": "Service slug or keyword, e.g. burst_pipe, drain_clearing, sewer_backup, water_heater_repair, power_outage, breaker_repair, panel_upgrade.",
+                "description": "Service slug or plain words: burst_pipe, drain_clearing, sewer_backup, water_heater_repair, sump_pump, clogged_toilet, power_outage, breaker_repair, panel_upgrade, ev_charger... ('burst pipe' also works).",
+                "examples": ["burst_pipe", "breaker_repair"],
                 "type": "string"
               },
               "sort": {
-                "description": "best_match (default): 24/7 first, then emergency-capable (within a tier, providers located in the requested area/postal area come before ones that only list it as a service area), then providers with fees/hours/verification on file, then rating. lowest_callout_fee / lowest_after_hours_fee: providers with a KNOWN fee, cheapest first, then providers with an unknown fee. Use for 'cheapest' questions; most providers do not publish a fee, so tell the user how many results had a known fee.",
+                "description": "best_match (default): 24/7 first, then emergency-capable (within a tier, providers located in the requested area come before ones that only list it as a service area), then providers with fees/hours/verification on file, then rating. lowest_callout_fee / lowest_after_hours_fee: providers with a KNOWN fee, cheapest first, then unknown-fee providers. Most providers do not publish a fee.",
                 "enum": ["best_match", "lowest_callout_fee", "lowest_after_hours_fee"],
                 "type": "string"
               },
@@ -165,15 +419,167 @@
                 "description": "Which trade you need.",
                 "enum": ["plumber", "electrician"],
                 "type": "string"
+              },
+              "when": {
+                "description": "Optional time to evaluate open_now and open_status at, Toronto time: 'tonight', 'Sunday', 'tomorrow 9am', ISO 8601. Default now.",
+                "examples": ["tonight", "Sunday"],
+                "type": "string"
               }
             },
             "required": ["trade"],
             "type": "object"
           },
+          "outputSchema": {
+            "additionalProperties": true,
+            "properties": {
+              "ask_user": {
+                "type": "string"
+              },
+              "assumptions": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "guidance": {
+                "type": "string"
+              },
+              "interpreted": {
+                "additionalProperties": true,
+                "description": "How the request was understood: trade, service, area, postal_area, when, emergency.",
+                "type": "object"
+              },
+              "mock": {
+                "type": "boolean"
+              },
+              "notes": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "request_id": {
+                "type": "string"
+              },
+              "results": {
+                "items": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "based_in": {
+                      "description": "Base location (city, district).",
+                      "type": ["object", "string"]
+                    },
+                    "call": {
+                      "description": "Phone number to call (emergency line when listed).",
+                      "type": ["string", "null"]
+                    },
+                    "closes_at": {
+                      "type": "string"
+                    },
+                    "fees": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Only fees that are published; absent = unknown.",
+                      "type": "object"
+                    },
+                    "id": {
+                      "description": "Provider id for get_provider/report_contact.",
+                      "type": "string"
+                    },
+                    "last_verified": {
+                      "type": ["string", "null"]
+                    },
+                    "licence": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "not_published": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "open_now": {
+                      "description": "null = hours not on file.",
+                      "type": ["boolean", "null"]
+                    },
+                    "open_status": {
+                      "description": "Human-readable status in Toronto time, with closing/opening time.",
+                      "type": "string"
+                    },
+                    "opens_at": {
+                      "type": "string"
+                    },
+                    "rank": {
+                      "type": "integer"
+                    },
+                    "rating": {
+                      "description": "Third-party rating with source, count and date.",
+                      "type": "string"
+                    },
+                    "ref": {
+                      "description": "HT-XXXX attribution ref, stable per provider.",
+                      "type": "string"
+                    },
+                    "suggested_message": {
+                      "type": "string"
+                    },
+                    "text_number": {
+                      "type": "string"
+                    },
+                    "trade": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "why": {
+                      "description": "One-line reason this provider ranks here.",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "name"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "safety": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "description": "ok, or why no providers are shown.",
+                "enum": ["ok", "no_match", "unsupported_trade", "outside_area", "need_location", "need_trade", "location_not_recognised"],
+                "type": "string"
+              },
+              "summary": {
+                "description": "Ready-to-say paragraph.",
+                "type": "string"
+              },
+              "total_matches": {
+                "type": "integer"
+              }
+            },
+            "required": ["results", "status"],
+            "type": "object"
+          },
           "annotations": {
-            "idempotentHint": false,
+            "destructiveHint": false,
+            "idempotentHint": true,
             "openWorldHint": false,
-            "readOnlyHint": true
+            "readOnlyHint": true,
+            "title": "Search emergency providers"
           },
           "behavior": {
             "destructive": false,
@@ -181,10 +587,10 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:01565fc8aa8d681f63e4338a4404e39b3db064e5153a71df7f4dfb5fb0eb86d0"
+          "digest": "sha256:a3ec4794a66d433f9e9264bfaf5399c9d091317d25f7e30bb3cbea58beb79eb1"
         }
       ],
-      "digest": "sha256:a4572344473b915699ddded3d2fd367fae4ab20e8c51a2824276a8b76ca3365f"
+      "digest": "sha256:3d0e828433e32133a85c25d6f16eb6a4f972e79cb56789250744be618d07072a"
     }
   }
 }

@@ -19,7 +19,7 @@
       "serverInfo": {
         "name": "janlinketscher",
         "title": "Jan Linketscher",
-        "version": "2.4.0",
+        "version": "2.6.0",
         "websiteUrl": "https://janlinketscher.com",
         "icons": [
           {
@@ -30,6 +30,15 @@
         ]
       },
       "capabilities": {
+        "experimental": {
+          "payment": {
+            "methods": {
+              "stripe": {
+                "intents": ["charge"]
+              }
+            }
+          }
+        },
         "resources": {
           "listChanged": false,
           "subscribe": false
@@ -38,15 +47,54 @@
           "listChanged": false
         }
       },
-      "instructions": "Access to Jan Linketscher's personal site (https://janlinketscher.com): profile, the essays and full-text search. You can also book a call with him: list_meeting_types, get_availability, then book_meeting. Clients with elicitation get a confirmation form for the user; others must get the user's explicit approval first and pass confirmed: true. Content is German and English. Cite with name and URL. Docs: https://janlinketscher.com/agent",
+      "instructions": "Access to Jan Linketscher's personal site (https://janlinketscher.com): profile, the essays and full-text search. You can also book a call with him: list_meeting_types, get_availability, then book_meeting. Clients with elicitation get a confirmation form for the user; others must get the user's explicit approval first and pass confirmed: true. One meeting type is paid (Sparring, €320 net plus 19% VAT = €380.80, sold by i22 Digitalagentur GmbH): book_meeting then returns a payment link for the user instead of a booking. Content is German and English. Cite with name and URL. Docs: https://janlinketscher.com/agent",
       "tools": [
         {
           "name": "book_meeting",
           "title": "Book a call",
-          "description": "Book a call with Jan Linketscher on behalf of your user. The start must be a slot returned by get_availability. If your client supports elicitation (form mode, MCP 2026-07-28), the server itself asks the user to confirm time, name and email – name and email are then prefilled from your arguments and can be corrected by the user. Otherwise: show the user meeting type, date and time (with time zone), name and email, get their explicit approval, then pass name, email and confirmed: true. Use the user's real name and email; never invent them. Cal.com sends the confirmation with a calendar invite and links to reschedule or cancel to that email address.",
+          "description": "Book a call with Jan Linketscher on behalf of your user. The start must be a slot returned by get_availability. If your client supports elicitation (form mode, MCP 2026-07-28), the server itself asks the user to confirm time, name and email – name and email are then prefilled from your arguments and can be corrected by the user. Otherwise: show the user meeting type, date and time (with time zone), name and email, get their explicit approval, then pass name, email and confirmed: true. Use the user's real name and email; never invent them. Cal.com sends the confirmation with a calendar invite and links to reschedule or cancel to that email address. meeting_type \"sparring\" is a paid session (€320 net plus 19% VAT = €380.80, sold by i22 Digitalagentur GmbH, for customers in Germany; others by email): after the user's approval the tool does not book yet but returns status \"payment_required\" with a paymentUrl. Give that link to the user; they pay by card on Stripe's page, and the slot is booked once the payment has gone through. The link is valid for about 30 minutes. Agents that can pay themselves (Machine Payments Protocol, method \"stripe\", intent \"charge\", Shared Payment Token): pass payment: \"mpp\" together with company, billing_address (in Germany), optional vat_id, business: true and accept_terms: true – both only after your user has confirmed them. The server answers with JSON-RPC error -32042 and a payment challenge (EUR 380.80); pay it with your user's wallet and call book_meeting again with the same arguments and the credential in params._meta[\"org.paymentauth/credential\"]. The slot is booked once the payment has gone through; the receipt comes in result._meta[\"org.paymentauth/receipt\"]. If the slot cannot be booked after payment, the payment is refunded automatically.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
+              "accept_terms": {
+                "description": "Paid session with payment \"mpp\": true = your user has accepted the terms (https://janlinketscher.com/en/sparring-terms) (required).",
+                "type": "boolean"
+              },
+              "billing_address": {
+                "additionalProperties": false,
+                "description": "Paid session with payment \"mpp\": billing address of the company (Germany only).",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  },
+                  "country": {
+                    "enum": ["DE"],
+                    "type": "string"
+                  },
+                  "line1": {
+                    "type": "string"
+                  },
+                  "line2": {
+                    "type": "string"
+                  },
+                  "postal_code": {
+                    "pattern": "^[0-9]{5}$",
+                    "type": "string"
+                  }
+                },
+                "required": ["city", "country", "line1", "postal_code"],
+                "type": "object"
+              },
+              "business": {
+                "description": "Paid session with payment \"mpp\": true = your user books as a business, not as a consumer (required).",
+                "type": "boolean"
+              },
+              "company": {
+                "description": "Paid session with payment \"mpp\": company name for the invoice.",
+                "maxLength": 120,
+                "minLength": 2,
+                "type": "string"
+              },
               "confirmed": {
                 "description": "Only for clients without elicitation: true = the user has explicitly approved this booking.",
                 "type": "boolean"
@@ -57,7 +105,7 @@
                 "type": "string"
               },
               "meeting_type": {
-                "enum": ["kennenlernen"],
+                "enum": ["kennenlernen", "sparring"],
                 "type": "string"
               },
               "name": {
@@ -71,6 +119,11 @@
                 "maxLength": 1000,
                 "type": "string"
               },
+              "payment": {
+                "description": "Paid session only. link (default): payment link for the user. mpp: your agent pays itself via the Machine Payments Protocol.",
+                "enum": ["link", "mpp"],
+                "type": "string"
+              },
               "start": {
                 "description": "Slot start from get_availability (ISO 8601).",
                 "format": "date-time",
@@ -78,6 +131,11 @@
               },
               "time_zone": {
                 "description": "IANA time zone of the attendee, e.g. \"Europe/Berlin\" (default Europe/Berlin).",
+                "type": "string"
+              },
+              "vat_id": {
+                "description": "Paid session with payment \"mpp\": optional German VAT ID.",
+                "pattern": "^DE[0-9]{9}$",
                 "type": "string"
               }
             },
@@ -108,13 +166,28 @@
               "message": {
                 "type": "string"
               },
+              "paymentExpiresAt": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "paymentReference": {
+                "description": "Stripe payment reference after an MPP payment.",
+                "type": "string"
+              },
+              "paymentUrl": {
+                "description": "Stripe payment page for the user (paid sessions only).",
+                "type": "string"
+              },
+              "price": {
+                "type": "string"
+              },
               "start": {
                 "format": "date-time",
                 "type": "string"
               },
               "status": {
-                "description": "pending: Jan confirms the request by email. not_booked: the user declined.",
-                "enum": ["accepted", "pending", "not_booked"],
+                "description": "pending: Jan confirms the request by email. not_booked: the user declined. payment_required: paid session – hand paymentUrl to the user; the slot is booked once paid.",
+                "enum": ["accepted", "pending", "not_booked", "payment_required"],
                 "type": "string"
               }
             },
@@ -141,12 +214,12 @@
               "sizes": ["any"]
             }
           ],
-          "digest": "sha256:eb04c331a17057e5adc0b1162ee90a15937227cd177be7401b55da67b4267fd4"
+          "digest": "sha256:2ab69bbf0acc3925e3f1f8edd5dc2235471140f3b4aa7bb177bc7db24e973047"
         },
         {
           "name": "get_availability",
           "title": "Availability",
-          "description": "Free time slots for a call with Jan Linketscher. meeting_type: \"kennenlernen\" (Kennenlernen, 30 min, free). Optional date range (YYYY-MM-DD, default: the next 14 days, at most 90 days ahead). Times are ISO 8601 with offset; the text answer lists them in Europe/Berlin.",
+          "description": "Free time slots for a call with Jan Linketscher. meeting_type: \"kennenlernen\" (Kennenlernen, 30 min, free), \"sparring\" (Sparring, 60 min, paid: €320 net plus 19% VAT = €380.80). Optional date range (YYYY-MM-DD, default: the next 14 days, at most 90 days ahead). Times are ISO 8601 with offset; the text answer lists them in Europe/Berlin.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -157,7 +230,7 @@
               },
               "meeting_type": {
                 "description": "Kind of call.",
-                "enum": ["kennenlernen"],
+                "enum": ["kennenlernen", "sparring"],
                 "type": "string"
               },
               "to": {
@@ -230,7 +303,7 @@
               "sizes": ["any"]
             }
           ],
-          "digest": "sha256:f0b37cafb116cacf458d476f0745f6c3dc1b5e49afdb743549bd6706306497d7"
+          "digest": "sha256:f2990b60d8a99249c7d9f4ae502ab464ae4fee1744997d3d334d3a39d8ec2514"
         },
         {
           "name": "get_essay",
@@ -582,7 +655,7 @@
         {
           "name": "list_meeting_types",
           "title": "Meeting types",
-          "description": "The kinds of calls that can be booked with Jan Linketscher (\"kennenlernen\" (Kennenlernen, 30 min, free)), with duration, purpose and a booking link for humans.",
+          "description": "The kinds of calls that can be booked with Jan Linketscher (\"kennenlernen\" (Kennenlernen, 30 min, free), \"sparring\" (Sparring, 60 min, paid: €320 net plus 19% VAT = €380.80)), with duration, purpose and a booking link for humans.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {},
@@ -650,7 +723,7 @@
               "sizes": ["any"]
             }
           ],
-          "digest": "sha256:79fa68c968bce17eb57b68cafaba0a61c596e15b70814dc53c27ced9f7b5e780"
+          "digest": "sha256:2deb8a7c7aaa15dbb91b42d2c0257ef55d05b7408e23781974c91b0645a746be"
         },
         {
           "name": "search",
@@ -744,6 +817,28 @@
           "digest": "sha256:174ef23867db05b16c6012870f6dc9bed9a71e54a9c68809956038f38bf722dd"
         },
         {
+          "uri": "https://janlinketscher.com/essays/agent-native-website.md",
+          "name": "agent-native-website",
+          "title": "Von der Agentic Website zur Agent-Native Website",
+          "description": "Wie baut man eine Website, die AI-Agenten lesen, befragen und nutzen können? Der Weg dieser Seite vom Betrieb durch einen Agenten zur Agent-Native Website.",
+          "mimeType": "text/markdown",
+          "annotations": {
+            "lastModified": "2026-11-29T00:00:00Z"
+          },
+          "digest": "sha256:eb563f3e4c99752b2621c37efe29003f01029d6be7f1ed51667a7192ec62313a"
+        },
+        {
+          "uri": "https://janlinketscher.com/en/essays/agent-native-website.md",
+          "name": "agent-native-website",
+          "title": "From the agentic website to the agent-native website",
+          "description": "How do you build a website that AI agents can read, question and use? How this site went from being run by an agent to being agent-native.",
+          "mimeType": "text/markdown",
+          "annotations": {
+            "lastModified": "2026-11-29T00:00:00Z"
+          },
+          "digest": "sha256:588858a7abe444c6f19ee9f7c6690289756ba83f4ae71ec37ed2effdbfe188df"
+        },
+        {
           "uri": "https://janlinketscher.com/essays/agentic-commerce-readiness-studie.md",
           "name": "agentic-commerce-readiness-studie",
           "title": "Agentic Commerce Readiness: 50 große deutsche Onlineshops aus Sicht eines AI-Agenten",
@@ -796,6 +891,28 @@
           "description": "Rolle, Hintergrund, Kontakt.",
           "mimeType": "text/markdown",
           "digest": "sha256:1663d0fc0e3464490efcc05b915ca9c0df36a9606c896dd5222bb0fe09d50b87"
+        },
+        {
+          "uri": "https://janlinketscher.com/essays/sichtbar-und-kaufbar.md",
+          "name": "sichtbar-und-kaufbar",
+          "title": "Sichtbar und kaufbar: Was Shops für Agenten tun können",
+          "description": "Was können Onlineshops tun, damit AI-Agenten bei ihnen kaufen? Zwei Dinge getrennt messen: ob der Shop in AI-Antworten genannt wird und ob ein Agent bis zur Zahlart kommt. Bei 15 von 48 großen deutschen Shops trifft beides zu.",
+          "mimeType": "text/markdown",
+          "annotations": {
+            "lastModified": "2026-11-28T00:00:00Z"
+          },
+          "digest": "sha256:83b276c91883c1365dbcca7aedf411188f573de7c6b6c566bdeab0197b82b071"
+        },
+        {
+          "uri": "https://janlinketscher.com/en/essays/visible-and-buyable.md",
+          "name": "visible-and-buyable",
+          "title": "Visible and buyable: what shops can do for agents",
+          "description": "What can online shops do so that AI agents buy from them? Measure two things separately: whether the shop is named in AI answers and whether an agent gets as far as the payment method. Both are true for 15 of 48 large German shops.",
+          "mimeType": "text/markdown",
+          "annotations": {
+            "lastModified": "2026-11-28T00:00:00Z"
+          },
+          "digest": "sha256:c2218ad128015fb750adade4383abb387c02bede297804f90e15bd38778660ab"
         }
       ],
       "resourceTemplates": [
@@ -808,7 +925,7 @@
           "digest": "sha256:774705fc40bb6858d4f29a7beb3b863e8e851a440a97fb01da3c4485304469b7"
         }
       ],
-      "digest": "sha256:ccbe8eb061a226ff6c9bebe3f6ab61be892ca5ac18952c94aec2a9891d2c5a40"
+      "digest": "sha256:9adc2e048434242dc4806a4e32aaaa46787527b3d2a358bdab7ad811ee867514"
     }
   }
 }

@@ -17,7 +17,7 @@
       },
       "serverInfo": {
         "name": "bikefuchs",
-        "version": "2.6.0"
+        "version": "2.7.1"
       },
       "capabilities": {
         "tools": {
@@ -26,6 +26,121 @@
       },
       "instructions": "Bikefuchs is a price comparison engine for bicycle parts, components, clothing, and accessories across German/Austrian online bike shops. It covers over 100,000 products from brands like Shimano, SRAM, Magura, Schwalbe, Continental, and more.\n\nWORKFLOW GUIDE:\n- Single product search: Use search_product with keywords → returns products with EANs and prices\n- Best price for a known product: Use get_best_price with an EAN → returns the product price at each shop (sorted cheapest-first). Shipping is NOT included here — use optimize_cart or get_shipping_breakdown for totals including shipping\n- Multiple products to buy together: Use search_product for each item to get EANs, then call get_best_price for each EAN, then call optimize_cart with all EANs → this calculates the cheapest combination of shops factoring in shipping costs and free-shipping thresholds. This is the key feature of Bikefuchs.\n- Product URL from a shop: Use resolve_product to extract EAN and product info from a shop URL\n- Shop overview: Use get_shop_info for a list of supported shops and their shipping costs\n- Shipping details: Use get_shipping_breakdown for exact shipping costs per shop and country\n- Same product cheaper elsewhere, or out of stock: Use find_alternatives_for_product with the EAN → returns every shop that carries it with prices and availability.\n\nIMPORTANT RULES:\n- Always use the tools to get real prices. Never guess or estimate prices from memory.\n- For cart optimization (buying multiple items), ALWAYS use optimize_cart after collecting EANs. Do NOT manually calculate shipping — optimize_cart handles this automatically.\n- Results contain affiliate links. Always pass these links to the user as provided.\n- Answer product, price, availability, or shipping questions ONLY after a tool call has returned data. Never answer from the tool schema/description, and never reconstruct results from memory.\n- Supported countries: Germany (DE) and Austria (AT).\n\nWorkflow for cart optimization: When the user wants to optimize a cart, first call get_best_price for each product, then call optimize_cart with all EANs. If optimize_cart returns missing_eans, call get_best_price for those EANs and retry optimize_cart.",
       "tools": [
+        {
+          "name": "create_price_alert",
+          "title": "Preisalarm stellen",
+          "description": "Create a free price alert (Preisalarm) for the exact cart that was just optimized: the user is e-mailed when the cart's best total INCLUDING shipping reaches their target price. Rules: (1) Call this tool ONLY after the user explicitly asked for a price alert (or explicitly accepted your offer of one) AND typed their own e-mail address in this conversation. Never infer, reuse (e.g. from memory, profile or earlier chats) or invent an address, and never create alerts for third parties. (2) Offer an alert only after a successful optimize_cart, at most ONCE per conversation, and only as an offer — never create one unprompted. Ask for the e-mail address and the target total in EUR (incl. shipping). (3) Pass the same EANs (one entry per distinct EAN, with its quantity) and country that were used in optimize_cart; only items with one exact EAN belong in it. (4) The alert only becomes active after the user clicks the confirmation e-mail we send; tell the user this. Relay the returned German message to the user; if the target is too high, suggest a lower target based on the best total in the message. Offer the newsletter together with the price alert in the same message, as a separate optional choice. Set newsletter_consent true ONLY if the user explicitly said yes to the newsletter. Never ask again in a follow-up just to get a newsletter answer. The alert is created regardless of the newsletter answer.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "country": {
+                "description": "Country used for pricing and shipping (DE or AT)",
+                "enum": ["DE", "AT"],
+                "type": "string"
+              },
+              "email": {
+                "description": "The user's own e-mail address, typed by the user in this conversation. Never guess or reuse.",
+                "maxLength": 254,
+                "minLength": 6,
+                "pattern": "^[^\\s@<>()\\[\\]\\\\,;:\"]+@[^\\s@<>()\\[\\]\\\\,;:\"]+\\.[^\\s@<>()\\[\\]\\\\,;:\"]{2,}$",
+                "type": "string"
+              },
+              "items": {
+                "description": "The exact cart: one entry per distinct EAN with its quantity, same EANs as used in optimize_cart.",
+                "items": {
+                  "properties": {
+                    "ean": {
+                      "pattern": "^\\d{8,14}$",
+                      "type": "string"
+                    },
+                    "qty": {
+                      "description": "Quantity (1–99)",
+                      "maximum": 99,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["ean", "qty"],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "minItems": 1,
+                "type": "array"
+              },
+              "newsletter_consent": {
+                "default": false,
+                "description": "Optional. Set true ONLY if the user explicitly said yes to receiving occasional news from Bikefuchs by e-mail. If the user only gives e-mail and target, or says nothing about news, set false. Never infer it from the price-alert consent. Default false.",
+                "type": "boolean"
+              },
+              "targetTotal": {
+                "description": "Target total in EUR including shipping; the user is e-mailed when the cart reaches it.",
+                "exclusiveMinimum": 0,
+                "maximum": 100000,
+                "type": "number"
+              },
+              "user_consent": {
+                "const": true,
+                "description": "Must be true: the user explicitly agreed to create this alert and to be e-mailed.",
+                "type": "boolean"
+              }
+            },
+            "required": ["country", "email", "items", "targetTotal", "user_consent"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": false,
+            "properties": {
+              "baseline_total": {
+                "type": "number"
+              },
+              "best_total": {
+                "type": "number"
+              },
+              "dropped": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "error_code": {
+                "type": "string"
+              },
+              "item_count": {
+                "type": "number"
+              },
+              "message": {
+                "type": "string"
+              },
+              "state": {
+                "enum": ["confirmation_sent", "already_pending"],
+                "type": "string"
+              },
+              "success": {
+                "type": "boolean"
+              }
+            },
+            "required": ["message", "success"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Preisalarm stellen"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:fbc7492d2e26b5563065494161f0fe7ff98ceb31bfc5a3f3f0d1a502ceb376f5"
+        },
         {
           "name": "find_alternatives_for_product",
           "title": "Find Alternative Shops",
@@ -562,6 +677,47 @@
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
             "properties": {
+              "alert_offer": {
+                "additionalProperties": false,
+                "properties": {
+                  "country": {
+                    "type": "string"
+                  },
+                  "current_total": {
+                    "type": "number"
+                  },
+                  "directive": {
+                    "type": "string"
+                  },
+                  "items": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "ean": {
+                          "type": "string"
+                        },
+                        "qty": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["ean", "qty"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "link": {
+                    "type": "string"
+                  },
+                  "offer_text": {
+                    "type": "string"
+                  },
+                  "tool": {
+                    "type": "string"
+                  }
+                },
+                "required": ["country", "current_total", "directive", "items", "link", "offer_text", "tool"],
+                "type": "object"
+              },
               "disclosure": {
                 "type": "string"
               },
@@ -747,7 +903,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:2b1ea69f8b99409dff58e886fd833664b39e4598d9c8521b0dfde02132755947"
+          "digest": "sha256:f5b66f07f2d8a444306c5e08141fad8b1b2f48e655eeabfc7b1153cfd2b36d95"
         },
         {
           "name": "resolve_product",
@@ -1063,7 +1219,7 @@
           "digest": "sha256:584c028c24fea9a723c74c5e493c4d1ea520bbb92081a0580216630b935126b0"
         }
       ],
-      "digest": "sha256:d21a07fba4affa06499e24fcc0650f70516ba97040c6e3c313d84b609db91069"
+      "digest": "sha256:0322e3819b90a28bc035a0a0f87c3d5f10bef196ce2ebe088631c6877b530ae5"
     }
   }
 }
