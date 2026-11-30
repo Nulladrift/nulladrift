@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.15.0] - 2026-11-30
+
 Fixes from a security review of the CLI, the engine and the GitHub Action. Upgrading can make
 `check` report a few low changes once, each explained below; accept them with `nulladrift review`.
 
@@ -90,7 +94,6 @@ Fixes from a security review of the CLI, the engine and the GitHub Action. Upgra
 
 - **The Action's `sarif-file` output is a path a Windows runner can open.**
 - **The crawl branch now mirrors the crawl**, so pruned corpus files are deleted from it.
-
 ## [0.14.1] - 2026-11-30
 
 ### Fixed
