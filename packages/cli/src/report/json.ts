@@ -1,10 +1,35 @@
 /** Machine-readable output. The shape is part of the CLI's contract. */
+import { INVISIBLE_CHARACTERS } from "@nulladrift/core";
 import { VERSION } from "../lib/version";
 import type { ExitCode } from "../lib/exit";
 import type { AuditReport } from "./types";
 
+/*
+ * What `JSON.stringify` writes as it is, and a terminal or a viewer does not show as it is: DEL
+ * and the C1 controls, the line and paragraph separators, and every character that changes what
+ * a line appears to say (see INVISIBLE_CHARACTERS). It escapes the C0 controls and nothing else,
+ * so `check --json` piped to a terminal carried a server's 8-bit CSI (U+009B) and right-to-left
+ * overrides straight through: 41 of each from one hostile server, where the readable report had
+ * none. Found in a security review.
+ */
+const RAW_IN_JSON = new RegExp(`[\\u007F-\\u009F\\u2028\\u2029${INVISIBLE_CHARACTERS}]`, "gu");
+
+/**
+ * JSON text with those characters written as `\uXXXX` escapes instead. Only ever inside a string
+ * literal, since everything else `JSON.stringify` writes is ASCII, so a parser reads back exactly
+ * the value that was serialised; only what reaches a screen changes. A character outside the
+ * Basic Multilingual Plane becomes its surrogate pair, which is how JSON escapes one.
+ */
+export function escapeInvisibleJson(json: string): string {
+  return json.replace(RAW_IN_JSON, (character) => {
+    let escaped = "";
+    for (let unit = 0; unit < character.length; unit += 1) escaped += `\\u${character.charCodeAt(unit).toString(16).padStart(4, "0")}`;
+    return escaped;
+  });
+}
+
 export function renderJsonReport(report: AuditReport, exitCode: ExitCode): string {
-  return `${JSON.stringify(
+  const text = JSON.stringify(
     {
       schema: 1,
       tool: { name: "nulladrift", version: VERSION },
@@ -26,6 +51,8 @@ export function renderJsonReport(report: AuditReport, exitCode: ExitCode): strin
         unverified: (report.unverified ?? []).length,
         /** Read, but not in full. Part of the verdict (exit 2) unless --allow-partial. */
         partial: (report.partial ?? []).length,
+        /** Serve lists they do not declare. Pinned and compared like the rest; never part of the verdict. */
+        undeclared: (report.undeclared ?? []).length,
       },
       changes: report.changes.map((change) => ({
         kind: change.kind,
@@ -41,9 +68,13 @@ export function renderJsonReport(report: AuditReport, exitCode: ExitCode): strin
       steering: report.steering ?? [],
       violations: report.violations ?? [],
       unverified: report.unverified ?? [],
+      /** Why each unverified server is, where there is more to say than that a registry did not answer. */
+      unverifiedReasons: report.unverifiedReasons ?? {},
       partial: report.partial ?? [],
+      undeclared: report.undeclared ?? [],
     },
     null,
     2,
-  )}\n`;
+  );
+  return `${escapeInvisibleJson(text)}\n`;
 }

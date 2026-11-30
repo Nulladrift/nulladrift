@@ -1,8 +1,8 @@
 /** `nulladrift telemetry <on|off|status>`, and the one-time offer shown after `init`. */
 import { createInterface } from "node:readline/promises";
 import { EXIT_CLEAN, type ExitCode } from "../lib/exit";
-import { bold, dim, green } from "../lib/ui";
-import { telemetryEndpoint } from "../lib/meta";
+import { bold, dim, green, yellow } from "../lib/ui";
+import { telemetryEndpoint, telemetryEndpointProblem } from "../lib/meta";
 import { buildPayload, clearPreference, describePayload, ID_ROTATION_MS, isCi, readConfig, readPreference, writePreference } from "../telemetry";
 
 const ROTATION_DAYS = Math.round(ID_ROTATION_MS / (24 * 60 * 60 * 1_000));
@@ -16,6 +16,13 @@ const EXAMPLE = { changes: [], lockPath: "mcp.lock", serversChecked: 7, unreacha
 async function samplePayload(): Promise<string> {
   const { installId } = await readConfig();
   return describePayload(buildPayload(EXAMPLE, [], installId ?? "«minted when the first report is sent»"));
+}
+
+/** A refused endpoint says so, rather than reading as if none had been set. */
+function endpointStatus(): string {
+  const problem = telemetryEndpointProblem();
+  if (problem !== undefined) return yellow(`refused, nothing is sent: ${problem}`);
+  return telemetryEndpoint() ?? dim("none configured, nothing is sent");
 }
 
 function privacyNotes(): string[] {
@@ -86,7 +93,7 @@ export async function runTelemetry(subcommand: string | undefined): Promise<Exit
       process.stdout.write(
         [
           `telemetry: ${config.telemetry === true ? green("on") : dim(config.telemetry === false ? "off" : "off (never asked)")}`,
-          `endpoint:  ${telemetryEndpoint() ?? dim("none configured, nothing is sent")}`,
+          `endpoint:  ${endpointStatus()}`,
           `install id: ${config.installId ?? dim("none yet")}${issued ? dim(` (issued ${issued.toISOString().slice(0, 10)}, rotates every ${ROTATION_DAYS} days)`) : ""}`,
           "",
           "A report contains these fields and nothing else (counts here are illustrative):",

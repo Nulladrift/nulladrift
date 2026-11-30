@@ -18,7 +18,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { homedir, platform } from "node:os";
+import { platform } from "node:os";
 import { dirname, join } from "node:path";
 import { ClientCredentialsProvider, UnauthorizedError } from "@modelcontextprotocol/client";
 import type {
@@ -29,13 +29,14 @@ import type {
   StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
 import type { ConfiguredOAuth, ConfiguredServer } from "../config/types";
+import { configHome } from "../lib/config-home";
 import { VERSION } from "../lib/version";
 
 export const DEFAULT_CALLBACK_PATH = "/callback";
 
+/** Under the user's config directory, never the project's; see configHome. */
 export function authDir(): string {
-  const base = process.env["XDG_CONFIG_HOME"] ?? join(homedir(), ".config");
-  return join(base, "nulladrift", "auth");
+  return join(configHome(), "nulladrift", "auth");
 }
 
 /**
@@ -55,6 +56,32 @@ interface StoredCredentials {
   authorizationServerUrl?: string;
   resourceUrl?: string;
   discoveryState?: OAuthDiscoveryState;
+}
+
+/*
+ * Every OAuth token this run sent to a server or was given for one, by server URL.
+ *
+ * A failure reason quotes the server, and a server that echoes the request -- `credential
+ * "Bearer ..." is not a member of org acme` -- put the token from `login`, or the one client
+ * credentials had just minted, into the terminal, the pull request comment and the reading `push`
+ * sends. Configured header values and the client secret were taken out of reasons; these were not,
+ * because nothing outside the provider ever saw them. Recorded as the provider hands them over, so
+ * only a token that could have been sent is listed, and kept in memory for this process only.
+ */
+const handedOver = new Map<string, Set<string>>();
+
+function remember(serverUrl: string, tokens: StoredOAuthTokens | undefined): void {
+  if (tokens === undefined) return;
+  const seen = handedOver.get(serverUrl) ?? new Set<string>();
+  for (const value of [tokens.access_token, tokens.refresh_token, (tokens as { id_token?: unknown }).id_token]) {
+    if (typeof value === "string" && value !== "") seen.add(value);
+  }
+  handedOver.set(serverUrl, seen);
+}
+
+/** The OAuth tokens this run has used for a server, for taking out of anything printed. */
+export function tokensUsedFor(serverUrl: string): string[] {
+  return [...(handedOver.get(serverUrl) ?? [])];
 }
 
 export class InteractiveAuthRequiredError extends Error {
@@ -154,9 +181,12 @@ export class FileTokenProvider implements OAuthClientProvider {
     await this.write({ clientInformation });
   }
   async tokens(): Promise<StoredOAuthTokens | undefined> {
-    return (await this.read()).tokens;
+    const { tokens } = await this.read();
+    remember(this.serverUrl, tokens);
+    return tokens;
   }
   async saveTokens(tokens: StoredOAuthTokens): Promise<void> {
+    remember(this.serverUrl, tokens);
     await this.write({ tokens });
   }
   async saveCodeVerifier(codeVerifier: string): Promise<void> {
@@ -268,7 +298,7 @@ export function createAuthProvider(server: ConfiguredServer, options: { interact
   const oauth: ConfiguredOAuth | undefined = server.transport.oauth;
 
   if (oauth?.clientId !== undefined && oauth.clientSecret !== undefined) {
-    return new ClientCredentialsProvider({
+    const provider = new ClientCredentialsProvider({
       clientId: oauth.clientId,
       clientSecret: oauth.clientSecret,
       // The SDK then refuses to send the secret to any other authorization server (SEP-2352).
@@ -276,6 +306,14 @@ export function createAuthProvider(server: ConfiguredServer, options: { interact
       clientName: `nulladrift ${VERSION}`,
       ...(oauth.scope === undefined ? {} : { scope: oauth.scope }),
     });
+    // The token it mints lives only in the SDK's provider; see `handedOver`.
+    const url = server.transport.url;
+    const save = provider.saveTokens.bind(provider);
+    provider.saveTokens = (tokens: StoredOAuthTokens): void => {
+      remember(url, tokens);
+      save(tokens);
+    };
+    return provider;
   }
 
   const interactive = options.interactive ?? false;

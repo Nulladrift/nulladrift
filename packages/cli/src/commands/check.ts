@@ -1,7 +1,7 @@
 /** `nulladrift check` -- re-capture, diff against the lock, fail on drift. */
 import { capabilityViolations, newSteering } from "@nulladrift/core";
-import { dim, yellow } from "../lib/ui";
-import { captureAll, compareWithLock } from "../audit";
+import { dim, visibleControls, yellow } from "../lib/ui";
+import { captureAll, compareWithLock, unrecordedLaunch } from "../audit";
 import { readLockfile } from "../lock/io";
 import { resolveExitCode, type ExitCode } from "../lib/exit";
 import { renderHumanReport } from "../report/human";
@@ -11,6 +11,7 @@ import { renderSarifReport } from "../report/sarif";
 import { renderMarkdownReport, renderResolvedReport } from "../report/markdown";
 import { targetFromEnvironment, upsertComment } from "../report/comment";
 import type { AuditReport } from "../report/types";
+import { undeclaredServers } from "../report/undeclared";
 import { reportIfChanged } from "../telemetry";
 import type { CommonOptions } from "./options";
 
@@ -29,6 +30,8 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
   });
   // On stderr, so it reaches a person without touching a --format json or sarif report on stdout.
   for (const note of redactedNotes(result.lock)) process.stderr.write(`${yellow("note:")} ${note}\n`);
+  const unrecorded = unrecordedLaunch(committed, result);
+  if (unrecorded.length > 0) process.stderr.write(`${yellow("note:")} ${unrecordedLine(unrecorded)}\n`);
 
   const changes = compareWithLock(committed, result);
   const allowUnreachable = options.allowUnreachable || committed.policy?.allowUnreachable === true;
@@ -50,9 +53,12 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
     unreachable: result.unreachable,
     // Reported beside the verdict and never part of it; see `AuditReport.unverified`.
     unverified: result.unverified,
+    unverifiedReasons: result.unverifiedReasons,
     // Advice beside the verdict, like `unverified`: why the drift keeps coming, not more of it.
     floating: result.floating,
     partial: result.partial,
+    // Beside the verdict: what they serve is pinned and compared, so a change to it is drift already.
+    undeclared: undeclaredServers(result.lock),
     serversChecked: Object.keys(result.lock.subjects).length,
     lockPath: options.lockPath,
     projectRoot: options.projectRoot,
@@ -74,6 +80,18 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
       incompleteCount: (allowUnreachable ? 0 : result.unreachable.length) + (allowPartial ? 0 : result.partial.length),
     }),
   };
+}
+
+/**
+ * The notice for servers pinned before `launch` existed. Names escaped: they are the config's, so a
+ * pull request's.
+ */
+export function unrecordedLine(names: string[]): string {
+  const listed = `${names.slice(0, 5).map((name) => visibleControls(name)).join(", ")}${names.length > 5 ? ` +${names.length - 5}` : ""}`;
+  return (
+    `mcp.lock predates pinning how ${names.length} server(s) start (${listed}): the environment that decides what code loads, ` +
+    `the launcher's config in the project and preloaded files are not compared for them yet. Run \`nulladrift review\` to record them.`
+  );
 }
 
 export async function runCheck(options: CommonOptions): Promise<ExitCode> {

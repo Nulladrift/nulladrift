@@ -8,7 +8,7 @@
  *
  * What the sandbox takes away: the host filesystem (no mounts, read-only root, tmpfs for the
  * paths npm needs), privileges (non-root, every capability dropped, no-new-privileges), the
- * host environment (nothing is forwarded; the container gets four variables it needs), and
+ * host environment (nothing is forwarded; the container gets the few variables it needs), and
  * resources (pid, memory and CPU caps).
  *
  * And time: the package runs under `timeout -s KILL`, inside the container, with an init process
@@ -30,7 +30,14 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { ConfiguredTransport } from "../config/types";
 
-export const DEFAULT_SANDBOX_IMAGE = "node:22-alpine";
+/*
+ * By digest, the multi-platform index `node:22-alpine` named on 30 November 2026 (Node 22.23.5,
+ * npm 10.9.9, Alpine 3.24, no git). The tag moved under every run, so the npm that does the
+ * fetch, and what that fetch will and will not run, changed without anyone choosing it. The tag
+ * stays in front for whoever reads a `docker ps`; Docker pulls by the digest. To raise it, run
+ * `docker buildx imagetools inspect node:22-alpine` and check the new image still has no git.
+ */
+export const DEFAULT_SANDBOX_IMAGE = "node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a";
 
 export interface SandboxOptions {
   image?: string;
@@ -129,6 +136,18 @@ export function sandboxedStdio(pkg: RegistryPackage, options: SandboxOptions = {
     "npm_config_cache=/tmp/.npm",
     "--env",
     "npm_config_update_notifier=false",
+    /*
+     * `--ignore-scripts` on the command line is not the whole of it. A git dependency is prepared
+     * by an npm of its own, which does not see this command's flags, and a package's own .npmrc
+     * can set which program npm runs as `git` (the PackageGate class, January 2026). Settings in
+     * the environment reach every npm in the container and outrank any project .npmrc, so no
+     * scripts anywhere, and `git` is a program that does nothing and fails: a git dependency is
+     * refused, never fetched. Checked against the pinned image: npm runs `/bin/false ls-remote`.
+     */
+    "--env",
+    "npm_config_ignore_scripts=true",
+    "--env",
+    "npm_config_git=/bin/false",
     "--env",
     "NO_COLOR=1",
     // Names that reach the host or the cloud's metadata service, sent back to the container itself.

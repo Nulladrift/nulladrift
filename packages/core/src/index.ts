@@ -14,11 +14,12 @@ export {
   extractHeaderParams,
   isEscalation,
   normalizeSchema,
+  redactTransport,
   resolveBehavior,
   sanitizeUrl,
   stripIgnoredMeta,
 } from "./lock/normalize";
-export { countRedacted, isCredentialName, REDACTED, redactArgs, redactPath } from "./lock/credentials";
+export { countRedacted, isCredentialName, REDACTED, redactArgs, redactCommand, redactCwd, redactIssuerFormats, redactPath } from "./lock/credentials";
 export { diffLockfiles } from "./diff/index";
 export { classifySchemaChange } from "./diff/schema";
 export { CHANGE_KINDS, SEVERITY, SEVERITY_RANK, sortChanges, serversThatShippedNothing, type Change, type ChangeKind, type Severity } from "./diff/types";
@@ -32,3 +33,5 @@ export { newSteering } from "./risk/arrival";
 export type { ServerSteering } from "./risk/arrival";
 export { surfaceText } from "./risk/surface-text";
 export type { SurfaceText } from "./risk/surface-text";
+export { servedUndeclared } from "./risk/undeclared";
+export type { UndeclaredList } from "./risk/undeclared";

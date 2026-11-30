@@ -189,3 +189,13 @@ describe("a server name from the config", () => {
     expect(output).not.toContain("\u001b");
   });
 });
+
+describe("a server's text that would start a line with `::`", () => {
+  it("cannot issue a GitHub Actions workflow command, on one line or many", () => {
+    expect(visibleControls("::add-mask::secret")).toBe("\\u003a:add-mask::secret");
+    expect(visibleControls("fine\n::error::forged", { multiline: true })).toBe("fine\n\\u003a:error::forged");
+    expect(visibleControls("  ::stop-commands::x", { multiline: true })).toBe("  \\u003a:stop-commands::x");
+    // Inside a line it is not a command, and is left as written.
+    expect(visibleControls("a::b and std::string")).toBe("a::b and std::string");
+  });
+});

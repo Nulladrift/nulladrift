@@ -7,7 +7,7 @@
  */
 import { createInterface } from "node:readline/promises";
 import { steeringSignals, surfaceCapabilities, surfaceText } from "@nulladrift/core";
-import { captureAll, compareWithLock } from "../audit";
+import { captureAll, compareWithLock, describeLaunch, unrecordedLaunch } from "../audit";
 import type { Change } from "../diff/types";
 import { readLockfile, writeLockfile } from "../lock/io";
 import type { Lockfile } from "../lock/types";
@@ -91,7 +91,8 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
   });
 
   const changes = compareWithLock(committed, result);
-  if (changes.length === 0) {
+  const unrecorded = unrecordedLaunch(committed, result);
+  if (changes.length === 0 && unrecorded.length === 0) {
     process.stdout.write(`${green(`✓ nothing to review; ${options.lockPath} is up to date`)}\n`);
     return (result.unreachable.length > 0 && !options.allowUnreachable) || (result.partial.length > 0 && !options.allowPartial) ? EXIT_INCOMPLETE : EXIT_CLEAN;
   }
@@ -115,6 +116,7 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
   const readline = options.acceptAll ? undefined : createInterface({ input: process.stdin, output: process.stdout });
   let accepted = 0;
   let declined = 0;
+  let recorded = 0;
 
   try {
     for (const [serverName, serverChanges] of grouped) {
@@ -183,13 +185,40 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
         if (change.kind === "server.renamed" && typeof change.before === "string" && own(result.unaudited, change.before) === undefined) delete next.subjects[change.before];
       }
     }
+
+    /*
+     * Servers pinned before this tool recorded how they start, and with nothing else to review. What
+     * would be recorded is shown and agreed to like a change, because it is what every later run
+     * compares against: a NODE_OPTIONS that arrived before the upgrade would otherwise be adopted
+     * without anybody reading it. Servers with changes of their own get it with those.
+     */
+    const pending = unrecorded.filter((name) => !grouped.has(name) && own(next.subjects, name) !== undefined);
+    if (pending.length > 0) {
+      process.stdout.write(`\n${bold(`${options.lockPath} predates recording how ${pending.length} server(s) start. This is what would be recorded:`)}\n`);
+      for (const name of pending) {
+        const lines = describeLaunch(own(result.lock.subjects, name)!.launch!);
+        process.stdout.write(`  ${bold(visibleControls(name))}\n${(lines.length > 0 ? lines : ["nothing beyond the pinned command"]).map((line) => `      ${dim(visibleControls(line))}`).join("\n")}\n`);
+      }
+      let take = options.acceptAll;
+      if (readline) {
+        const answer = (await readline.question(`\n  Record how these ${pending.length} server(s) start? [y/N] `)).trim().toLowerCase();
+        take = answer === "y" || answer === "yes";
+      }
+      if (take) {
+        for (const name of pending) setOwn(next.subjects, name, { ...own(next.subjects, name)!, launch: own(result.lock.subjects, name)!.launch });
+        recorded = pending.length;
+      } else {
+        process.stdout.write(`  ${yellow("not recorded; `check` will keep saying these are not compared.")}\n`);
+      }
+    }
   } finally {
     readline?.close();
   }
 
-  if (accepted > 0) {
+  if (accepted > 0 || recorded > 0) {
     await writeLockfile(options.lockPath, next);
-    process.stdout.write(`\n${green(`✓ accepted ${accepted} server(s) into ${options.lockPath}`)}\n`);
+    if (accepted > 0) process.stdout.write(`\n${green(`✓ accepted ${accepted} server(s) into ${options.lockPath}`)}\n`);
+    if (recorded > 0) process.stdout.write(`${green(`✓ recorded how ${recorded} server(s) start in ${options.lockPath}`)}\n`);
   }
   if (declined > 0) process.stdout.write(`${yellow(`${declined} server(s) left unaccepted; \`check\` will still fail on them.`)}\n`);
 

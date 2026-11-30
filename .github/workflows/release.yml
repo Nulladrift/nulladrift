@@ -157,6 +157,31 @@ jobs:
         with:
           name: tarballs
           path: /tmp/dist
+      # The tarballs come from the job that runs every dev dependency. The tag was checked against
+      # package.json there, but what npm publishes is the manifest inside each tarball, and a
+      # compromised build could pack a different name or version and have it published here with
+      # valid provenance. So each is read back: exactly the two expected files, and one manifest in
+      # each, naming the right package at the tag's version. The publish steps below name these
+      # same files rather than a glob.
+      - name: The tarballs are this release, by their own manifests
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          all=(/tmp/dist/*)
+          if [ "${#all[@]}" != 2 ]; then
+            echo "::error::expected two tarballs, found ${#all[@]}"; exit 1
+          fi
+          for pair in "nulladrift-core-$VERSION.tgz=@nulladrift/core" "nulladrift-$VERSION.tgz=nulladrift"; do
+            file="/tmp/dist/${pair%%=*}"; name="${pair#*=}"
+            if [ ! -f "$file" ] || [ -L "$file" ]; then
+              echo "::error::${pair%%=*} is not in the build's artifact"; exit 1
+            fi
+            if ! tar -xzOf "$file" package/package.json | jq -e -s --arg name "$name" --arg version "$VERSION" \
+              'length == 1 and .[0].name == $name and .[0].version == $version' >/dev/null; then
+              echo "::error::${pair%%=*} does not hold $name@$VERSION"; exit 1
+            fi
+            echo "${pair%%=*}: $name@$VERSION"
+          done
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
@@ -196,7 +221,7 @@ jobs:
           if npm view "@nulladrift/core@$version" version >/dev/null 2>&1; then
             echo "@nulladrift/core@$version is already on the registry, nothing to do"
           else
-            npm publish /tmp/dist/nulladrift-core-*.tgz --provenance --access public
+            npm publish "/tmp/dist/nulladrift-core-$version.tgz" --provenance --access public
           fi
 
       - name: Publish nulladrift
@@ -205,7 +230,7 @@ jobs:
           if npm view "nulladrift@$version" version >/dev/null 2>&1; then
             echo "nulladrift@$version is already on the registry, nothing to do"
           else
-            npm publish /tmp/dist/nulladrift-0*.tgz --provenance --access public
+            npm publish "/tmp/dist/nulladrift-$version.tgz" --provenance --access public
           fi
 
       # The claim, checked. Everything above can succeed and still produce a tarball with no

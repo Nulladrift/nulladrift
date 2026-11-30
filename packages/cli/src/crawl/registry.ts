@@ -1,12 +1,13 @@
 /**
  * The corpus: public servers from the official MCP registry.
  *
- * Only remote (Streamable HTTP / SSE) servers are taken. The registry's other entries are npm or
- * PyPI packages launched over stdio, and auditing one means executing a third-party package.
- * Running hundreds of those to measure supply-chain risk needs a disposable sandbox with no
- * credentials and no egress, which is infrastructure this crawl does not have. The report records
- * how many entries were skipped for that reason so the coverage gap is visible rather than
- * implied.
+ * By default only remote (Streamable HTTP / SSE) servers are taken, and that is all the scheduled
+ * crawl in .github/workflows/crawl.yml reads. The registry's other entries are npm or PyPI
+ * packages launched over stdio, and auditing one means executing a third-party package. With
+ * `includeStdio` (`--include-stdio`, run by hand), npm entries run in the container in
+ * sandbox.ts, with no credentials and no network while the package's code runs; the rest are
+ * still skipped. The report records how many entries were skipped, and why, so the coverage gap
+ * is visible rather than implied.
  */
 import { z } from "zod";
 import type { ConfiguredServer, ConfiguredTransport } from "../config/types";

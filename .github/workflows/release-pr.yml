@@ -151,6 +151,37 @@ jobs:
           name: release-patch
           path: /tmp/release
 
+      # The patch comes from the job that runs every dev dependency, and it is pushed with the
+      # App's token. A release changes the version, the changelog and the example lock, so that is
+      # all a patch may touch: one commit, named for the version, editing those five files and
+      # creating, deleting, renaming or re-moding nothing. A compromised build dependency could
+      # otherwise widen the release pull request past what anyone expects to read in it.
+      - name: The patch is a release and nothing else
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          patch=/tmp/release/release.patch
+          if ! printf '%s' "$VERSION" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "::error::the prepare job proposed a version that is not one: $(printf '%q' "$VERSION")"; exit 1
+          fi
+          if [ "$(grep -c '^From [0-9a-f]\{40\} ' "$patch")" != 1 ] || ! grep -qxF "Subject: [PATCH] Release ${VERSION}" "$patch"; then
+            echo "::error::the release patch is not the one commit \"Release ${VERSION}\""; exit 1
+          fi
+          if [ -n "$(git apply --summary "$patch")" ]; then
+            echo "::error::the release patch creates, deletes, renames or changes the mode of a file:"
+            git apply --summary "$patch" | sed 's/^/  /'
+            exit 1
+          fi
+          bad=0
+          while IFS=$'\t' read -r _added _removed path; do
+            case "$path" in
+              CHANGELOG.md | examples/mcp.lock | packages/cli/package.json | packages/core/package.json | packages/cli/src/lib/version.ts) ;;
+              *) echo "::error::the release patch changes $(printf '%q' "$path"), which a release does not"; bad=1 ;;
+            esac
+          done < <(git apply --numstat "$patch")
+          exit "$bad"
+
       - name: Open the release pull request
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}

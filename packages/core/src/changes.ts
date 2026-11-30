@@ -151,8 +151,9 @@ export function sortChanges(changes: Change[]): Change[] {
  * gone has nothing now; both were listed as having changed without a release, which describes a
  * surface nobody saw.
  *
- * Nor is a command that now names an exact release of its own package, the one transport change
- * the engine reports at low severity: that is the config moving, not the server. And a version is
+ * Nor is a transport change the engine reports at low severity: a command that now names an exact
+ * release of its own package, or a lock losing a credential that is now left out of it. That is
+ * the config or the lock moving, not the server. And a version is
  * shipped when the package behind the server moved to another one, whatever `serverInfo` says,
  * since plenty of servers report a version that never changes.
  */

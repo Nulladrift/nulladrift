@@ -14,6 +14,7 @@ import { visibleControls } from "../lib/ui";
 import { serversThatShippedNothing } from "../diff/types";
 import type { Change, Severity } from "../diff/types";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
+import { undeclaredLine } from "./undeclared";
 
 const MARK: Record<Severity, string> = { high: "🔴", medium: "🟠", low: "⚪" };
 
@@ -203,6 +204,18 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
       "These answered and their declarations were compared, but what they run could not be established on this run.",
       "",
       ...unverified.map((server) => `- ${code(server)}`),
+      "",
+      "</details>",
+      "",
+    );
+  }
+
+  const undeclared = report.undeclared ?? [];
+  if (undeclared.length > 0) {
+    lines.push(
+      `<details><summary>${undeclared.length} server${undeclared.length === 1 ? "" : "s"} serve${undeclared.length === 1 ? "s" : ""} more than ${undeclared.length === 1 ? "it declares" : "they declare"}</summary>`,
+      "",
+      ...undeclared.map((entry) => `- ${code(entry.server)}: ${plain(undeclaredLine(entry))}`),
       "",
       "</details>",
       "",

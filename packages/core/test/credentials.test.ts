@@ -1,7 +1,7 @@
 /** What the lock leaves out of a transport because a config wrote a credential literally. */
 import { describe, expect, it } from "vitest";
-import { countRedacted, isCredentialName, REDACTED, redactArgs, redactPath } from "../src/lock/credentials";
-import { sanitizeUrl } from "../src/lock/normalize";
+import { countRedacted, isCredentialName, REDACTED, redactArgs, redactCommand, redactCwd, redactIssuerFormats, redactPath, splitUrl } from "../src/lock/credentials";
+import { redactTransport, sanitizeUrl } from "../src/lock/normalize";
 
 describe("redactArgs", () => {
   it("replaces a credential its issuer's format gives away, inside a larger argument too", () => {
@@ -161,5 +161,169 @@ describe("sanitizeUrl on an address it cannot parse", () => {
   it("still drops the query, fragment and userinfo", () => {
     expect(sanitizeUrl("https://host:${PORT}/mcp?token=literal#x")).toBe("https://host:${PORT}/mcp");
     expect(sanitizeUrl("https://u:p@${HOST}/mcp?api_key=literal")).toBe("https://${HOST}/mcp");
+  });
+});
+
+/*
+ * The shapes a security review found still reaching mcp.lock and the reading push sends, 24 of 37
+ * of them: each probe below was a stdio server's arguments, and every one marked "kept" came out
+ * of `init` and `push` as written. Most of them came down to one rule read backwards. After a flag
+ * named for a credential, any value with a `/` in it, or starting with `@`, `.`, `~` or `-`, was
+ * taken for a path or an operand and kept, and that is most base64: an AWS secret key has a `/`
+ * in it more often than not. Each row is the argument as written and as it has to be locked.
+ */
+describe("redactArgs, on the shapes a security review found surviving", () => {
+  it.each([
+    ["aws secret key with a slash", ["--aws-secret-access-key", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"], ["--aws-secret-access-key", REDACTED]],
+    ["base64 with a slash", ["--api-key", "c2VjcmV0/dG9rZW4+MTIz=="], ["--api-key", REDACTED]],
+    ["password with a slash", ["--password", "hunter2/Secret"], ["--password", REDACTED]],
+    ["password starting with @", ["--password", "@Hunter2Secret"], ["--password", REDACTED]],
+    ["token starting with -", ["--token", "-Xy9secretTOKENvalue"], ["--token", REDACTED]],
+    ["--user=user:password", ["--user=alice:S3cretPassw0rd"], [`--user=alice:${REDACTED}`]],
+    ["--user user:password", ["--user", "alice:S3cretPassw0rd"], ["--user", `alice:${REDACTED}`]],
+    ["mysql -u -p glued", ["-uroot", "-pS3cretPassw0rd"], ["-uroot", `-p${REDACTED}`]],
+    ["apitoken query parameter", ["https://mcp.example.com/mcp?apitoken=S3cretPassw0rd"], [`https://mcp.example.com/mcp?apitoken=${REDACTED}`]],
+    ["--authtoken", ["--authtoken", "S3cretPassw0rd99"], ["--authtoken", REDACTED]],
+    ["--accesstoken", ["--accesstoken", "S3cretPassw0rd99"], ["--accesstoken", REDACTED]],
+    ["secretkey in JSON", ['{"secretkey":"S3cretPassw0rd99","url":"x"}'], [`{"secretkey":"${REDACTED}","url":"x"}`]],
+    ["Authorization in JSON", ['{"headers":{"Authorization":"Bearer S3cretPassw0rd99"}}'], [`{"headers":{"Authorization":"${REDACTED}"}}`]],
+    ["Authorization=", ["Authorization=Bearer S3cretPassw0rd99"], [`Authorization=${REDACTED}`]],
+    ["--passphrase", ["--passphrase", "S3cretPassw0rd99"], ["--passphrase", REDACTED]],
+    ["token as the URL user", ["https://S3cretTokenAsUser@git.example.com/org/repo.git"], [`https://${REDACTED}@git.example.com/org/repo.git`]],
+    ["user:password encoded in the URL user", ["https://alice%3AS3cretPassw0rd@db.example.com/x"], [`https://${REDACTED}@db.example.com/x`]],
+    ["jdbc userinfo", ["jdbc:mysql://root:S3cretPassw0rd@db.example.com:3306/app"], [`jdbc:mysql://root:${REDACTED}@db.example.com:3306/app`]],
+    ["oracle user/password@host", ["scott/S3cretPassw0rd@db.example.com:1521/orcl"], [`scott/${REDACTED}@db.example.com:1521/orcl`]],
+    ["path parameter", ["https://api.example.com/mcp;token=S3cretPassw0rd"], [`https://api.example.com/mcp;token=${REDACTED}`]],
+    ["IPv6 userinfo", ["postgres://u:S3cretPassw0rd@[::1]:5432/db"], [`postgres://u:${REDACTED}@[::1]:5432/db`]],
+    ["fragment", ["https://h.example.com/cb#access_token=S3cretPassw0rd"], [`https://h.example.com/cb#access_token=${REDACTED}`]],
+    ["--header Authorization", ["--header", "Authorization: Bearer S3cretPassw0rd99"], ["--header", `Authorization: ${REDACTED}`]],
+    ["-H glued to its header", ["-HAuthorization: Bearer S3cretPassw0rd99"], [`-HAuthorization: ${REDACTED}`]],
+    ["-e NAME=value", ["-e", "MY_TOKEN=S3cretPassw0rd99"], ["-e", `MY_TOKEN=${REDACTED}`]],
+    ["-eNAME=value", ["-eMY_TOKEN=S3cretPassw0rd99"], [`-eMY_TOKEN=${REDACTED}`]],
+    ["connection string", ["Server=db;User Id=sa;Password=S3cretPassw0rd;"], [`Server=db;User Id=sa;Password=${REDACTED};`]],
+    ["redis password only", ["redis://:S3cretPassw0rd@cache.example.com:6379"], [`redis://:${REDACTED}@cache.example.com:6379`]],
+    ["amqp key as the user", ["amqp://S3cretPassw0rd@mq.example.com"], [`amqp://${REDACTED}@mq.example.com`]],
+    ["Basic in a header", ["--header", "Authorization:Basic YWxpY2U6UzNjcmV0UGFzc3cwcmQ="], ["--header", `Authorization: ${REDACTED}`]],
+    ["--x-api-key", ["--x-api-key", "S3cretPassw0rd99"], ["--x-api-key", REDACTED]],
+    ["--cookie", ["--cookie", "session=S3cretPassw0rd99"], ["--cookie", REDACTED]],
+    ["bare Bearer", ["Bearer S3cretPassw0rd99"], [`Bearer ${REDACTED}`]],
+    ["short key after --key", ["--key", "abc12345"], ["--key", REDACTED]],
+    ["password starting with ~", ["--password", "~S3cretPassw0rd"], ["--password", REDACTED]],
+    ["password starting with .", ["--password", ".S3cretPassw0rd"], ["--password", REDACTED]],
+    ["token that looks like a scheme", ["--token", "xoxz://S3cretPassw0rd"], ["--token", REDACTED]],
+  ])("%s", (_shape, written, locked) => {
+    const out = redactArgs(written);
+    expect(out).toEqual(locked);
+    expect(JSON.stringify(out)).not.toMatch(/S3cret|wJalr|c2VjcmV0|hunter2|Hunter2|Xy9secret|abc12345|YWxpY2U/);
+  });
+
+  it("keeps a placeholder beside a literal password, and takes the password out", () => {
+    expect(redactArgs(["postgres://admin:hunter2@${DB_HOST}/app"])).toEqual([`postgres://admin:${REDACTED}@\${DB_HOST}/app`]);
+    expect(redactArgs(["http://admin:Sup3r@S3cretPart@${HOST}/mcp"])).toEqual([`http://admin:${REDACTED}@\${HOST}/mcp`]);
+    expect(redactArgs(["jdbc:oracle:thin:scott/S3cret@host:1521:orcl"])).toEqual([`jdbc:oracle:thin:scott/${REDACTED}@host:1521:orcl`]);
+  });
+
+  it("reads a credential word run into another, and still not a word that merely contains one", () => {
+    for (const name of ["Authorization", "passphrase", "apitoken", "authtoken", "accesstoken", "secretkey", "apisecret", "refreshtoken", "dbpassword"]) expect(isCredentialName(name), name).toBe(true);
+    for (const name of ["--tokenizer", "--keyboard", "--passthrough", "--pattern", "--secrets-manager", "--max-tokens", "authorization_endpoint"]) expect(isCredentialName(name), name).toBe(false);
+  });
+});
+
+/*
+ * And what the stronger rules must still leave alone. Every row here is an ordinary argument that
+ * sits where a credential could, and replacing it would hide a real change to how a server starts.
+ */
+describe("redactArgs, still leaving ordinary arguments alone", () => {
+  it.each([
+    [["--auth", "--verbose"]],
+    [["--auth", "server.js"]],
+    [["--key", "./server.key", "--key", "server.key", "--token", ".env", "--token", "~/.config/token"]],
+    [["--token", "op://vault/item/field", "--auth-server", "https://auth.example.com/oauth"]],
+    [["--secret-name", "prod/db/password", "--password-file", "~/.pw", "--keychain", "login"]],
+    [["mcp/github@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "owner/repo@v1.2.3"]],
+    [["ssh://git@github.com/org/repo.git", "https://alice@bitbucket.org/acme/x.git", "postgres://app@db.internal:5432/app"]],
+    [["run", "-u", "node", "-p8080:80", "-p", "3000:3000", "img"]],
+    [["-url", "http://localhost:8080", "-port", "9000", "-path", "/x", "-profile", "dev"]],
+    [["--description", "Basic authentication and Bearer tokens"]],
+    [["-HAccept: application/json", "-Xmx512m", "--token", "-"]],
+    [["https://esm.sh/@scope/pkg@1.2.3/index.js", "https://${CDN}/@scope/pkg@1.2.3/x.js"]],
+    [["jdbc:sqlserver://h:1433;databaseName=x;encrypt=true", "postgres://admin:${DB_PW}@${DB_HOST}/app"]],
+  ])("%j", (written) => {
+    expect(redactArgs(written)).toEqual(written);
+  });
+});
+
+/*
+ * `command` and `cwd` were written to the lock as the config writes them, with nothing taken out.
+ * A config that puts a whole command line in `command` put its key in mcp.lock, and the spawn
+ * error quoted it into the reason.
+ */
+describe("redactCommand and redactCwd", () => {
+  it("reads each word of a command written as a command line, keeping the spacing", () => {
+    expect(redactCommand("npx -y srv --api-key S3cretPassw0rd99")).toBe(`npx -y srv --api-key ${REDACTED}`);
+    expect(redactCommand('curl -H "Authorization: Bearer S3cretPassw0rd99"')).toBe(`curl -H "Authorization: Bearer ${REDACTED}"`);
+    for (const command of ["npx", "/usr/local/bin/mcp-server", "C:\\Program Files\\nodejs\\node.exe", "${RUNNER}"]) expect(redactCommand(command)).toBe(command);
+  });
+
+  it("takes a token out of a cwd, and leaves a path, a placeholder and a checkout's hex alone", () => {
+    expect(redactCwd("/srv/ghp_0123456789abcdefghijABCDEFGHIJ012345/mcp")).toBe(`/srv/${REDACTED}/mcp`);
+    expect(redactCwd("./servers/Zq8xT3vNw7Kd2Lp9Rf4Hc6Jm1Sb5Ya0G")).toBe(`./servers/${REDACTED}`);
+    for (const cwd of [".", "./servers/github", "${workspaceFolder}/mcp", "~/src/1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c", "C:\\work\\mcp"]) expect(redactCwd(cwd)).toBe(cwd);
+  });
+
+  it("are counted with the rest", () => {
+    expect(countRedacted({ command: `npx srv --api-key ${REDACTED}`, cwd: `/srv/${REDACTED}` })).toBe(2);
+  });
+});
+
+describe("redactIssuerFormats", () => {
+  it("takes every issuer-formatted token out of free text, with the replacement asked for", () => {
+    expect(redactIssuerFormats("rejected ghp_0123456789abcdefghijABCDEFGHIJ012345 for acme", "[redacted]")).toBe("rejected [redacted] for acme");
+  });
+});
+
+/*
+ * Found in the same review: an address with a placeholder in it is read as text, and the userinfo
+ * ran only to the first `@`, so `admin:Sup3r@S3cretPart@${HOST}` lost `admin:Sup3r` and kept the
+ * rest; a password with a `/` in it was not seen as userinfo at all; and a token passed as a path
+ * parameter (`;token=`) was kept on any address.
+ */
+describe("sanitizeUrl, on the userinfo and path parameters it missed", () => {
+  it.each([
+    ["http://admin:Sup3r@S3cretPart@${HOSTV}/mcp", "http://${HOSTV}/mcp"],
+    ["http://user:pa/S3cretPassw0rd@127.0.0.1:9/mcp", "http://127.0.0.1:9/mcp"],
+    ["http://127.0.0.1:9/mcp;token=S3cretPassw0rd/x", `http://127.0.0.1:9/mcp;token=${REDACTED}/x`],
+    ["https://${HOST}/mcp;api_key=S3cretPassw0rd", `https://\${HOST}/mcp;api_key=${REDACTED}`],
+    ["https://${HOST}:${PORT}/@scope/pkg", "https://${HOST}:${PORT}/@scope/pkg"],
+  ])("%s", (configured, locked) => {
+    expect(sanitizeUrl(configured)).toBe(locked);
+    expect(sanitizeUrl(configured)).not.toMatch(/S3cret|Sup3r/);
+  });
+});
+
+describe("redactTransport", () => {
+  it("applies today's redaction to a transport a lock already holds, and leaves a redacted one as it is", () => {
+    const old = { type: "stdio" as const, command: "npx -y srv --api-key S3cretPassw0rd99", args: ["--password", "hunter2/Secret"], cwd: "/srv/ghp_0123456789abcdefghijABCDEFGHIJ012345" };
+    const today = redactTransport(old);
+    expect(today).toEqual({ type: "stdio", command: `npx -y srv --api-key ${REDACTED}`, args: ["--password", REDACTED], cwd: `/srv/${REDACTED}` });
+    expect(redactTransport(today)).toEqual(today);
+    expect(redactTransport({ type: "http", url: "http://127.0.0.1:9/mcp;token=S3cretPassw0rd" })).toEqual({ type: "http", url: `http://127.0.0.1:9/mcp;token=${REDACTED}` });
+  });
+});
+
+describe("splitUrl, on an authority built to make it slow", () => {
+  // Quadratic before: every unclosed `${` or `[` was scanned to the end of the authority.
+  it.each([
+    ["unclosed placeholders", `https://${"${{".repeat(40_000)}@host/mcp`],
+    ["unclosed brackets", `https://${"[".repeat(120_000)}@host/mcp`],
+  ])("takes linear time on %s", (_, url) => {
+    const started = performance.now();
+    expect(splitUrl(url)?.host).toBe("host");
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+
+  it("still sets placeholders and IPv6 literals aside when looking for a port", () => {
+    expect(splitUrl("https://${TOKEN}@[::1]:8080/mcp")).toMatchObject({ userinfo: "${TOKEN}", host: "[::1]:8080", path: "/mcp" });
+    expect(splitUrl("http://user:pa/ss@host/mcp")).toMatchObject({ userinfo: "user:pa/ss", host: "host", path: "/mcp" });
   });
 });

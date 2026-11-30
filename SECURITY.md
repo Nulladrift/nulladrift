@@ -22,8 +22,8 @@ together, and you are credited unless you ask otherwise.
   Treat a false clean as the highest-severity class in this project.
 - **Credential material reaching the lock.** `mcp.lock` is committed. Environment values,
   headers, query strings and OAuth tokens are supposed to be reduced to names before they are
-  written, and a credential a config writes literally, in `args` or in a URL's path or userinfo,
-  is supposed to be replaced; a path that lands a value in the file is a vulnerability, not a
+  written, and a credential a config writes literally, in `command`, `args` or `cwd` or in a
+  URL's path or userinfo, is supposed to be replaced; a path that lands a value in the file is a vulnerability, not a
   formatting bug. So is one that lands it in the reading `push` sends, which is the same data.
 - **Weak handling of stored tokens.** `nulladrift login` writes to the user's config directory
   owner-only. Anything that widens that, or leaks a token into output or logs, is in scope.
@@ -55,6 +55,18 @@ together, and you are credited unless you ask otherwise.
   the job (`pull_request_target`, or a self-hosted runner holding credentials) has given those
   secrets to the pull request's author. A config reaching the job's own credentials through
   `${VAR}`, which `check` refuses, is in scope.
+
+  That refusal stops a config from handing a credential to a server; it is not a boundary
+  between the two. A stdio server runs as the job's user, as a child of `nulladrift`, and can
+  read the environment its parent started with (`ps eww` on macOS, `/proc/<pid>/environ` on
+  Linux), so everything in the environment of the step that runs `check` or `push` is within
+  reach of every server the config names. That includes `NULLADRIFT_TOKEN` and, on GitHub
+  Actions, `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, which `push` holds while it starts servers. Removing
+  a variable from inside the process would not help, because both read the environment as it was
+  at start. Give the step that starts servers only what you would give the servers themselves,
+  and run `push` only where the servers it starts are ones you trust. A server reading that
+  environment is not a vulnerability in this tool; a config getting a refused variable passed on
+  to a server is.
 - **Drift that `check` reports and a human then accepts.** Accepting a change you did not read
   is a process problem; the tool can refuse to make it silent, which is what `review` and
   `init --force` are for, but it cannot refuse to be overridden.

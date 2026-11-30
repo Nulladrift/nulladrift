@@ -1,11 +1,12 @@
 /** `nulladrift init` -- discover servers, capture their surface, write the lock. */
-import { steeringSignals, surfaceCapabilities, surfaceText } from "@nulladrift/core";
+import { servedUndeclared, steeringSignals, surfaceCapabilities, surfaceText } from "@nulladrift/core";
 import { describeSearch } from "../config/discover";
 import { lstat } from "node:fs/promises";
 import { captureAll, unauditedToRecord } from "../audit";
 import { countRedacted } from "../lock/credentials";
 import { floatingLine } from "../report/floating";
 import { redactedLine } from "../report/redacted";
+import { undeclaredLine } from "../report/undeclared";
 import { writeLockfile } from "../lock/io";
 import { EXIT_CLEAN, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls, visibleLines } from "../lib/ui";
@@ -121,6 +122,9 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     const redacted = entry ? countRedacted(entry.transport as { args?: string[]; url?: string }) : 0;
     if (redacted > 0) lines.push(`      ${yellow(redactedLine(redacted))}`);
     lines.push(...floatingNote(name));
+    // At the moment of approving: these are pinned, and a careful client would never have seen them.
+    const undeclared = entry ? servedUndeclared(entry) : [];
+    if (undeclared.length > 0) lines.push(`      ${yellow(undeclaredLine({ server: name, lists: undeclared }))}`);
 
     /*
      * What is being approved, at the moment of approving it. The counts say how much surface

@@ -7,6 +7,13 @@
 #
 # Every input reaches the script through the environment, never pasted into it: `args` and the
 # rest are text a workflow author writes, and a workflow is sometimes written from a pull request.
+#
+# Nothing in the repository being audited chooses the auditor. The CLI is installed into a fresh
+# directory under RUNNER_TEMP, from registry.npmjs.org, with npm's user config replaced by an
+# empty file; it then runs in `working-directory` like any other command. It used to be
+# `npx nulladrift@<version>` in the checkout, where npm runs a matching copy already in
+# node_modules and reads the project's .npmrc. A committed node_modules/nulladrift, or a registry
+# line pointing at a "mirror", decided which code ran, and every check after it could pass.
 name: nulladrift
 description: Pin what your MCP servers declare, including their instructions, in mcp.lock. Fail CI when it changes.
 author: Nulladrift
@@ -85,7 +92,7 @@ runs:
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: ${{ inputs.node-version || '22' }}
-        # Nothing to cache: npx fetches one package, and a cache other jobs write is not one to read.
+        # Nothing to cache: npm fetches one package, and a cache other jobs write is not one to read.
         package-manager-cache: false
 
     - id: run
@@ -121,16 +128,64 @@ runs:
         case "$version" in
           "" | *[!0-9A-Za-z.+-]*) echo "::error title=nulladrift::\"$version\" is not a version"; exit 2 ;;
         esac
+
+        # A new directory for every run, so nothing an earlier step left in RUNNER_TEMP is reused.
+        # Node makes it, so the path is a native one on a Windows runner as well.
+        tool=$(node -e '
+          const { mkdtempSync, writeFileSync } = require("node:fs");
+          const { join } = require("node:path");
+          const dir = mkdtempSync(join(process.env.RUNNER_TEMP || require("node:os").tmpdir(), "nulladrift-"));
+          writeFileSync(join(dir, "npmrc"), "");
+          process.stdout.write(dir);
+        ')
+        # Flags, not npm_config_* variables: npm reads NPM_CONFIG_REGISTRY and npm_config_registry
+        # as the same setting, and with both in the environment whichever it met last would win.
+        # The empty user config also drops what setup-node's registry-url wrote. A private cache,
+        # because ~/.npm is shared with every earlier step. No scripts: the CLI needs none.
+        if ! (cd "$tool" && npm install "nulladrift@$version" --prefix "$tool" \
+          --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --cache="$tool/cache" \
+          --no-save --no-package-lock --ignore-scripts --no-audit --no-fund --no-update-notifier); then
+          echo "::error title=nulladrift::could not install nulladrift@$version from registry.npmjs.org"; exit 2
+        fi
+        # What was installed, read back from its own manifest, and the version when one was named
+        # exactly (a dist-tag such as `latest` names no version to compare). The bin comes from the
+        # same manifest, so the file that runs is the one that was checked.
+        if ! cli=$(node -e '
+          const { join } = require("node:path");
+          const [dir, want] = process.argv.slice(1);
+          const root = join(dir, "node_modules", "nulladrift");
+          const manifest = JSON.parse(require("node:fs").readFileSync(join(root, "package.json"), "utf8"));
+          if (manifest.name !== "nulladrift") throw new Error(`installed ${manifest.name}, not nulladrift`);
+          const exact = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/.test(want);
+          if (exact && manifest.version !== want.replace(/\+.*$/, "")) throw new Error(`installed ${manifest.version}, not ${want}`);
+          const bin = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.nulladrift;
+          if (typeof bin !== "string") throw new Error("the package declares no nulladrift bin");
+          process.stdout.write(join(root, bin));
+        ' "$tool" "$version"); then
+          echo "::error title=nulladrift::the installed package is not nulladrift@$version"; exit 2
+        fi
+
         # Only when given, so a token or address the job already sets in its environment still counts.
         if [ -n "$INPUT_TOKEN" ]; then export NULLADRIFT_TOKEN="$INPUT_TOKEN"; fi
         if [ -n "$INPUT_API_URL" ]; then export NULLADRIFT_API_URL="$INPUT_API_URL"; fi
         read -r -a extra <<< "$INPUT_ARGS"
+        if [ -n "$INPUT_SARIF" ]; then mkdir -p "$(dirname "$INPUT_SARIF")"; fi
+
+        # The CLI prints what servers send it, an error body among them, and the runner reads any
+        # line starting `::` as a command: a hostile server could fold the log, mask lines or forge
+        # annotations. Commands stay off until the CLI and the summary below are done. The token is
+        # random and masked, because a public repository's log can be read while the job runs. Its
+        # stderr is sent to stdout, because the runner reads the two pipes separately and a line
+        # from one can be handled after the resume written to the other.
+        resume=$(node -p 'require("node:crypto").randomBytes(16).toString("hex")')
+        echo "::add-mask::$resume"
+        echo "::stop-commands::$resume"
+        trap 'echo "::$resume::"' EXIT
         code=0
         if [ -n "$INPUT_SARIF" ]; then
-          mkdir -p "$(dirname "$INPUT_SARIF")"
-          npx --yes "nulladrift@$version" check --sarif ${extra[@]+"${extra[@]}"} > "$INPUT_SARIF" || code=$?
+          { node "$cli" check --sarif ${extra[@]+"${extra[@]}"} > "$INPUT_SARIF"; } 2>&1 || code=$?
         else
-          npx --yes "nulladrift@$version" "$INPUT_COMMAND" ${extra[@]+"${extra[@]}"} || code=$?
+          node "$cli" "$INPUT_COMMAND" ${extra[@]+"${extra[@]}"} 2>&1 || code=$?
         fi
         # Written before the step fails: the runner reads GITHUB_OUTPUT whatever the step's result,
         # so a step that runs on failure, such as the SARIF upload, still sees both.
@@ -138,14 +193,18 @@ runs:
         # Empty when the CLI stopped before reporting (an unreadable lockfile, say), and an empty
         # file is not one to hand to an upload.
         if [ -n "$INPUT_SARIF" ] && [ -s "$INPUT_SARIF" ]; then
-          sarif_file="$(cd "$(dirname "$INPUT_SARIF")" && pwd)/$(basename "$INPUT_SARIF")"
+          # Node's path, not `pwd`: in Git Bash on a Windows runner `pwd` answers /d/a/..., which
+          # the upload step, a Windows process, cannot open.
+          sarif_file=$(node -p 'require("node:path").resolve(process.argv[1])' "$INPUT_SARIF")
           echo "sarif-file=$sarif_file" >> "$GITHUB_OUTPUT"
           # The readable report is gone from the log, so say what the SARIF holds. Advisory only:
-          # failing to summarise must not change the step's result.
+          # failing to summarise must not change the step's result. One line per finding, with
+          # control characters flattened, since a server wrote some of this text.
           node -e '
+            const flat = (text) => String(text ?? "").replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ");
             const results = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).runs[0].results;
             console.log(`${results.length} finding(s), written to ${process.argv[1]}`);
-            for (const r of results) console.log(`  ${(r.level ?? "warning").padEnd(7)} ${r.ruleId}  ${r.message.text}`);
-          ' "$sarif_file" || true
+            for (const r of results) console.log(`  ${flat(r.level ?? "warning").padEnd(7)} ${flat(r.ruleId)}  ${flat(r.message?.text)}`);
+          ' "$sarif_file" 2>&1 || true
         fi
         exit "$code"

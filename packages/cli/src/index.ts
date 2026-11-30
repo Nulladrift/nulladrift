@@ -12,7 +12,7 @@ import type { CommonOptions } from "./commands/options";
 import { DEFAULT_LOCK_FILENAME, LockfileError } from "./lock/io";
 import { EXIT_CLEAN, EXIT_INCOMPLETE, type ExitCode } from "./lib/exit";
 import { DEFAULT_TIMEOUT_MS } from "./mcp/connect";
-import { bold, dim, red } from "./lib/ui";
+import { bold, dim, red, visibleControls } from "./lib/ui";
 import { VERSION } from "./lib/version";
 
 const HELP = `${bold("nulladrift")} ${VERSION} - pin what your MCP servers are allowed to do
@@ -156,6 +156,11 @@ main()
   })
   .catch((error: unknown) => {
     const message = error instanceof LockfileError ? error.message : ((error as Error).stack ?? String(error));
-    process.stderr.write(`${red("nulladrift failed:")} ${message}\n`);
+    /*
+     * Escaped, line breaks kept for a stack. A lockfile that is not valid JSON is refused in the
+     * parser's words, which quote the file, and the file is a pull request's to write: escape
+     * sequences in it reached the terminal through this line.
+     */
+    process.stderr.write(`${red("nulladrift failed:")} ${visibleControls(message, { multiline: true })}\n`);
     process.exitCode = EXIT_INCOMPLETE;
   });

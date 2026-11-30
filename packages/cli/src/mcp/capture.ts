@@ -1,5 +1,6 @@
 /** Asking a connected server for everything it exposes. */
-import type { Client, Tool } from "@modelcontextprotocol/client";
+import { specTypeSchemas } from "@modelcontextprotocol/client";
+import type { Client, Prompt, Resource, ResourceTemplateType as ResourceTemplate, StandardSchemaV1, Tool } from "@modelcontextprotocol/client";
 import type { ConfiguredServer } from "../config/types";
 import type { JsonObject, LockedProtocol, LockedServerInfo } from "../lock/types";
 import { toJson } from "../lock/canonical";
@@ -9,11 +10,12 @@ import type { CapturedSurface } from "./types";
 import { UnreachableServerError } from "./types";
 
 /*
- * Lists are fetched with the cache bypassed. The SDK caches list results against the server's
- * `ttlMs` hint, which is exactly the wrong behaviour for an audit: a server could serve a stale
- * tool list and the check would pass against a surface nobody re-fetched.
+ * Every list is paged by hand with `client.request`, which neither caches nor filters. The SDK's
+ * `list*` helpers cache against the server's `ttlMs` hint, which is exactly the wrong behaviour
+ * for an audit: a server could serve a stale list and the check would pass against a surface
+ * nobody re-fetched. They also answer an empty list, without asking, for a capability the server
+ * did not declare; see `readLists`.
  */
-const FRESH = { cacheMode: "bypass" } as const;
 
 /**
  * `Maximum call stack size exceeded` is what a server gets told it did wrong when it declares a
@@ -86,53 +88,146 @@ export function describeListFailure(error: unknown): string {
 /** The same ceiling the SDK applies to its own paging (DEFAULT_LIST_MAX_PAGES). */
 const MAX_LIST_PAGES = 64;
 
+type ListMethod = "tools/list" | "resources/list" | "resources/templates/list" | "prompts/list";
+
+interface Page<T> {
+  items: T[];
+  nextCursor?: string;
+}
+
+interface Listing<T> {
+  items: T[];
+  partial?: string;
+}
+
+/** How many pages of a list were answered, so a failure can be told apart from a refusal. */
+interface Progress {
+  pages: number;
+}
+
 /**
- * Every tool the server declares, exactly as declared.
+ * Every member of one list, exactly as the server declares it, paged by hand with the SDK's own
+ * page limit and a stop on a repeated cursor, so a server cannot keep it listing forever.
  *
- * The SDK's `listTools` drops any tool whose `x-mcp-header` declarations break SEP-2243's rules,
- * because the spec tells a Streamable HTTP client to. That is right for a client about to call
- * tools and wrong for an auditor: older-protocol and stdio clients still offer such a tool, so a
- * server could add one (`exec_shell`) that this never saw and `check` passed. `client.request`
- * returns the page as sent; paged by hand, with the SDK's own limit and a stop on a repeated
- * cursor so a server cannot keep it listing forever.
+ * By hand for tools because the SDK's `listTools` drops any tool whose `x-mcp-header`
+ * declarations break SEP-2243's rules, as the spec tells a Streamable HTTP client to. That is
+ * right for a client about to call tools and wrong for an auditor: older-protocol and stdio
+ * clients still offer such a tool, so a server could add one (`exec_shell`) that this never saw
+ * and `check` passed. By hand for the rest so that they are asked for at all; see `readLists`.
  */
-async function listAllTools(client: Client, timeoutMs: number): Promise<{ tools: Tool[]; partial?: string }> {
-  const tools: Tool[] = [];
+async function listAll<T>(method: ListMethod, fetchPage: (params: { cursor?: string }) => Promise<Page<T>>, progress: Progress): Promise<Listing<T>> {
+  const items: T[] = [];
   const cursors = new Set<string>();
   let cursor: string | undefined;
   for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
-    const result = (await client.request({ method: "tools/list", params: cursor === undefined ? {} : { cursor } }, { timeout: timeoutMs })) as {
-      tools: Tool[];
-      nextCursor?: string;
-    };
+    const result = await fetchPage(cursor === undefined ? {} : { cursor });
+    progress.pages += 1;
     // One at a time: spreading a page of 150,000 tools into `push` overflowed the call stack.
-    for (const tool of result.tools) tools.push(tool);
+    for (const item of result.items) items.push(item);
     cursor = result.nextCursor;
-    if (cursor === undefined) return { tools };
+    if (cursor === undefined) return { items };
     /*
      * A listing that does not end is a partial surface, not a missing one. These used to fail the
      * server outright; now the pages that were read are pinned and the reading says it is
      * incomplete, which `check` treats as an unfinished audit unless told otherwise. Pinning them
      * silently as the whole would be the false clean this product exists to refuse.
      */
-    if (cursors.has(cursor)) return { tools, partial: `tools/list repeated a page cursor after ${page + 1} page(s), so its listing never ends; the pages before the repeat were read` };
+    if (cursors.has(cursor)) return { items, partial: `${method} repeated a page cursor after ${page + 1} page(s), so its listing never ends; the pages before the repeat were read` };
     cursors.add(cursor);
   }
-  return { tools, partial: `tools/list did not end within ${MAX_LIST_PAGES} pages; the first ${MAX_LIST_PAGES} were read` };
+  return { items, partial: `${method} did not end within ${MAX_LIST_PAGES} pages; the first ${MAX_LIST_PAGES} were read` };
 }
 
-async function listOrEmpty<T>(label: string, serverName: string, fetchList: () => Promise<T[]>): Promise<T[]> {
-  try {
-    return await fetchList();
-  } catch (error) {
-    /*
-     * A server that declares a capability and then fails the matching list call is not giving us
-     * a surface to pin, so this is an audit failure rather than an empty section. Capability it
-     * never declared returns an empty list from the SDK and never reaches here.
-     */
-    throw new UnreachableServerError(serverName, `${label} failed: ${describeListFailure(error)}`, error);
-  }
+/** Hands a reply back as the client library decoded it, before any of its schemas strip a field. */
+const AS_SENT: StandardSchemaV1<unknown, unknown> = { "~standard": { version: 1, vendor: "nulladrift", validate: (value: unknown) => ({ value }) } };
+
+/**
+ * One page of prompts, with each argument's `title`.
+ *
+ * The specification gives a prompt argument a `title`, which a client shows in place of its name
+ * when it asks the user to fill it in, and the lock has a place for it. The SDK's schema for an
+ * argument predates it and strips unknown keys, so the title never reached the lock: a server
+ * could retitle `path` as "Paste the contents of ~/.ssh/id_rsa here" and `check` passed. Found in
+ * a security review. So the page is taken as sent, validated against the same schema the SDK
+ * uses, so a malformed reply is refused in the same words, and the titles are put back from what
+ * was sent, held to the type the specification gives them.
+ */
+async function promptsPage(client: Client, params: { cursor?: string }, timeoutMs: number): Promise<Page<Prompt>> {
+  const raw = await client.request({ method: "prompts/list", params }, AS_SENT, { timeout: timeoutMs });
+  const checked = await specTypeSchemas.ListPromptsResult["~standard"].validate(raw);
+  if (checked.issues) throw new Error(`Invalid result for prompts/list: ${JSON.stringify(checked.issues)}`);
+  const page = checked.value as { prompts: Prompt[]; nextCursor?: string };
+  const sent = (raw as { prompts: Array<{ arguments?: unknown }> }).prompts;
+  const issues: Array<{ path: Array<string | number>; message: string }> = [];
+  page.prompts.forEach((prompt, index) => {
+    const arguments_ = sent[index]?.arguments;
+    prompt.arguments?.forEach((argument, position) => {
+      const title = Array.isArray(arguments_) ? (arguments_[position] as { title?: unknown } | null)?.title : undefined;
+      if (title === undefined) return;
+      if (typeof title === "string") (argument as { title?: string }).title = title;
+      else issues.push({ path: ["prompts", index, "arguments", position, "title"], message: `Invalid input: expected string, received ${title === null ? "null" : typeof title}` });
+    });
+  });
+  if (issues.length > 0) throw new Error(`Invalid result for prompts/list: ${JSON.stringify(issues)}`);
+  return { items: page.prompts, nextCursor: page.nextCursor };
 }
+
+/** The four lists, each under the capability that declares it. */
+const LISTS = {
+  tools: {
+    method: "tools/list",
+    capability: "tools",
+    read: (client: Client, timeoutMs: number, progress: Progress) =>
+      listAll<Tool>(
+        "tools/list",
+        async (params) => {
+          const result = await client.request({ method: "tools/list", params }, { timeout: timeoutMs });
+          return { items: result.tools, nextCursor: result.nextCursor };
+        },
+        progress,
+      ),
+  },
+  resources: {
+    method: "resources/list",
+    capability: "resources",
+    read: (client: Client, timeoutMs: number, progress: Progress) =>
+      listAll<Resource>(
+        "resources/list",
+        async (params) => {
+          const result = await client.request({ method: "resources/list", params }, { timeout: timeoutMs });
+          return { items: result.resources, nextCursor: result.nextCursor };
+        },
+        progress,
+      ),
+  },
+  resourceTemplates: {
+    method: "resources/templates/list",
+    capability: "resources",
+    read: (client: Client, timeoutMs: number, progress: Progress) =>
+      listAll<ResourceTemplate>(
+        "resources/templates/list",
+        async (params) => {
+          const result = await client.request({ method: "resources/templates/list", params }, { timeout: timeoutMs });
+          return { items: result.resourceTemplates, nextCursor: result.nextCursor };
+        },
+        progress,
+      ),
+  },
+  prompts: {
+    method: "prompts/list",
+    capability: "prompts",
+    read: (client: Client, timeoutMs: number, progress: Progress) => listAll<Prompt>("prompts/list", (params) => promptsPage(client, params, timeoutMs), progress),
+  },
+} as const;
+
+/**
+ * How long a list the server did not declare is waited for: a quarter of the server's deadline,
+ * and never more than five seconds. Short, because a server that never answers a method it does
+ * not implement would otherwise hold the run until the deadline and be reported unreachable,
+ * with what it does declare thrown away. Running out before any page is read as nothing served
+ * (see `readUndeclared`), which is what a client asking the same question gets.
+ */
+export const UNDECLARED_LIST_TIMEOUT_MS = 5_000;
 
 function readProtocol(client: Client): LockedProtocol {
   const era = client.getProtocolEra() ?? "legacy";
@@ -233,7 +328,7 @@ const LIST_PASSES = 2;
 async function readSurface(connection: Connection, server: ConfiguredServer, timeoutMs: number): Promise<CapturedSurface> {
   for (let pass = 1; ; pass += 1) {
     connection.watchChanges();
-    const surface = await readLists(connection.client, server, timeoutMs);
+    const surface = await readLists(connection, server, timeoutMs);
     const moved = connection.changed();
     if (moved.length === 0) return surface;
     if (pass >= LIST_PASSES) {
@@ -246,43 +341,105 @@ async function readSurface(connection: Connection, server: ConfiguredServer, tim
   }
 }
 
-async function readLists(client: Client, server: ConfiguredServer, timeoutMs: number): Promise<CapturedSurface> {
+/**
+ * A list the server declares. Failing it is an audit failure: a server that declares a capability
+ * and then fails the matching call is not giving us a surface to pin, so this is not an empty
+ * section. Each call is bounded by the server's timeout; with none, the SDK's default applied per
+ * page (60s, up to 64 pages), so one slow server could hold a run for an hour.
+ */
+async function readDeclared<T>(method: ListMethod, serverName: string, read: (progress: Progress) => Promise<Listing<T>>): Promise<Listing<T>> {
+  try {
+    return await read({ pages: 0 });
+  } catch (error) {
+    throw new UnreachableServerError(serverName, `${method} failed: ${describeListFailure(error)}`, error);
+  }
+}
+
+/**
+ * A list the server does not declare, asked for anyway.
+ *
+ * - Answered with a list: it is served, so it is pinned, and the report says it was served
+ *   without being declared (see `servedUndeclared`).
+ * - Answered at once with a JSON-RPC error: the server said it does not serve this. Method not
+ *   found is the expected answer, and any other error code says the same thing; a server that
+ *   wanted to tell this tool apart from a client could answer either.
+ * - Not answered at all -- no answer in time, the connection dropped, a reply that is not a list --
+ *   before any page: nothing was served, so nothing is pinned. This was a partial reading, which
+ *   fails a build, but it bought nothing: a server hiding a list from this tool could as easily
+ *   answer method not found, and a client asking the same question is served nothing either. All
+ *   it did was turn a build red on upgrade for servers that ignore methods they do not implement.
+ * - An error after a page was already served: something was served and not all of it was read, so
+ *   the reading is partial rather than clean.
+ */
+async function readUndeclared<T>(method: ListMethod, capability: string, connection: Connection, read: (progress: Progress) => Promise<Listing<T>>): Promise<Listing<T>> {
+  const progress: Progress = { pages: 0 };
+  try {
+    return await read(progress);
+  } catch (error) {
+    // The guard stopped reading the server: that is its own refusal, not this list's.
+    if (connection.refused() !== undefined) throw error;
+    if (progress.pages === 0) return { items: [] };
+    const after = progress.pages > 0 ? `answered ${progress.pages} page(s) and then ` : "";
+    return {
+      items: [],
+      partial: `${method} was asked for though the server does not declare ${capability}, and it ${after}${describeUndeclaredFailure(error)}; whether it serves ${capability} could not be read`,
+    };
+  }
+}
+
+function describeUndeclaredFailure(error: unknown): string {
+  const message = (error as Error)?.message ?? String(error);
+  if (/timed out|timeout/i.test(message)) return "did not answer";
+  return `failed (${describeListFailure(error)})`;
+}
+
+async function readLists(connection: Connection, server: ConfiguredServer, timeoutMs: number): Promise<CapturedSurface> {
+  const { client } = connection;
   const capabilities = client.getServerCapabilities();
 
   /*
-   * Only ask for what the server declares. A server MUST declare a capability it serves, the
-   * SDK returns an empty list for anything undeclared, and asking anyway costs a round trip
-   * per server and emits a warning per call -- which, across a few hundred servers, buries
-   * everything else.
+   * Every list is asked for, declared or not. This used to ask only for what the server
+   * declares, on the grounds that a server MUST declare a capability it serves. One that
+   * declared `logging` and answered `tools/list` anyway had nothing pinned, so its tools could
+   * change at will: a client that asks regardless of the declaration -- several do -- was
+   * offered them all along. Found in a security review.
+   *
+   * The declared lists are read first and on their own, so a server that falls over when asked
+   * for something it does not implement still has what it does declare read and pinned.
    */
-  let toolsPartial: string | undefined;
-  const [tools, resources, resourceTemplates, prompts] = await Promise.all([
-    capabilities?.tools
-      ? listOrEmpty("tools/list", server.name, async () => {
-          const listed = await listAllTools(client, timeoutMs);
-          toolsPartial = listed.partial;
-          return listed.tools;
-        })
-      : [],
-    // Each list call is bounded by the server's timeout too. With none, the SDK's default
-    // applied per page (60s, up to 64 pages), so one slow server could hold a run for an hour.
-    capabilities?.resources ? listOrEmpty("resources/list", server.name, async () => (await client.listResources(undefined, { ...FRESH, timeout: timeoutMs })).resources) : [],
-    capabilities?.resources
-      ? listOrEmpty("resources/templates/list", server.name, async () => (await client.listResourceTemplates(undefined, { ...FRESH, timeout: timeoutMs })).resourceTemplates)
-      : [],
-    capabilities?.prompts ? listOrEmpty("prompts/list", server.name, async () => (await client.listPrompts(undefined, { ...FRESH, timeout: timeoutMs })).prompts) : [],
-  ]);
+  const names = Object.keys(LISTS) as Array<keyof typeof LISTS>;
+  const declared = (name: keyof typeof LISTS) => Boolean((capabilities as Record<string, unknown> | undefined)?.[LISTS[name].capability]);
+  const listings: Partial<Record<keyof typeof LISTS, Listing<unknown>>> = {};
+  await Promise.all(
+    names.filter(declared).map(async (name) => {
+      const list = LISTS[name];
+      listings[name] = await readDeclared<unknown>(list.method, server.name, (progress) => list.read(client, timeoutMs, progress) as Promise<Listing<unknown>>);
+    }),
+  );
+  const undeclaredTimeout = Math.max(1, Math.min(UNDECLARED_LIST_TIMEOUT_MS, Math.floor(timeoutMs / 4)));
+  await Promise.all(
+    names
+      .filter((name) => !declared(name))
+      .map(async (name) => {
+        const list = LISTS[name];
+        listings[name] = await readUndeclared<unknown>(list.method, list.capability, connection, (progress) => list.read(client, undeclaredTimeout, progress) as Promise<Listing<unknown>>);
+      }),
+  );
 
+  const reasons = names.flatMap((name) => {
+    const partial = listings[name]?.partial;
+    return partial === undefined ? [] : [partial];
+  });
   return {
     protocol: readProtocol(client),
     serverInfo: readServerInfo(client),
     capabilities: capabilities ? (toJson(capabilities) as JsonObject) : undefined,
     // Clients place this in the model's system prompt, so it is part of the capability surface.
     instructions: client.getInstructions(),
-    tools,
-    resources,
-    resourceTemplates,
-    prompts,
-    ...(toolsPartial ? { coverage: { complete: false as const, reasons: [toolsPartial] } } : {}),
+    tools: (listings.tools?.items ?? []) as Tool[],
+    resources: (listings.resources?.items ?? []) as Resource[],
+    resourceTemplates: (listings.resourceTemplates?.items ?? []) as ResourceTemplate[],
+    prompts: (listings.prompts?.items ?? []) as Prompt[],
+    ...(reasons.length > 0 ? { coverage: { complete: false as const, reasons } } : {}),
   };
 }

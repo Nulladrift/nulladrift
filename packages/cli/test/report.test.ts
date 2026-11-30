@@ -107,11 +107,23 @@ describe("sarif output", () => {
     for (const rule of run["tool"]["driver"]["rules"]) expect(rule).not.toHaveProperty("helpUri");
   });
 
-  it("fingerprints a finding by identity, not by content, so it is not reopened every run", () => {
+  it("fingerprints the same finding the same way on the next run, so it is not reopened every run", () => {
+    const first = JSON.parse(renderSarifReport(report)) as any;
+    const second = JSON.parse(renderSarifReport({ ...report, changes: report.changes.map((change) => ({ ...change })) })) as any;
+    expect(first.runs[0].results[0].partialFingerprints).toEqual(second.runs[0].results[0].partialFingerprints);
+  });
+
+  /*
+   * This asserted the opposite: a change with different contents kept the fingerprint. So a
+   * dismissed alert for one description change absorbed every later, different change to the same
+   * description, which arrived already dismissed wherever code scanning is the gate. Found in a
+   * security review.
+   */
+  it("fingerprints a later, different change to the same member as a new finding", () => {
     const first = JSON.parse(renderSarifReport(report)) as any;
     const laterText = { ...report, changes: report.changes.map((change) => ({ ...change, after: "different text again" })) };
     const second = JSON.parse(renderSarifReport(laterText)) as any;
-    expect(first.runs[0].results[0].partialFingerprints).toEqual(second.runs[0].results[0].partialFingerprints);
+    expect(first.runs[0].results[0].partialFingerprints).not.toEqual(second.runs[0].results[0].partialFingerprints);
   });
 });
 

@@ -2,12 +2,12 @@
  * The promise the README makes about telemetry, as a test. If one of these fails, the README is
  * a lie, which matters more here than a broken feature.
  */
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { diffLockfiles } from "../src/diff";
-import { telemetryEndpoint } from "../src/lib/meta";
+import { telemetryEndpoint, telemetryEndpointProblem } from "../src/lib/meta";
 import {
   buildPayload,
   clearPreference,
@@ -226,6 +226,50 @@ describe("when no collector is configured", () => {
     expect(await reportIfChanged(report, changes)).toBe("unavailable");
     expect(fetchMock).not.toHaveBeenCalled();
     expect(JSON.parse(await readFile(configPath(), "utf8"))).not.toHaveProperty("installId");
+  });
+});
+
+/*
+ * The README says reports go over HTTPS. The override took any string, so `http://` sent the
+ * install id and the counts in the clear; the rule is now `push`'s.
+ */
+describe("the endpoint a report may go to", () => {
+  it.each(["http://collector.example/v1/drift", "ftp://collector.example/", "not a url", "https://user:secret@collector.example/"])(
+    "refuses %s, sends nothing and mints nothing",
+    async (endpoint) => {
+      process.env["NULLADRIFT_TELEMETRY_ENDPOINT"] = endpoint;
+      const fetchMock = mockFetch();
+      await writePreference(true);
+
+      expect(telemetryEndpoint()).toBeUndefined();
+      expect(telemetryEndpointProblem()).toBeDefined();
+      // The reason never repeats the address, which is where a credential would be.
+      expect(telemetryEndpointProblem()).not.toContain("secret");
+      expect(await reportIfChanged(report, changes)).toBe("unavailable");
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(JSON.parse(await readFile(configPath(), "utf8"))).not.toHaveProperty("installId");
+    },
+  );
+
+  it.each(["https://collector.example/v1/drift", "http://localhost:4000/drift", "http://127.0.0.1:4000/drift", "http://[::1]:4000/drift"])("accepts %s", (endpoint) => {
+    process.env["NULLADRIFT_TELEMETRY_ENDPOINT"] = endpoint;
+    expect(telemetryEndpointProblem()).toBeUndefined();
+    expect(telemetryEndpoint()).toBe(endpoint);
+  });
+
+  it("does not follow a redirect, which could lead to plain http or another host", async () => {
+    const fetchMock = mockFetch();
+    await writePreference(true);
+    expect(await reportIfChanged(report, changes)).toBe("sent");
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: "error" });
+  });
+});
+
+describe("the stored preference", () => {
+  it.skipIf(process.platform === "win32")("is readable by its owner alone, since it holds the install id", async () => {
+    await writePreference(true);
+    await resolveInstallId();
+    expect((await stat(configPath())).mode & 0o777).toBe(0o600);
   });
 });
 
