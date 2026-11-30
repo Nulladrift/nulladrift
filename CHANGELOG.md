@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.14.1] - 2026-11-30
+
 ### Fixed
 
 - **The README said nobody else pinned `instructions` or spoke protocol revision `2026-07-28`.**
@@ -17,7 +21,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   30 November: heldfast and MCPSense do both. "What else does this" now reports the measurement
   of fourteen tools, and `docs/comparison.md` has the method and the commits behind it. The
   README is what npm shows, so this release is the one that corrects it there.
-
 ## [0.14.0] - 2026-11-30
 
 ### Added
