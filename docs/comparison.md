@@ -9,6 +9,8 @@ something checkable.
 `2026-07-28`, which this page had said nobody else did. Each misses one of the nine changes. What
 survives is narrower: this is still the only tool that catches all nine, and `serverInfo.version`
 is caught here and by `mcpdrift` alone. See [What is actually different](#what-is-actually-different).
+Three scanners read the same day, Snyk Agent Scan (formerly `mcp-scan`), Cisco's `mcp-scanner` and
+Tencent's AI-Infra-Guard, keep no baseline and are under [Not in this category](#not-in-this-category).
 
 **Re-measured 6 November 2026, and the result corrected two claims this project had been
 making.** The October reading found one serious competitor. There were then six.
@@ -101,6 +103,30 @@ server. It resolves `npx` and `bunx` entries in client configs to npm packages, 
 registry's `dist.integrity`, and on `verify` compares three things: the version, that integrity,
 and whether an attestation exists (`src/lockfile/diff.ts`). PyPI, container and remote servers are
 skipped. It misses all nine changes by design and belongs beside `ftaakash/MCP-Lock`.
+
+**Scanners judge a server as it is now; none of these keeps a baseline.** Three were read on 30
+November 2026 because searches for this category find them first:
+
+- **`mcp-scan`, now Snyk Agent Scan** (`snyk/agent-scan`, read at `647bc87`, 0.7.2; PyPI `mcp-scan`
+  is a redirect to `snyk-agent-scan`). It discovers the MCP configs of a dozen clients, asks before
+  starting each server, and sends what it reads to Snyk's API, which returns every verdict: the
+  tools, prompts and resources as written, the server's `initialize` result including
+  `instructions`, the launch configuration with secret values redacted, skill files, absolute
+  paths, the hostname and usernames (`verify_api.py`). It needs a `SNYK_TOKEN`, and the public
+  tier has a daily limit. Nothing is compared between scans: `--storage-file` is documented as
+  storing scan state and is never read. It connects with `initialize` only (`mcp[cli]==1.30.0`).
+- **Cisco's `mcp-scanner`** (`cisco-ai-defense/mcp-scanner`, read at `38bffe2`, 4.8.7). YARA rules
+  run locally; its default analyzers also send tool descriptions, prompts, resources and
+  instructions to Cisco AI Defense, with a Cisco API key, and to an LLM provider. It speaks
+  `server/discover` with an `initialize` fallback. A scan that finds unsafe tools still exits 0,
+  and there is no SARIF.
+- **Tencent's AI-Infra-Guard** (`Tencent/AI-Infra-Guard`, read at `bbebe03`), whose MCP module
+  (`aig-mcp-scan`) is a language-model agent that audits a server's source or probes a running
+  server over HTTP, with the user's own model key. Each run is independent; its "rug pull"
+  finding is the model's judgement within one run.
+
+A scanner and a lock answer different questions, whether this text is dangerous and whether it is
+the text you approved, and they combine well.
 
 **The MCP Inspector's CLI** (`@modelcontextprotocol/inspector --cli`, read at `2069a1a`,
 2026-11-27) is a smoke-test client, not a lock. Its own guide puts the job as "connect to a
@@ -418,8 +444,9 @@ recorded with the product documentation, which is not in this repository.
 - **Want evidence from somebody who is not the audited party:** legion-lock, with its single
   observer understood.
 - **Want a scanner that judges whether a description is malicious:** `toolgate-pin`, `mcplock`,
-  heldfast or MCPSense. This project ranks severity by shape and flags text addressed to the
-  model, but never fails a build on it and does not judge intent.
+  heldfast or MCPSense locally; Snyk Agent Scan or Cisco's `mcp-scanner` with a remote analysis
+  service. This project ranks severity by shape and flags text addressed to the model, but never
+  fails a build on it and does not judge intent.
 - **Want to verify who built a package, or whether it is vulnerable:** `ftaakash/MCP-Lock` for
   attestations, `npm audit` and OSV for advisories. This project pins the bytes a server runs and
   reports when they change; it checks neither.
