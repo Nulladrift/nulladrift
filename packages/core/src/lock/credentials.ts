@@ -250,7 +250,13 @@ export function splitUrl(value: string): UrlText | undefined {
   if (!parts) return undefined;
   let authority = parts[2] ?? "";
   let path = parts[3] ?? "";
-  const bare = authority.replace(/\$\{[^}]*\}/g, "").replace(/\[[^\]]*\]/g, "");
+  /*
+   * Neither class admits its own opening character, so a match attempt stops at the next `${` or
+   * `[` and the whole replace is linear. With `[^}]*` and `[^\]]*`, an authority of `${{${{…` or
+   * `[[[…` with no closing brace was scanned to its end from every opening one: quadratic, on text
+   * a config writes (found by CodeQL, js/polynomial-redos).
+   */
+  const bare = authority.replace(/\$\{[^}$]*\}/g, "").replace(/\[[^\][]*\]/g, "");
   if (!authority.includes("@") && /:(?!\d*$)/.test(bare) && path.includes("@")) {
     const at = path.lastIndexOf("@");
     const rest = path.slice(at + 1);

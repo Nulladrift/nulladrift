@@ -1,6 +1,6 @@
 /** What the lock leaves out of a transport because a config wrote a credential literally. */
 import { describe, expect, it } from "vitest";
-import { countRedacted, isCredentialName, REDACTED, redactArgs, redactCommand, redactCwd, redactIssuerFormats, redactPath } from "../src/lock/credentials";
+import { countRedacted, isCredentialName, REDACTED, redactArgs, redactCommand, redactCwd, redactIssuerFormats, redactPath, splitUrl } from "../src/lock/credentials";
 import { redactTransport, sanitizeUrl } from "../src/lock/normalize";
 
 describe("redactArgs", () => {
@@ -308,5 +308,22 @@ describe("redactTransport", () => {
     expect(today).toEqual({ type: "stdio", command: `npx -y srv --api-key ${REDACTED}`, args: ["--password", REDACTED], cwd: `/srv/${REDACTED}` });
     expect(redactTransport(today)).toEqual(today);
     expect(redactTransport({ type: "http", url: "http://127.0.0.1:9/mcp;token=S3cretPassw0rd" })).toEqual({ type: "http", url: `http://127.0.0.1:9/mcp;token=${REDACTED}` });
+  });
+});
+
+describe("splitUrl, on an authority built to make it slow", () => {
+  // Quadratic before: every unclosed `${` or `[` was scanned to the end of the authority.
+  it.each([
+    ["unclosed placeholders", `https://${"${{".repeat(40_000)}@host/mcp`],
+    ["unclosed brackets", `https://${"[".repeat(120_000)}@host/mcp`],
+  ])("takes linear time on %s", (_, url) => {
+    const started = performance.now();
+    expect(splitUrl(url)?.host).toBe("host");
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+
+  it("still sets placeholders and IPv6 literals aside when looking for a port", () => {
+    expect(splitUrl("https://${TOKEN}@[::1]:8080/mcp")).toMatchObject({ userinfo: "${TOKEN}", host: "[::1]:8080", path: "/mcp" });
+    expect(splitUrl("http://user:pa/ss@host/mcp")).toMatchObject({ userinfo: "user:pa/ss", host: "host", path: "/mcp" });
   });
 });
