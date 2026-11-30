@@ -178,7 +178,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.13.0
+      - uses: Nulladrift/nulladrift@v0.14.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -192,7 +192,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.13.0
+      - uses: Nulladrift/nulladrift@v0.14.0
         with:
           args: --comment
         env:
@@ -203,7 +203,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.13.0
+      - uses: Nulladrift/nulladrift@v0.14.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
