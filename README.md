@@ -312,10 +312,12 @@ To keep a deployed copy honest, run `policy check --client <client> --deployed <
 repository where your policies live. It fails when the deployed file allows anything `mcp.lock`
 doesn't approve, misses an approved server, or can be widened by user settings.
 
-With the hosted control plane, compare against what your organization approved there, which a
-branch can't edit, instead of against a lock: add `--api <url>`, with a `read` token in `--token`
-or `NULLADRIFT_TOKEN`. The same allowlists can be downloaded from the dashboard's Policy page. Each format, and
-what its vendor doesn't document, is recorded in [`docs/policy-formats.md`](docs/policy-formats.md).
+With the control plane, from its release after 0.4.1, compare against what your organization
+approved there, which a branch can't edit, instead of against a lock: add `--api <url>`, with a
+`read` token in `--token` or `NULLADRIFT_TOKEN`. That release also offers the same allowlists as
+downloads on its Policy page, and a `policy.changed` webhook when a ruling changes them. Each
+format, and what its vendor doesn't document, is recorded in
+[`docs/policy-formats.md`](docs/policy-formats.md).
 
 ### Check a developer machine
 
