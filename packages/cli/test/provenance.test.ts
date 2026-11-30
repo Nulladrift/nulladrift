@@ -86,6 +86,9 @@ describe("reading an invocation", () => {
   it("hashes a script given to an interpreter, or a binary named by path", () => {
     expect(ref("node", "dist/index.js")).toEqual({ ecosystem: "file", name: "dist/index.js", path: "/work/project/dist/index.js" });
     expect(ref("python3", "-u", "./server.py")).toEqual({ ecosystem: "file", name: "server.py", path: "/work/project/server.py" });
+    // `--env-file` takes a value; read as a switch, `.env` was taken for the script and nothing was pinned.
+    expect(ref("node", "--env-file", ".env", "dist/index.js")).toMatchObject({ ecosystem: "file", name: "dist/index.js" });
+    expect(ref("deno", "run", "-c", "deno.json", "server.ts")).toMatchObject({ ecosystem: "file", name: "server.ts" });
     expect(ref("./bin/mcp-server", "--stdio")).toEqual({ ecosystem: "file", name: "bin/mcp-server", path: "/work/project/bin/mcp-server" });
     // Relative to the server's own working directory, as the client resolves it.
     expect(referenceOf({ ...run("node", "index.js"), cwd: "/work/project/servers/a" }, ROOT)).toMatchObject({ name: "servers/a/index.js" });
@@ -97,6 +100,12 @@ describe("reading an invocation", () => {
     // A bare command resolves on PATH, which is different on every machine.
     expect(ref("mcp-server-git", "--stdio")).toBeUndefined();
     expect(ref("node", "-e", "require('x')")).toBeUndefined();
+    // The program is on the command line; the script after it is only an argument to it.
+    expect(ref("node", "-e", "require('x')", "./server.js")).toBeUndefined();
+    expect(ref("python3", "-c", "import x", "./server.py")).toBeUndefined();
+    // A registry specifier is not a path, whatever it contains.
+    expect(ref("deno", "run", "-A", "npm:@scope/server")).toBeUndefined();
+    expect(ref("deno", "run", "jsr:@scope/server")).toBeUndefined();
     expect(ref("npx", "-y", "git+https://github.com/x/y.git")).toBeUndefined();
     expect(ref("uvx", "--from", "git+https://github.com/x/y", "y")).toBeUndefined();
     expect(ref("docker", "compose", "run", "mcp")).toBeUndefined();

@@ -7,10 +7,11 @@
  * at the file's path was followed, so the token was written wherever it pointed.
  */
 import { lstat, mkdir, mkdtemp, readFile, stat, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { writeOwnerOnly } from "../src/mcp/oauth";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { authDir, credentialPath, writeOwnerOnly } from "../src/mcp/oauth";
+import { configPath } from "../src/telemetry";
 
 const posix = process.platform !== "win32";
 const mode = async (path: string) => (await stat(path)).mode & 0o777;
@@ -59,5 +60,34 @@ describe.runIf(posix)("writing a token", () => {
     await symlink(real, join(root, "auth"));
 
     await expect(writeOwnerOnly(join(root, "auth", "token.json"), "secret")).rejects.toThrow(/not a plain directory/);
+  });
+});
+
+/*
+ * `XDG_CONFIG_HOME` was used whatever it held. Empty (`XDG_CONFIG_HOME=`, which `??` lets through)
+ * or relative, the token store landed under the directory the command ran in -- the project --
+ * and `login` reported a relative path that `git add -A` would commit. The XDG specification says
+ * to ignore a value that is not absolute. Found in a security review.
+ */
+describe("where tokens are kept", () => {
+  const previous = process.env["XDG_CONFIG_HOME"];
+  afterEach(() => {
+    if (previous === undefined) delete process.env["XDG_CONFIG_HOME"];
+    else process.env["XDG_CONFIG_HOME"] = previous;
+  });
+
+  it.each(["", "relcfg", "./cfg", "nulladrift-config"])("ignores XDG_CONFIG_HOME=%j, which is not absolute", (value) => {
+    process.env["XDG_CONFIG_HOME"] = value;
+    const fallback = join(homedir(), ".config", "nulladrift");
+    expect(authDir()).toBe(join(fallback, "auth"));
+    expect(isAbsolute(credentialPath("https://mcp.example.com/mcp"))).toBe(true);
+    expect(configPath()).toBe(join(fallback, "config.json"));
+  });
+
+  it("uses an absolute XDG_CONFIG_HOME", async () => {
+    const home = await mkdtemp(join(tmpdir(), "nulladrift-xdg-"));
+    process.env["XDG_CONFIG_HOME"] = home;
+    expect(authDir()).toBe(join(home, "nulladrift", "auth"));
+    expect(configPath()).toBe(join(home, "nulladrift", "config.json"));
   });
 });

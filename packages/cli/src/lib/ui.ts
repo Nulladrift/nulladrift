@@ -31,10 +31,20 @@ export const blue = wrap(34);
  * that matters; deleting it quietly would hide a real difference in text that reaches a model.
  */
 export function visibleControls(text: string, options: { multiline?: boolean } = {}): string {
-  return text.replace(options.multiline ? CONTROLS_EXCEPT_LINES : CONTROLS, (character) => {
-    const code = character.codePointAt(0) ?? 0;
-    return code > 0xffff ? `\\u{${code.toString(16)}}` : `\\u${code.toString(16).padStart(4, "0")}`;
-  });
+  return (
+    text
+      .replace(options.multiline ? CONTROLS_EXCEPT_LINES : CONTROLS, (character) => {
+        const code = character.codePointAt(0) ?? 0;
+        return code > 0xffff ? `\\u{${code.toString(16)}}` : `\\u${code.toString(16).padStart(4, "0")}`;
+      })
+      /*
+       * A line that starts with `::` is a workflow command to a GitHub Actions runner reading the
+       * log: `::add-mask::`, `::error::`, `::stop-commands::`. The Action pauses commands while the
+       * CLI runs, but a workflow that runs the CLI itself does not, so a server's text that would
+       * start a line has its first colon escaped as well.
+       */
+      .replace(/^(\s*):(?=:)/gm, "$1\\u003a")
+  );
 }
 
 /*

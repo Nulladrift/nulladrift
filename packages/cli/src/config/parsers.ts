@@ -6,7 +6,7 @@
  * Copilot, Windsurf) and VS Code's `servers` map, which is the same idea under a different key
  * with a few extra fields.
  */
-import { readFile } from "node:fs/promises";
+import { readRegularFile } from "../lock/files";
 import { resolve } from "node:path";
 import { z } from "zod";
 import { lockTransport } from "../lock/build";
@@ -154,6 +154,8 @@ function resolveTransport(name: string, entry: ServerEntry, context: ExpandConte
         command: String(entry.command),
         args: (entry.args ?? []).map((argument) => String(argument)),
         ...(entry.cwd ? { cwd: String(entry.cwd) } : {}),
+        // Unexpanded, for the few variables whose value the lock records: see `lock/launch.ts`.
+        env: scalarsToStrings(entry.env),
       },
       env: Object.fromEntries(Object.entries(scalarsToStrings(entry.env)).map(([key, value]) => [key, take(value)])),
       cwd: entry.cwd ? take(entry.cwd) : undefined,
@@ -211,7 +213,10 @@ export function detectMapKey(raw: unknown): "mcpServers" | "servers" | undefined
  */
 export async function readEnvFile(path: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
-  const lines = (await readFile(path, "utf8")).split(/\r?\n/);
+  // Bounded, and a regular file only: the path is the config's, and a FIFO there held the audit forever.
+  const text = await readRegularFile(path);
+  if (typeof text !== "string") throw new Error(`it ${text.problem}`);
+  const lines = text.split(/\r?\n/);
   for (let index = 0; index < lines.length; index += 1) {
     const trimmed = (lines[index] ?? "").trim();
     if (trimmed === "" || trimmed.startsWith("#")) continue;
@@ -290,7 +295,9 @@ export async function parseServerMap(
         }
         try {
           // Explicit `env` wins: it is the more specific statement of intent.
-          transport.env = { ...(await readEnvFile(resolve(context.workspaceFolder, expanded.value))), ...transport.env };
+          const fromFile = await readEnvFile(resolve(context.workspaceFolder, expanded.value));
+          transport.envFile = { asWritten: entry.data.envFile, keys: Object.keys(fromFile).filter((key) => !Object.hasOwn(transport.env, key)) };
+          transport.env = { ...fromFile, ...transport.env };
         } catch (error) {
           throw new UnsupportedServerError(name, `envFile ${expanded.value} could not be read: ${(error as Error).message}`);
         }

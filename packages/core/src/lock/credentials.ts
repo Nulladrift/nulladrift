@@ -12,10 +12,14 @@
  * so there is nothing for drift to see in it, and a hash of a short password is something a
  * dictionary can be run against. This matches what already happens to an `env` value.
  *
- * Everything here errs toward leaving a value alone. A false positive hides a real change to how
- * a server is started, which is the thing the lock exists to show; a value is only replaced when
- * its name says it is a credential, its issuer's format does, or it is too random to be anything
- * else. A `${VAR}` placeholder is never touched: that is how a config is supposed to do this.
+ * Detection errs toward leaving a value alone, except where a name has already said what the
+ * value is. A false positive hides a real change to how a server is started, which is the thing
+ * the lock exists to show, so a value is only replaced when its name says it is a credential, its
+ * issuer's format does, or it is too random to be anything else. But once a flag or a key is named
+ * for a credential, its value is replaced unless it is plainly something else: a path, an
+ * address, a placeholder. Reading it the other way round -- keep anything that might be a path --
+ * kept every AWS secret key with a `/` in it, which is most of them. A `${VAR}` placeholder is
+ * never touched: that is how a config is supposed to do this.
  */
 
 /** What a credential is replaced with. Plain ASCII, so it survives a URL path unescaped. */
@@ -34,7 +38,15 @@ export const REDACTED = "REDACTED";
 const CREDENTIAL_WORDS = new Set([
   "key", "apikey", "token", "secret", "password", "passwd", "pwd", "pass", "pat", "auth", "bearer",
   "credential", "credentials", "privatekey", "accesskey", "clientsecret", "sig", "signature", "jwt", "cookie",
+  "authorization", "passphrase",
 ]);
+/*
+ * One word that runs another word into a credential word, as lower-case names do: `apitoken`,
+ * `authtoken`, `accesstoken`, `secretkey`, `dbpassword`. Matched only at the end of the word, and
+ * only for these. As substrings they are everywhere: `token` in `tokenizer`, `key` in `keyboard`,
+ * `pass` in `passthrough`, `pat` in `pattern`.
+ */
+const CREDENTIAL_ENDING = /(?:token|secret|password|passwd|passphrase|apikey|accesskey|privatekey|secretkey|signingkey)$/;
 const DESCRIBES_IT = new Set([
   "file", "path", "dir", "directory", "url", "uri", "endpoint", "host", "type", "mode", "method", "header",
   "name", "id", "env", "var", "length", "limit", "count", "max", "min", "size", "timeout", "ttl", "format",
@@ -54,7 +66,7 @@ export function isCredentialName(name: string): boolean {
   const words = nameWords(name);
   const last = words[words.length - 1];
   if (last === undefined || DESCRIBES_IT.has(last) || words[0] === "no") return false;
-  return words.some((word) => CREDENTIAL_WORDS.has(word));
+  return words.some((word) => CREDENTIAL_WORDS.has(word) || CREDENTIAL_ENDING.test(word));
 }
 
 /** Headers that carry a credential whatever their value looks like. */
@@ -80,6 +92,8 @@ const ISSUER_FORMATS: RegExp[] = [
 
 /** A value written as a placeholder for the client to fill in, which is the safe way to do this. */
 const PLACEHOLDER = /\$\{|^\$[A-Za-z_]/;
+/** A value that is a placeholder and nothing else, so there is nothing beside it to look at. */
+const ONLY_PLACEHOLDER = /^(?:\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*)$/;
 
 /**
  * A token with no issuer format: long, URL-safe, mixing upper case, lower case and digits, and
@@ -110,19 +124,54 @@ function decoded(value: string): string {
   }
 }
 
+/**
+ * Where a credential is kept rather than the credential: an absolute or explicitly relative path
+ * (`/run/secrets/token`, `./token.txt`, `~/.config/x`, `C:\keys\x`), or a dotfile by its usual
+ * lower-case name (`.env`).
+ *
+ * Not every value that starts with `.`, `/` or `~`, which is what this used to accept: a password
+ * of `.S3cret` or `~S3cret` was kept as a path. Nor one with base64's `+` or `=` in it, which a
+ * path almost never has and a key that happens to start with `/` usually does.
+ */
+function isPath(value: string): boolean {
+  if (/[+=]/.test(value)) return false;
+  return /^(?:\.{1,2}(?:[\\/]|$)|[\\/]|~(?:[a-z_][a-z0-9_-]*)?(?:[\\/]|$)|[A-Za-z]:[\\/]|\.[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)*$)/.test(value);
+}
+
+/**
+ * An address rather than a secret: a URL whose authority names a host (a dot, a port, an IPv6
+ * literal, `localhost`) or that goes on to a path (`file:///...`, `op://vault/item/field`). What it
+ * carries -- userinfo, a credential parameter, a key in the path -- is still taken out, by
+ * redactUrl. `xoxz://S3cret` names nothing, and is read like any other value.
+ */
+function isAddress(value: string): boolean {
+  const parts = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)(.*)$/is.exec(value);
+  if (!parts) return false;
+  const authority = parts[1] ?? "";
+  const host = authority.slice(authority.lastIndexOf("@") + 1);
+  return /[.:[]/.test(host) || host.toLowerCase() === "localhost" || /^\/./.test(parts[2] ?? "");
+}
+
 /** A value worth replacing when its name already says it is a credential. */
 function isSecretValue(value: string): boolean {
   if (value === "" || value === REDACTED || PLACEHOLDER.test(value)) return false;
-  // A path or a URL names where the secret lives, not the secret: `--token-file`-style use.
-  if (/^(?:[./~]|[A-Za-z]:\\|[a-z][a-z0-9+.-]*:\/\/)/i.test(value)) return false;
-  return true;
+  // A path or an address names where the secret lives, not the secret: `--token-file`-style use.
+  return !isPath(value) && !isAddress(value);
 }
 
 /** Replaces each issuer-formatted credential inside a value, leaving the rest of it readable. */
-function redactFormats(value: string): string {
+function redactFormats(value: string, replacement = REDACTED): string {
   let out = value;
-  for (const format of ISSUER_FORMATS) out = out.replace(format, REDACTED);
+  for (const format of ISSUER_FORMATS) out = out.replace(format, replacement);
   return out;
+}
+
+/**
+ * Every credential in an issuer's format taken out of free text, for text this tool did not
+ * write: a failure reason quoting a server, which can hold a token no config handed over.
+ */
+export function redactIssuerFormats(text: string, replacement = REDACTED): string {
+  return redactFormats(text, replacement);
 }
 
 /*
@@ -146,18 +195,119 @@ const CODE_HOSTS = new Set([
   "deno.land",
 ]);
 
-/** In a URL inside an argument: the password, credential parameters in the query or fragment, key path segments. */
+/** A login name, as an address's userinfo carries one: `git@`, `alice@`, `postgres:`. */
+const LOGIN = /^[a-z_][a-z0-9._-]{0,31}$/;
+
+/**
+ * Whether the user name in an address is itself the credential.
+ *
+ * Beside a password it is a login (`root:` in `mysql://root:pw@`) and stays, unless it is too
+ * random to be one. On its own it is the credential as often as not: `https://<token>@host/...` is
+ * how a forge token goes into a clone URL, and `amqp://<key>@host` how some brokers take a key. So
+ * alone it stays only when it is a plain lower-case login like `git` or `alice`.
+ */
+function secretUser(user: string, withPassword: boolean): boolean {
+  if (user === "" || user === REDACTED || PLACEHOLDER.test(user)) return false;
+  return withPassword ? looksRandom(user) : !LOGIN.test(user);
+}
+
+/** The userinfo of an address, its password and any user name that is a credential replaced. */
+function redactUserinfo(userinfo: string): string {
+  const colon = userinfo.indexOf(":");
+  if (colon < 0) return secretUser(decoded(userinfo), false) ? REDACTED : userinfo;
+  const user = userinfo.slice(0, colon);
+  const password = userinfo.slice(colon + 1);
+  const keptUser = secretUser(decoded(user), true) ? REDACTED : user;
+  const keptPassword = password === "" || PLACEHOLDER.test(decoded(password)) ? password : REDACTED;
+  return `${keptUser}:${keptPassword}`;
+}
+
+export interface UrlText {
+  /** `https://`, as written. */
+  scheme: string;
+  /** Everything before the `@` that ends the userinfo, when there is one. */
+  userinfo?: string;
+  /** Host and port, as written. */
+  host: string;
+  path: string;
+  /** With its `?`, or empty. */
+  query: string;
+  /** With its `#`, or empty. */
+  fragment: string;
+}
+
+/**
+ * A URL taken apart as text, for one a parser should not or cannot read: one holding a
+ * placeholder, whose name a parser lower-cases in the host, or one it refuses.
+ *
+ * The userinfo runs to the last `@` before the path, as a URL parser reads it. Taking it to the
+ * first left `http://admin:pw@rest@host/` with `rest` in it. A password with a `/` in it ends the
+ * authority early, so `http://user:pa/ss@host/mcp` reads as host `user` on port `pa`; a port that
+ * is not a number (nor a placeholder) followed by an `@` later on is read as that case.
+ */
+export function splitUrl(value: string): UrlText | undefined {
+  const parts = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/is.exec(value);
+  if (!parts) return undefined;
+  let authority = parts[2] ?? "";
+  let path = parts[3] ?? "";
+  const bare = authority.replace(/\$\{[^}]*\}/g, "").replace(/\[[^\]]*\]/g, "");
+  if (!authority.includes("@") && /:(?!\d*$)/.test(bare) && path.includes("@")) {
+    const at = path.lastIndexOf("@");
+    const rest = path.slice(at + 1);
+    const slash = rest.indexOf("/");
+    const end = slash < 0 ? rest.length : slash;
+    authority = `${authority}${path.slice(0, at)}@${rest.slice(0, end)}`;
+    path = rest.slice(end);
+  }
+  const at = authority.lastIndexOf("@");
+  return {
+    scheme: parts[1] ?? "",
+    ...(at >= 0 ? { userinfo: authority.slice(0, at) } : {}),
+    host: authority.slice(at + 1),
+    path,
+    query: parts[4] ?? "",
+    fragment: parts[5] ?? "",
+  };
+}
+
+/** The host name of `host[:port]`, for the code-host list. */
+function hostName(host: string): string {
+  return host.replace(/:\d*$/, "").toLowerCase();
+}
+
+/** redactUrl, as text: the same redaction, and every other character kept as written. */
+function redactUrlText(value: string): string {
+  const parts = splitUrl(value);
+  if (!parts) return redactPairs(value);
+  const userinfo = parts.userinfo === undefined ? "" : `${redactUserinfo(parts.userinfo)}@`;
+  const path = redactPath(parts.path, { contentAddressed: CODE_HOSTS.has(hostName(parts.host)) });
+  return `${parts.scheme}${userinfo}${parts.host}${path}${redactPairs(parts.query)}${redactPairs(parts.fragment)}`;
+}
+
+/**
+ * In a URL inside an argument: the userinfo, credential parameters in the query or fragment, key
+ * path segments. A JDBC URL is one behind a `jdbc:` prefix, and is read as one, as text: a URL
+ * parser refuses most of them (`jdbc:sqlserver://host:1433;user=...`).
+ */
 function redactUrl(value: string): string {
+  const jdbc = /^(jdbc:)([a-z][a-z0-9+.-]*:\/\/.*)$/is.exec(value);
+  if (jdbc) return `${jdbc[1]}${redactUrlText(jdbc[2] ?? "")}`;
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return value;
+  // A parser lower-cases a placeholder in the host, and refuses some addresses whole; see splitUrl.
+  if (value.includes("${")) return redactUrlText(value);
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    return redactPairs(value);
+    return redactUrlText(value);
   }
   let changed = false;
   if (url.password && !PLACEHOLDER.test(decoded(url.password))) {
     url.password = REDACTED;
+    changed = true;
+  }
+  if (secretUser(decoded(url.username), url.password !== "")) {
+    url.username = REDACTED;
     changed = true;
   }
   for (const [key, parameter] of [...url.searchParams]) {
@@ -182,11 +332,38 @@ function redactUrl(value: string): string {
 /**
  * `name=value` pairs inside a larger string whose name is a credential: a query string a URL
  * parser would not take (`jdbc:postgresql://...&password=`), a fragment (`#access_token=`), a
- * connection string (`Server=db;Password=...`).
+ * connection string (`Server=db;Password=...`), a path parameter (`/mcp;token=...`).
  */
 function redactPairs(text: string): string {
   return text.replace(/(^|[?&;#\s,])([A-Za-z_][A-Za-z0-9_.-]*)=([^&;#\s,]*)/g, (whole, lead: string, name: string, value: string) =>
     isCredentialName(name) && isSecretValue(value) ? `${lead}${name}=${REDACTED}` : whole,
+  );
+}
+
+/*
+ * Oracle's `user/password@host:port/service`, with or without `jdbc:oracle:thin:` in front. Without
+ * the prefix a port is required, so that an image by digest (`mcp/github@sha256:...`) or a ref
+ * (`owner/repo@v1.2.0`) is not read as a user and a password.
+ */
+const ORACLE = /^((?:jdbc:)?(?:oracle:[a-z]+:)?)([A-Za-z][\w$#]*)\/([^@\s]+)@((?:\/\/)?[A-Za-z0-9][A-Za-z0-9.-]*(?::\d{2,5})?(?:[/:][\w.$#-]*)?)$/;
+
+function redactOracle(text: string): string {
+  const match = ORACLE.exec(text);
+  if (!match) return text;
+  const [, prefix = "", user = "", password = "", address = ""] = match;
+  const oracle = prefix.includes("oracle:") || /^(?:\/\/)?[^:/]+:\d{2,5}(?:[/:]|$)/.test(address);
+  if (!oracle || PLACEHOLDER.test(password) || password === REDACTED) return text;
+  return `${prefix}${user}/${REDACTED}@${address}`;
+}
+
+/**
+ * An authorization scheme and its credential wherever they are written: `Bearer <token>` as an
+ * argument of its own, or inside a header whose name says nothing. Only a credential that is not
+ * plain lower-case letters, so "Basic authentication" in a description is left alone.
+ */
+function redactSchemes(text: string): string {
+  return text.replace(/\b(Bearer|Basic)(\s+)([A-Za-z0-9._~+/=-]{8,})/gi, (whole, scheme: string, gap: string, credential: string) =>
+    /^[a-z]+$/.test(credential) ? whole : `${scheme}${gap}${REDACTED}`,
   );
 }
 
@@ -199,7 +376,10 @@ function redactHeader(text: string): string | undefined {
   return `${name}: ${REDACTED}`;
 }
 
-/** JSON in an argument (`--config {"braveApiKey":"..."}`), its credential-named values replaced. */
+/**
+ * JSON in an argument (`--config {"braveApiKey":"..."}`), its credential-named values replaced.
+ * A header map counts: `{"headers":{"Authorization":"Bearer ..."}}`.
+ */
 function redactJson(text: string): string | undefined {
   if (!/^\s*[[{]/.test(text)) return undefined;
   let parsed: unknown;
@@ -214,7 +394,7 @@ function redactJson(text: string): string | undefined {
     if (node !== null && typeof node === "object") {
       const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
       for (const [key, child] of Object.entries(node)) {
-        if (typeof child === "string" && isCredentialName(key) && isSecretValue(child)) {
+        if (typeof child === "string" && (isCredentialName(key) || CREDENTIAL_HEADERS.has(key.toLowerCase())) && isSecretValue(child)) {
           out[key] = REDACTED;
           changed = true;
         } else if (typeof child === "string") {
@@ -233,28 +413,74 @@ function redactJson(text: string): string | undefined {
   return changed ? JSON.stringify(result) : undefined;
 }
 
-/** Everything that can hide a credential inside one string, in the order that keeps the rest readable. */
+/**
+ * Everything that can hide a credential inside one string, in the order that keeps the rest readable.
+ *
+ * A placeholder anywhere in the string used to stop all of it, so `postgres://admin:pw@${HOST}/db`
+ * kept its password. Only a string that is nothing but a placeholder stops here now; every step
+ * below leaves the placeholders it meets as written.
+ */
 function redactText(text: string): string {
-  if (PLACEHOLDER.test(text) && !/[?&;#]/.test(text)) return text;
+  if (ONLY_PLACEHOLDER.test(text)) return text;
   if (looksRandom(text)) return REDACTED;
   const json = redactJson(text);
   if (json !== undefined) return json;
   const header = redactHeader(text);
   if (header !== undefined) return header;
-  return redactFormats(redactPairs(redactUrl(text)));
+  return redactSchemes(redactFormats(redactPairs(redactOracle(redactUrl(text)))));
 }
+
+/** `-u user:password`, `--user user:password`: curl's form, and every tool that copied it. */
+function userPassword(name: string, value: string): string | undefined {
+  if (!["u", "user", "basic-auth", "proxy-user"].includes(name.replace(/^-+/, "").toLowerCase())) return undefined;
+  if (!/^[^:\s]+:[^\s]+$/.test(value) || PLACEHOLDER.test(value)) return undefined;
+  return `${value.slice(0, value.indexOf(":"))}:${REDACTED}`;
+}
+
+/**
+ * Whether the word after a flag is the next option rather than the flag's value. A word that
+ * starts with `-` usually is (`--auth --verbose`), but a token can start with one too, and
+ * `--token -Xy9...` kept the token. A long word mixing upper case, lower case and digits is taken
+ * as the value; a cluster of switches or a JVM option is not that.
+ */
+function isOption(value: string): boolean {
+  if (!value.startsWith("-")) return false;
+  return value.startsWith("--") || value.length < 12 || !(/[a-z]/.test(value) && /[A-Z]/.test(value) && /[0-9]/.test(value));
+}
+
+/**
+ * Whether the word after a flag is more likely the next operand than the flag's value: a scoped
+ * package (`@scope/pkg`, which npm keeps lower case) or a file by its extension. A boolean
+ * credential flag (`--auth`) followed by `server.js` is not a key.
+ *
+ * Any word with a `/` in it, or starting with `@`, used to count, and that is most base64: an AWS
+ * secret key has a `/` in it more often than not, and `--aws-secret-access-key <key>` was written
+ * into the lock whole.
+ */
+function looksLikeAnOperand(value: string): boolean {
+  return (
+    /^@[a-z0-9][a-z0-9._~-]*\/[a-z0-9][a-z0-9._~-]*(?:@[\w.^~<>=*+-]+)?$/.test(value) ||
+    /^[\w@.+/\\:-]*\.(?:m?[jt]sx?|cjs|cts|py|json|ya?ml|toml|sh|exe|pem|key|crt|cer|txt|env)$/i.test(value)
+  );
+}
+
+/** A `-p` value that is a port or a port mapping (`-p8080`, `-p127.0.0.1:8080:80/tcp`), not a password. */
+const PORTS = /^[\d.:[\]]+(?:\/[a-z]+)?$/;
 
 /**
  * `args` with every credential written literally in them replaced by {@link REDACTED}.
  *
  * Handles a flag and its value (`--api-key KEY`, `--api-key=KEY`), an environment assignment in
- * an argument (`-e GITHUB_TOKEN=ghp_...`, as `docker run` takes them), a URL's password or
- * credential query parameter, an issuer-formatted token anywhere, and an argument that is nothing
- * but a long random token. Arguments are returned in place and in order, so a change to anything
- * else about how a server is started is still drift.
+ * an argument (`-e GITHUB_TOKEN=ghp_...`, as `docker run` takes them), a header glued to its flag
+ * (`-HAuthorization: ...`), MySQL's `-u<user> -p<password>`, a URL's userinfo or credential
+ * parameter, an Oracle or JDBC connection string, an issuer-formatted token anywhere, and an
+ * argument that is nothing but a long random token. Arguments are returned in place and in order,
+ * so a change to anything else about how a server is started is still drift.
  */
 export function redactArgs(args: readonly string[]): string[] {
   const out = [...args];
+  // `-p` glued to a value is MySQL's password only beside its `-u`; to most tools it is a port or a path.
+  const mysqlStyle = args.some((argument) => /^(?:-u|--user(?:=|$))/.test(argument));
   for (let index = 0; index < out.length; index += 1) {
     const argument = out[index] ?? "";
 
@@ -266,24 +492,42 @@ export function redactArgs(args: readonly string[]): string[] {
         out[index] = `${name}=${REDACTED}`;
         continue;
       }
+      // `--user=alice:pw`, which was kept whole while `--user alice:pw` was not.
+      const login = name.startsWith("-") ? userPassword(name, value) : undefined;
       // Any other assignment: its value can still hold a header, a URL with a password, JSON, a token.
-      if (!PLACEHOLDER.test(value) || /[?&;#]/.test(value)) out[index] = `${name}=${redactText(value)}`;
+      out[index] = `${name}=${login ?? redactText(value)}`;
       continue;
+    }
+
+    // `-HAuthorization: Bearer ...`: a header glued to its flag, as curl takes `-H`.
+    const glued = /^(-[A-Za-z])([A-Za-z][A-Za-z0-9-]*\s*:.*)$/s.exec(argument);
+    const header = glued ? redactHeader(glued[2] ?? "") : undefined;
+    if (glued && header !== undefined) {
+      out[index] = `${glued[1]}${header}`;
+      continue;
+    }
+    if (mysqlStyle) {
+      // Not a port, and not a single-dash option in lower case (`-port`, `-path`), as Go's flags are written.
+      const password = /^-p(.+)$/s.exec(argument)?.[1];
+      if (password !== undefined && !PORTS.test(password) && !/^[a-z][a-z-]*$/.test(password) && !PLACEHOLDER.test(password) && password !== REDACTED) {
+        out[index] = `-p${REDACTED}`;
+        continue;
+      }
     }
 
     // `--name value`: the flag names a credential, so the next argument is one.
     const flag = /^-{1,2}([A-Za-z][A-Za-z0-9_.-]*)$/.exec(argument);
     const next = out[index + 1];
-    if (flag && next !== undefined && !next.startsWith("-")) {
+    if (flag && next !== undefined && !isOption(next)) {
       const name = flag[1] ?? "";
       if (isCredentialName(name) && isSecretValue(next) && !looksLikeAnOperand(next)) {
         out[index + 1] = REDACTED;
         index += 1;
         continue;
       }
-      // `-u user:password`, `--user user:password`: curl's form, and every tool that copied it.
-      if (["u", "user", "basic-auth"].includes(name.toLowerCase()) && /^[^:\s]+:[^\s]+$/.test(next) && !PLACEHOLDER.test(next)) {
-        out[index + 1] = `${next.slice(0, next.indexOf(":"))}:${REDACTED}`;
+      const login = userPassword(name, next);
+      if (login !== undefined) {
+        out[index + 1] = login;
         index += 1;
         continue;
       }
@@ -295,11 +539,35 @@ export function redactArgs(args: readonly string[]): string[] {
 }
 
 /**
- * Whether the word after a flag is more likely the next operand than the flag's value: a script, a
- * package, a path. A boolean credential flag (`--auth`) followed by `server.js` is not a key.
+ * A `command` with a credential written into it.
+ *
+ * Most are one word -- `npx`, `docker`, a path -- and are left as they are. But a config can put a
+ * whole command line there (`"command": "npx -y srv --api-key ..."`), and that was written to the
+ * lock and quoted by the spawn error whole. Each word is read as an argument would be, the spaces
+ * between them are kept as written, and what spans words (`Bearer <token>`) is read across them.
  */
-function looksLikeAnOperand(value: string): boolean {
-  return value.startsWith("@") || value.includes("/") || /\.(m?[jt]s|cjs|py|json|ya?ml|toml|sh|exe)$/i.test(value);
+export function redactCommand(command: string): string {
+  const pieces = command.split(/(\s+)/);
+  const words = redactArgs(pieces.filter((_piece, index) => index % 2 === 0));
+  const joined = pieces.map((piece, index) => (index % 2 === 0 ? (words[index / 2] ?? piece) : piece)).join("");
+  return redactSchemes(joined);
+}
+
+/**
+ * A `cwd` with a credential in one of its segments: one in an issuer's format, or too random to be
+ * a directory anybody named. It is recorded as the config writes it, before `${VAR}` expansion
+ * and before a relative path is anchored, so it is the same on every machine; this changes
+ * nothing about that. A UUID or a long hex directory is left alone, unlike in a hosted server's
+ * address: on a disk it is a checkout or a cache, not a key.
+ */
+export function redactCwd(cwd: string): string {
+  return cwd
+    .split(/([\\/])/)
+    .map((segment) => {
+      if (segment === "" || segment === "/" || segment === "\\" || PLACEHOLDER.test(segment)) return segment;
+      return looksRandom(segment) ? REDACTED : redactFormats(segment);
+    })
+    .join("");
 }
 
 /*
@@ -318,8 +586,9 @@ const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 
 /**
  * A URL path with any segment that is a credential replaced, for hosted servers whose address
- * embeds the key (`https://host/api/<token>/mcp`). The rest of the path stays, so a server that
- * moves to a different path or host is still drift.
+ * embeds the key (`https://host/api/<token>/mcp`) or a path parameter that carries one
+ * (`/mcp;token=...`). The rest of the path stays, so a server that moves to a different path or
+ * host is still drift.
  */
 export function redactPath(pathname: string, options: { contentAddressed?: boolean } = {}): string {
   let revisionPath = false;
@@ -341,13 +610,18 @@ export function redactPath(pathname: string, options: { contentAddressed?: boole
         (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(segment) || /^[0-9a-f]{32,}$/i.test(segment))
       )
         return REDACTED;
-      return redactFormats(segment);
+      return redactFormats(redactPairs(segment));
     })
     .join("/");
 }
 
 /** How many credentials were left out of a locked transport, for saying so. */
-export function countRedacted(transport: { args?: readonly string[]; url?: string }): number {
+export function countRedacted(transport: { args?: readonly string[]; url?: string; command?: string; cwd?: string }): number {
   const occurrences = (text: string) => text.split(REDACTED).length - 1;
-  return (transport.args ?? []).reduce((total, argument) => total + occurrences(argument), 0) + occurrences(transport.url ?? "");
+  return (
+    (transport.args ?? []).reduce((total, argument) => total + occurrences(argument), 0) +
+    occurrences(transport.url ?? "") +
+    occurrences(transport.command ?? "") +
+    occurrences(transport.cwd ?? "")
+  );
 }

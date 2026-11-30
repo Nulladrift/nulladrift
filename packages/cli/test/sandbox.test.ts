@@ -70,8 +70,32 @@ describe("sandboxedStdio", () => {
     const result = sandboxedStdio(PKG);
     expect(result.ok && result.transport.type === "stdio" && result.transport.env).toEqual({});
     // Only what each container itself needs.
-    expect(valuesOf(phases().fetch, "--env").sort()).toEqual(["HOME=/home/node", "NO_COLOR=1", "npm_config_cache=/tmp/.npm", "npm_config_update_notifier=false"]);
+    expect(valuesOf(phases().fetch, "--env").sort()).toEqual([
+      "HOME=/home/node",
+      "NO_COLOR=1",
+      "npm_config_cache=/tmp/.npm",
+      "npm_config_git=/bin/false",
+      "npm_config_ignore_scripts=true",
+      "npm_config_update_notifier=false",
+    ]);
     expect(valuesOf(phases().run, "--env").sort()).toEqual(["HOME=/tmp", "NO_COLOR=1"]);
+  });
+
+  /*
+   * The flag reaches only the npm on the command line. A git dependency is prepared by an npm of
+   * its own, and a package's .npmrc can name the program npm runs as git; the environment reaches
+   * every npm and outranks any project .npmrc.
+   */
+  it("keeps install scripts and git off for every npm in the fetch container, not just the first", () => {
+    const env = valuesOf(phases().fetch, "--env");
+    expect(env).toContain("npm_config_ignore_scripts=true");
+    expect(env).toContain("npm_config_git=/bin/false");
+  });
+
+  it("pulls the stock image by digest, so the npm that fetches does not change under a run", () => {
+    expect(DEFAULT_SANDBOX_IMAGE).toMatch(/^node:22-alpine@sha256:[0-9a-f]{64}$/);
+    const { run, fetch } = phases();
+    for (const args of [run, fetch]) expect(args).toContain(DEFAULT_SANDBOX_IMAGE);
   });
 
   /*

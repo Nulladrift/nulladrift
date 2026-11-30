@@ -16,6 +16,8 @@
  * where to change it. The job here is to stop burying it.
  */
 
+import { visibleControls } from "../lib/ui";
+
 /** The envelope every error from the control plane uses. Absent or malformed is normal. */
 interface ErrorEnvelope {
   code: string;
@@ -50,6 +52,13 @@ export interface Refusal {
 
 export function describeRefusal(status: number, body: string): Refusal {
   const error = envelope(body);
+  /*
+   * The control plane's words, or whatever answered in its place, on one line with every control
+   * character shown rather than obeyed. They were printed as sent, so a proxy or a hostile host at
+   * that address could set the terminal's title, rewrite the line above, or paint a success over
+   * the failure. Found in a security review.
+   */
+  const said = (text: string) => visibleControls(text);
 
   if (status === 402 && error?.code === "plan_limit") {
     return {
@@ -57,7 +66,7 @@ export function describeRefusal(status: number, body: string): Refusal {
       text: [
         "this organization is at its plan limit, so the reading was not recorded",
         "",
-        `  ${error.message}`,
+        `  ${said(error.message)}`,
         "",
         // Said plainly because the person reading it is usually not the person who can fix it,
         // and their first instinct will be that they broke the build.
@@ -70,13 +79,13 @@ export function describeRefusal(status: number, body: string): Refusal {
   if (status === 401 || status === 403) {
     return {
       planLimit: false,
-      text: `the control plane refused this token (${status}): ${error?.message ?? body.slice(0, 300)}`,
+      text: `the control plane refused this token (${status}): ${said(error?.message ?? body.slice(0, 300))}`,
     };
   }
 
   // Anything else, including a body that is not our envelope at all.
   return {
     planLimit: false,
-    text: `control plane answered ${status}: ${error?.message ?? body.slice(0, 500)}`,
+    text: `control plane answered ${status}: ${said(error?.message ?? body.slice(0, 500))}`,
   };
 }

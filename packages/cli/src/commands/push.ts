@@ -277,7 +277,7 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     // Whatever the error quotes, none of the three credentials in the request goes to the log.
     let message = (error as Error).message;
     for (const secret of [token, buildToken, readingToken]) if (secret) message = message.split(secret).join("[redacted]");
-    process.stderr.write(`${red("could not reach the control plane:")} ${message}\n`);
+    process.stderr.write(`${red("could not reach the control plane:")} ${visibleControls(message)}\n`);
     return EXIT_INCOMPLETE;
   }
 

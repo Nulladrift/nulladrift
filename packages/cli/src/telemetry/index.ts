@@ -23,9 +23,9 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Change } from "../diff/types";
+import { configHome } from "../lib/config-home";
 import { telemetryEndpoint } from "../lib/meta";
 import { VERSION } from "../lib/version";
 import type { AuditReport } from "../report/types";
@@ -40,8 +40,7 @@ const SEND_TIMEOUT_MS = 2_000;
 export const ID_ROTATION_MS = 30 * 24 * 60 * 60 * 1_000;
 
 export function configPath(): string {
-  const base = process.env["XDG_CONFIG_HOME"] ?? join(homedir(), ".config");
-  return join(base, "nulladrift", "config.json");
+  return join(configHome(), "nulladrift", "config.json");
 }
 
 export interface StoredConfig {
@@ -79,7 +78,9 @@ export async function readConfig(): Promise<StoredConfig> {
 async function writeConfig(patch: StoredConfig): Promise<void> {
   const path = configPath();
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, `${JSON.stringify({ ...(await readConfig()), ...patch }, null, 2)}\n`, "utf8");
+  // Owner-only: the install id is an identifier, and other accounts on the machine have no use
+  // for it. The mode applies when the file is created; one from an earlier version keeps its own.
+  await writeFile(path, `${JSON.stringify({ ...(await readConfig()), ...patch }, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
 }
 
 export async function readPreference(): Promise<boolean | undefined> {
@@ -148,6 +149,8 @@ export async function send(payload: TelemetryPayload): Promise<boolean> {
       headers: { "content-type": "application/json", "user-agent": `nulladrift/${VERSION}` },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+      // A redirect could take the report to plain http, or to a host nobody configured.
+      redirect: "error",
     });
     return response.ok;
   } catch {

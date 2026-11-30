@@ -3,17 +3,20 @@ import { isAbsolute, relative, sep } from "node:path";
  * SARIF 2.1.0, so drift lands in GitHub code scanning or any other AppSec tool without anyone
  * writing an integration.
  *
- * Findings carry a `partialFingerprints` entry derived from the change's identity but not its
- * contents, so a finding that persists across runs is recognised as the same finding rather than
- * reopened each time, while a genuinely new change gets a new fingerprint.
+ * Findings carry a `partialFingerprints` entry derived from the change and what it changed, so a
+ * finding that persists across runs is recognised as the same finding rather than reopened each
+ * time, while a genuinely new change gets a new fingerprint.
  */
 import { createHash } from "node:crypto";
+import { stableKey } from "@nulladrift/core";
 import type { Change, ChangeKind, Severity } from "../diff/types";
 import { CHANGE_KINDS, SEVERITY } from "../diff/types";
 import { helpUriFor, publishedDocsUrl } from "../lib/meta";
 import { VERSION } from "../lib/version";
 import { floatingLine } from "./floating";
+import { escapeInvisibleJson } from "./json";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
+import { undeclaredLine } from "./undeclared";
 
 const LEVEL: Record<Severity, "error" | "warning" | "note"> = {
   high: "error",
@@ -59,6 +62,13 @@ const UNREAD_RULE = "server.surface.unread";
  * nothing moved. The alert goes away when the configuration names a version, which is the point.
  */
 const FLOATING_RULE = "server.artifact.floating";
+/*
+ * A warning, beside the verdict and not part of it: a server that serves tools, resources or
+ * prompts it does not declare. What it serves is pinned and compared, so a change to it is drift
+ * already; this says that a client following the specification is shown less than one that asks
+ * anyway. Not a change kind; nothing moved.
+ */
+const UNDECLARED_RULE = "server.capability.undeclared";
 
 const RULE_HELP: Partial<Record<ChangeKind, string>> = {
   "tool.capability.gained":
@@ -81,8 +91,33 @@ const RULE_HELP: Partial<Record<ChangeKind, string>> = {
     "The same published version now has different contents. Registries treat a version as immutable, so this means a mirror, proxy or registry served different bytes, or an image tag was repointed. Treat it as a supply-chain incident until shown otherwise.",
 };
 
+/**
+ * A fingerprint over parts, each kept apart from the next whatever it contains. Violations and
+ * steering findings were the parts joined with `/`, unhashed, so a server `a/b` with a tool `c`
+ * and a server `a` with a tool `b/c` were one alert, and dismissing one dismissed the other.
+ */
+function fingerprintOf(parts: readonly string[]): string {
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
+}
+
+/** What a change says moved, for its fingerprint; anything that cannot be put in canonical form counts as nothing. */
+function contentOf(value: unknown): string {
+  try {
+    return stableKey(value ?? null);
+  } catch {
+    return "";
+  }
+}
+
+/*
+ * What changed is part of which finding it is. Fingerprinted by kind, server and member alone, a
+ * dismissed alert for one description change to `read_file` also absorbed every later, different
+ * change to that description: the next one arrived already dismissed, wherever code scanning is
+ * the gate rather than the exit code. Found in a security review. The same change on the next run
+ * has the same contents, so it is still recognised rather than reopened.
+ */
 function fingerprint(change: Change): string {
-  return createHash("sha256").update(`${change.kind}\u0000${change.server}\u0000${change.member ?? ""}`).digest("hex").slice(0, 32);
+  return fingerprintOf([change.kind, change.server, change.member ?? "", contentOf(change.before), contentOf(change.after)]);
 }
 
 /**
@@ -109,6 +144,7 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
   const partial = report.partial ?? [];
   const unread = report.unreachable;
   const floating = report.floating ?? [];
+  const undeclared = report.undeclared ?? [];
 
   /*
    * One shape for all three sources. Without it the three `map`s infer three different literal
@@ -174,6 +210,15 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
           defaultConfiguration: { level: "note" as const },
         }]
       : []),
+    ...(undeclared.length > 0
+      ? [{
+          id: UNDECLARED_RULE,
+          name: "ServerCapabilityUndeclared",
+          shortDescription: { text: "A server serves lists it does not declare" },
+          fullDescription: { text: "The server answers tools/list, resources/list or prompts/list without declaring that capability, so a client that follows the specification never sees what it serves and one that asks anyway does. What it serves is pinned and compared like the rest. It does not affect the exit code." },
+          defaultConfiguration: { level: "warning" as const },
+        }]
+      : []),
     ...(floating.length > 0
       ? [{
           id: FLOATING_RULE,
@@ -224,7 +269,7 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
             level: "error",
             message: { text: `${violation.server} \u203a ${violation.tool}: ${violation.kind} is not permitted here (${violation.evidence})` },
             locations: at(violation.tool, `${violation.server}/${violation.tool}`),
-            partialFingerprints: { "mcpAuditChange/v1": `${violation.server}/${violation.tool}/${violation.kind}` },
+            partialFingerprints: { "mcpAuditChange/v1": fingerprintOf([DENIED_RULE, violation.server, violation.tool, violation.kind]) },
           })),
           ...steering.flatMap(({ server, signals }) =>
             signals.map<SarifResult>((signal) => ({
@@ -232,7 +277,7 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
               level: "note",
               message: { text: `${server} \u203a ${signal.field}: ${signal.quote}` },
               locations: at(signal.field, `${server}/${signal.field}`),
-              partialFingerprints: { "mcpAuditChange/v1": `${server}/${signal.field}/${signal.kind}` },
+              partialFingerprints: { "mcpAuditChange/v1": fingerprintOf([STEERING_RULE, server, signal.field, signal.kind]) },
             })),
           ),
           ...partial.map<SarifResult>((entry) => ({
@@ -256,6 +301,13 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
             locations: at(server, server),
             partialFingerprints: { "mcpAuditChange/v1": `${server}/unverified` },
           })),
+          ...undeclared.map<SarifResult>((entry) => ({
+            ruleId: UNDECLARED_RULE,
+            level: "warning",
+            message: { text: `${entry.server}: ${undeclaredLine(entry)}` },
+            locations: at(entry.server, entry.server),
+            partialFingerprints: { "mcpAuditChange/v1": `${entry.server}/undeclared` },
+          })),
           ...floating.map<SarifResult>((entry) => ({
             ruleId: FLOATING_RULE,
             level: "note",
@@ -268,5 +320,6 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
     ],
   };
 
-  return `${JSON.stringify(document, null, 2)}\n`;
+  // Escaped like --json: server text reaches this file, and the file reaches terminals and viewers.
+  return `${escapeInvisibleJson(JSON.stringify(document, null, 2))}\n`;
 }

@@ -588,6 +588,12 @@ describe("a locked cwd is the one the config writes", () => {
     expect(locked).toMatchObject({ cwd: "${userHome}/mcp" });
     expect(JSON.stringify(locked)).not.toContain(homedir());
   });
+
+  // Found in a security review: `cwd` was the one part of a stdio transport nothing was taken out of.
+  it("leaves out a token written into it, and nothing else", async () => {
+    const { locked } = await lockedCwd("./servers/ghp_0123456789abcdefghijABCDEFGHIJ012345/srv");
+    expect(locked).toMatchObject({ cwd: "./servers/REDACTED/srv" });
+  });
 });
 
 /*

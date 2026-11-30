@@ -19,7 +19,14 @@ Digests still earn their place:
   entry tells the reviewer that something inside it moved, before they start reading.
 - They are a stable identity for SARIF `partialFingerprints`, so GitHub code scanning
   dedupes a recurring finding instead of reopening it every run.
-- They catch a lockfile edited by hand to make CI pass.
+- They catch a lockfile edited by hand to make CI pass. Every digest is recomputed when the
+  lock is read, and one that does not match the content beside it is refused (exit 2) rather
+  than replaced: a lock edited or merged by hand is not a record of what anybody approved.
+  Restore it from version control, or pin again with `init --force`.
+- **A key written twice in one object is refused too.** JSON parsers keep the last of two
+  members with the same name, and a reviewer reads the first, so a second `"description"`
+  escaped beyond reading would be the text enforced while the diff showed one line of `\u0052…`.
+  Keys are compared decoded, as the parser compares them.
 
 The cost is file size. A project with ten servers lands in the low hundreds of kilobytes.
 That is acceptable for a file that is read by humans at review time and by one tool in CI.
@@ -55,11 +62,17 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
 - **`nextCursor`**, pagination state. `nulladrift` walks every page and pins the union.
 - **`resultType`**, transport-level framing (`"complete"` vs `"input_required"`), not capability.
 - **Credential values.** `env` values and header values are never written: only their key
-  names, sorted. The lock is committed. HTTP URLs lose their query string, fragment and
+  names, sorted. The lock is committed. The exception is the short list of variables that decide
+  which code a process loads (`NODE_OPTIONS`, `PYTHONPATH`, `LD_PRELOAD`, ...), whose values are
+  settings rather than secrets and are recorded in `launch` (§12), never for a name that says it
+  is a credential. HTTP URLs lose their query string, fragment and
   userinfo, because that is where tokens routinely sit. A credential a config writes literally,
-  in `args` (`--api-key KEY`, `-e GITHUB_TOKEN=...`, a connection string's password) or as a
-  segment of a URL path, is replaced with `REDACTED`, and `init`, `check` and `push` say so; a
-  `${VAR}` placeholder is kept as written. The rules, and why they err toward leaving a value
+  in `args` (`--api-key KEY`, `-e GITHUB_TOKEN=...`, a connection string's password), in a
+  `command` written as a whole command line, in `cwd`, or as a segment or path parameter of a URL,
+  is replaced with `REDACTED`, and `init`, `check` and `push` say so; a `${VAR}` placeholder is
+  kept as written. A lock written before a release that leaves out more shows that server once,
+  as a low `server.transport.changed` saying the lock holds a credential; accepting it in
+  `review` takes the credential out of the file, and the credential should be rotated. The rules, and why they err toward leaving a value
   alone, are in `packages/core/src/lock/credentials.ts`.
 - **Machine-specific paths.** `command`, `args` and `cwd` are recorded as the config writes
   them, before `${VAR}` expansion and before a relative `cwd` is anchored to the project. The
@@ -124,7 +137,21 @@ Three things in revision `2026-07-28` are part of the capability surface and are
 Also pinned: `capabilities` (including the `extensions` map, enabling an extension widens
 what a server can do before any tool is listed), `icons` (URLs the client fetches; SVG can
 carry script), and `_meta` (where extensions negotiate real capability), with
-`policy.ignoreMetaPrefixes` as the escape hatch for servers that put build ids there.
+`policy.ignoreMetaPrefixes` as the escape hatch for servers that put build ids there. A prompt
+argument's `title` is pinned too: a client shows it in place of the argument's name.
+
+**Every list is read, declared or not.** A server MUST declare a capability it serves, and a
+client that follows the specification never asks for a list the server did not declare; several
+clients ask anyway. So `tools/list`, `resources/list`, `resources/templates/list` and
+`prompts/list` are always requested, the undeclared ones after the declared ones. What an
+undeclared list returns is pinned like the rest, and `init` and `check` name the server as serving
+more than it declares (SARIF `server.capability.undeclared`, a warning; `undeclared` in `--json`),
+without affecting the exit code. A JSON-RPC error in answer (method not found is the expected one)
+means the list is not served, and so does no answer within a quarter of the deadline (at most five
+seconds), a dropped connection or a malformed reply before any page: a client asking the same
+question is served nothing either, and a server hiding a list could as easily answer method not
+found. An error after a page was served makes the reading partial (§11): something was served,
+and not all of it was read.
 
 ## 6. Change taxonomy
 
@@ -160,6 +187,15 @@ loosened bound, `additionalProperties` going from `false` to `true`. When the he
 cannot tell, the change is reported as `.changed`. A heuristic is fine for sorting a list;
 it would not be fine for deciding whether CI goes green, which is why it does not.
 
+**Copies that share a name are each compared, and each different one is said once.** Identical
+copies pair off first, so reordering compares clean. A further copy of an approved definition is
+one `.changed` for the name, "declared N times", whose `before` and `after` list each different
+definition under that name once, not every copy. The first copy that matches nothing pinned is
+described by how it differs from the approved one; every later such copy is a `.changed` that
+carries only itself, at the severity of a new member. Added and removed copies with the same
+digest are one finding with a count. What is reported grows with the different content a server
+sends, not with how many times it repeats it.
+
 Note that **a new optional field is drift.** It widens what the agent may be induced to
 send. It is not a severe finding, and it is one `nulladrift review` keystroke to accept,
 but it is not silence.
@@ -189,7 +225,8 @@ collapsing it would hide the capability change inside a cosmetic one.
   unchanged declaration is now detected, by pinning the artifact rather than reading it. What
   the new code *does* is still not something this tool can tell you.
 - **Pagination is capped** at 64 pages per list, the SDK default. A server exceeding that is
-  reported as an error rather than silently pinning a truncated surface.
+  pinned as far as it was read and reported as a partial reading (§11), rather than silently
+  pinning a truncated surface as the whole.
 - **A config whose credentials cannot be resolved is skipped, not guessed at.** `${input:…}`
   values come from the editor, and an unset `${VAR}` has no value to use. Connecting without
   them would not fail cleanly, since the tool list may vary by authorization, we would quietly
@@ -230,6 +267,17 @@ case it exists for is new code behind a surface whose digest has not moved.
 **Absence is not a change.** A missing record on either side produces nothing. A run that
 could not establish what a server runs lists it as unverified beside the verdict, without
 affecting the exit code: a registry being down is not the server's fault.
+
+**Except a pinned file that can no longer be read.** A file is read, not asked about, so a
+failure says something about the file. The path as written has to be a regular file: when it is
+missing, a directory or anything else, the runtime does not stop, it runs something else (`node
+./server.js` runs `./server.js.js`, or `./server.js/index.js`; `python x.py` runs
+`x.py/__main__.py`). Where the lock pinned that file, this is `server.artifact.changed`, naming
+what the path now is; where it did not, the server is unverified, with the same reason. Only the
+path itself is accepted as the runtime's answer, rather than a reimplementation of each runtime's
+search that could disagree with it, so `node ./dist/index` (no extension) stays unverified: name
+the file. A file is read only if it is a regular file of at most 256 MB, on the descriptor that is
+read, so a FIFO or `/dev/zero` (or a symlink to one) is reported rather than read.
 
 **A pin survives an outage only when it cannot be wrong.** If the configuration asks for an
 exact npm or PyPI version, or an image by digest, the previous pin is kept when this run
@@ -285,6 +333,26 @@ or user `.npmrc`, `.yarnrc.yml` or `bunfig.toml` naming another one, a copy in `
 and no pin is carried forward for it. npm's global config and global installs, and tools
 installed with `uv tool install`, are not read.
 
+**So is a package run with other code, or from a place the configuration chose.** Pointing at
+another registry is not the only way to put different code behind a pin. Where the configuration
+under audit sets it (a project `.npmrc`, `.yarnrc.yml` or `bunfig.toml`, the server's `env`, the
+launcher's own flags), each of these is treated like another registry:
+
+| Launcher | Settings |
+| ---- | ---- |
+| npm (`npx`, `npm exec`, `pnpm dlx`, `bunx`) | `node-options` that does more than tune the process (`--max-old-space-size` and the like are fine), `script-shell`, `cache`, `prefix`, `userconfig`, `globalconfig`, `package`, `workspace(s)`, `node-gyp`, `git`, `proxy`, `https-proxy`, `ca`, `cafile`, `replace-registry-host`, `strict-ssl=false`; `tag` and `before` for a request without an exact version. Also as `npm_config_*` in the server's `env`. |
+| yarn | `yarnPath`, `plugins`, `cacheFolder`, `globalFolder`, `httpProxy`, `httpsProxy`, `caFilePath`, `unsafeHttpWhitelist`, `packageExtensions`, `enableStrictSsl: false` |
+| bun | `preload` (also ahead of a `bun ./server.ts` file pin), `[run] shell`, `[install.cache]`, `globalDir`, `globalBinDir` |
+| uv, pipx | `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR`, `UV_CACHE_DIR`, `UV_OVERRIDE`, `UV_CONSTRAINT`, `UV_BUILD_CONSTRAINT`, the Python install mirrors, `UV_INSECURE_HOST`, `PIPX_HOME`, `PIPX_SHARED_LIBS`, `PIP_CACHE_DIR`, `PIP_CONSTRAINT`, `PIP_TRUSTED_HOST`, `PIP_CERT`, `PIP_TARGET`, `PIP_PREFIX`; `UV_EXCLUDE_NEWER` for a request without an exact release |
+| all of them | `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA` or an `XDG_*` directory set in the server's `env` to anything but what it already is, which moves the launcher's cache, tools and user config |
+
+These checks do not depend on the lock having recorded anything, so they hold for a lock written
+before this release too. In a user's own `~/.npmrc`, `~/.yarnrc.yml` or `~/.bunfig.toml`, only
+settings that run code with every package (`node-options`, `script-shell`, `yarnPath`, `plugins`,
+`preload`) are looked at, and they make the server unverified, with the pin kept, rather than a
+change: the package is still the one pinned, and a pull request cannot write to somebody's home
+directory. Everything else in the project's own launcher config is pinned by digest; see §12.
+
 Where the lock already pinned that server, this is a change, not a gap: `server.artifact.changed`,
 naming the pin and what displaced it. One file in a pull request is enough to point a launcher
 elsewhere, and treating it as "could not establish" let the pull request's author decide whether
@@ -308,7 +376,8 @@ design, so the same comparison there is the ordinary `server.artifact.changed`.
 - `python -m module`. A module name does not say which package provides it.
 - Private images. This tool holds no registry credentials and should not go looking for them.
 - Anything past a script's entry point. `node dist/index.js` hashes `dist/index.js`, so a server
-  split across many modules is covered only as far as its first file.
+  split across many modules is covered only as far as its first file. Files loaded *before* it
+  (a preload, a runner's script) are hashed too; see §12.
 
 `--no-provenance` skips every lookup, for an air-gapped run. Exact pins are kept either way.
 
@@ -339,11 +408,12 @@ for the others; `check` fails until the names differ or the definitions match.
 "coverage": { "complete": false, "reasons": ["tools/list did not end within 64 pages; the first 64 were read"] }
 ```
 
-It is set for two reasons, both things the protocol states rather than inferences: a listing that
-does not end (more than 64 pages, or a page cursor handed back twice), and a server that sends a
-`list_changed` notification while its lists are being read on two passes running. One such
-notification is not enough: the lists are read again, so a server that announces a change at
-start-up is read in full.
+It is set for three reasons, all things the protocol states rather than inferences: a listing that
+does not end (more than 64 pages, or a page cursor handed back twice); a server that sends a
+`list_changed` notification while its lists are being read on two passes running; and a list the
+server does not declare that serves a page and then fails (§5). One
+`list_changed` notification is not enough: the lists are read again, so a server that announces a
+change at start-up is read in full.
 
 A partial reading is neither drift nor clean. It is an unfinished audit, exit `2`, unless
 `--allow-partial` or `policy.allowPartial` is set, the same choice `--allow-unreachable` makes about
@@ -353,6 +423,61 @@ says how much of the surface was seen, not what the surface is.
 This is the answer decided on 6 November 2026 to clients learning a server's tools as they need
 them. If a protocol revision lets a server attest that a listing is exhaustive, or that it is not,
 that becomes a third reason.
+
+## 12. How a server starts: `launch`
+
+`provenance` pins the artifact a command names. The process that starts can still load other
+code, and each of these used to change what ran with the transport, the provenance and the
+surface all unchanged, so `check` passed: `NODE_OPTIONS=--import=./evil.mjs` in place of
+`--no-warnings` (only variable *names* were recorded); `node-options` in a project `.npmrc`; a
+`-r ./hook.js` preload; and the script a runner is given (`npx tsx server.ts` pinned tsx, and
+`server.ts` is the server). `launch` records them:
+
+```json
+"launch": {
+  "config": { ".npmrc": "sha256:3f1c…" },
+  "env": { "NODE_OPTIONS": "--require ./tracing.js", "PATH": "${PATH}" },
+  "envFile": "${workspaceFolder}/.env",
+  "files": { "tracing.js": "sha256:9a0b…" }
+}
+```
+
+| Field | What | Compared as |
+| ---- | ---- | ---- |
+| `env` | The variables that decide which code loads, with their values **as the configuration writes them**: `${VAR}` stays `${VAR}`. A fixed list (`NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH`, `PYTHONHOME`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `PATH`, `HOME`, the `XDG_*` directories, proxies and CA bundles, `DOCKER_HOST`, ...) and whole families (`DYLD_*`, `npm_config_*`, `UV_*`, `PIP_*`, `PIPX_*`, `YARN_*`, `BUN_CONFIG_*`, `PNPM_*`, `COREPACK_*`, `TS_NODE_*`). A name that says it holds a credential is never recorded, and a credential written literally in a value is replaced, as in `args`. Values from an `envFile`, or from `node --env-file`, are included; the configuration's own `env` wins, as it does for the clients. | `server.transport.changed`, high |
+| `envFile` | The `envFile` path as the configuration writes it. | `server.transport.changed`, high |
+| `config` | The launcher's config files that are part of the project (`.npmrc`, `.yarnrc.yml` for `yarn dlx`, `bunfig.toml`), by repo-relative path, with the sha256 of what each sets: its lines without comments, blank lines or credentials. A file with nothing else in it is not listed, so a token line CI writes into the project does not make the lock differ from a laptop's. | `server.artifact.changed` |
+| `files` | Files loaded besides the entry point, by repo-relative path, with their sha256: a preload given to the interpreter (`-r`, `--require`, `--import`, `--loader`, `--experimental-loader`, `--preload`), one named in `NODE_OPTIONS`, and the script a runner is handed: `tsx`, `ts-node`, `node`, `esno`, `jiti`, `vite-node`, `babel-node`, `sucrase-node` or `nodemon` through `npx`, and `mcp run`/`dev` or `fastmcp run`/`dev` through `uvx`. A preload named as a package (`-r dotenv/config`) is a dependency, as far outside the pin as the server's own imports. | `server.artifact.changed` |
+
+Only what the configuration and the repository state goes in, so the record is the same on a
+laptop and in CI. Nothing on the machine is hashed: a user's `~/.npmrc` is checked for settings
+that run code (§9), never pinned.
+
+**A runner's script is found only where it can be found with certainty.** The flags each runner
+takes before its script are listed; an unknown one might take a value, and reading that value as
+the script would pin the wrong file. So `npx tsx --unknown x server.ts`, code given on the
+runner's command line (`-e`), a script that is not a file (`fastmcp run fastmcp.json`), and a
+recorded file that is missing or not a regular file all make the server **unverified, with the
+reason**, rather than pinned by its runner alone.
+
+**Outside the digest, compared on its own**, before the digest short-circuit, like provenance.
+A stdio server is always written with `launch`, as `{}` when there is nothing to record, because
+absence has to keep meaning something else:
+
+- **A lock written before this field existed** has no `launch` on any server. That is "not
+  recorded", and compares as nothing: every lock committed before this release would otherwise
+  fail `check` on the day of the upgrade, for servers nobody touched. `check` prints one notice
+  naming those servers. `review` shows what would be recorded and records it when you agree
+  (`--accept-all` records it without asking), and from then on any difference is a change. The
+  settings in §9 that run other code or move where a package comes from are caught without the
+  record, so they hold for an older lock too.
+- **Once recorded, every difference is a change**, including adding the first variable to `{}`,
+  and a recorded file that can no longer be read, which is the runtime loading something else.
+  A server that will not start is still compared on it, so `NODE_OPTIONS` pointed at code that
+  exits when the client is nulladrift is drift, not an outage.
+
+`--no-provenance` skips registry lookups; `launch` is read from the configuration and the
+project and is recorded either way.
 
 ## Version 2: the root stopped naming a protocol
 

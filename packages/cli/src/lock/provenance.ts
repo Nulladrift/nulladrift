@@ -17,12 +17,11 @@
  *                        throws: a registry being down must not fail somebody's build, and a
  *                        resolution that did not happen is an absence rather than a claim.
  */
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import type { ConfiguredStdio } from "../config/types";
 import { portablePath } from "../config/discover";
 import { USER_AGENT } from "../lib/version";
+import { hashRegularFile, type Unreadable } from "./files";
 import type { LockedProvenance } from "./types";
 
 export interface ArtifactReference {
@@ -147,7 +146,7 @@ const DOCKER_VALUE_SHORT = new Set(["a", "c", "e", "h", "l", "m", "p", "u", "v",
  * `explicit` is a flag whose value *is* the package (`npx -p`, `uvx --from`, `pipx --spec`): when
  * present, the positional is the binary to run from it, and the package is the flag's value.
  */
-function firstPositional(
+export function firstPositional(
   args: string[],
   valueFlags: Set<string>,
   explicitFlags: string[],
@@ -189,13 +188,27 @@ export function commandName(command: string): string {
 }
 
 /** `index.js`, `server.py`: a bare file name is a path when an interpreter is given it. */
-const SCRIPT_FILE = /\.(?:[cm]?[jt]s|tsx?|py|pyw)$/i;
+export const SCRIPT_FILE = /\.(?:[cm]?[jt]s|tsx?|py|pyw)$/i;
 
-function looksLikePath(value: string): boolean {
+export function looksLikePath(value: string): boolean {
   return isAbsolute(value) || value.startsWith("./") || value.startsWith("../") || value.startsWith("~/") || /[\\/]/.test(value);
 }
 
-const SCRIPT_RUNNERS = new Set(["node", "nodejs", "deno", "bun", "tsx", "ts-node", "python", "python3"]);
+export const SCRIPT_RUNNERS = new Set(["node", "nodejs", "deno", "bun", "tsx", "ts-node", "python", "python3"]);
+
+/*
+ * The interpreter flags that take a value, so the value is not read as the script. The ones that
+ * load a file are also hashed, beside the entry point: see `lock/launch.ts`. `--env-file` was
+ * missing, so `node --env-file .env server.js` read `.env` as the script, found it was not one,
+ * and pinned nothing at all.
+ */
+export const RUNNER_VALUE_FLAGS = new Set([
+  "-r", "--require", "--import", "--loader", "--experimental-loader", "--env-file", "--env-file-if-exists", "-e", "--eval", "-p", "--print",
+  "-c", "-C", "--conditions", "--input-type", "--title", "--watch-path", "--inspect-port", "--preload", "--tsconfig",
+]);
+/** The flags that put the program on the command line itself. `-c` is Python's; to Deno it names a config file. */
+export const EVAL_FLAGS = new Set(["-e", "--eval", "-p", "--print"]);
+const PYTHON_EVAL_FLAGS = new Set(["-c"]);
 
 /**
  * Which artifact this invocation runs, if that can be read off it with confidence.
@@ -255,8 +268,12 @@ export function referenceOf(transport: ConfiguredStdio, projectRoot: string): Ar
     // `python -m pkg` names a module, not a file; which package provides it is not on the line.
     if (args.includes("-m")) return undefined;
     const runArgs = (name === "deno" || name === "bun") && args[0] === "run" ? args.slice(1) : args;
-    const { positional } = firstPositional(runArgs, new Set(["-r", "--require", "--import", "--loader", "-e", "--eval", "-c"]), []);
-    if (positional === undefined || /^[a-z]+:\/\//i.test(positional)) return undefined;
+    const { positional, index } = firstPositional(runArgs, RUNNER_VALUE_FLAGS, []);
+    // A URL or a registry specifier (`https://`, `npm:`, `jsr:`) is not a file. Two letters at least, so `C:\` still is one.
+    if (positional === undefined || /^[a-z][a-z0-9+.-]+:/i.test(positional)) return undefined;
+    // `node -e code x.js`, `python -c code x.py`: the code is on the command line and `x.js` is only an argument to it.
+    const evalFlags = name.startsWith("python") ? PYTHON_EVAL_FLAGS : EVAL_FLAGS;
+    if (runArgs.slice(0, index).some((arg) => evalFlags.has(arg) || /^--(?:eval|print)=/.test(arg))) return undefined;
     if (!looksLikePath(positional) && !SCRIPT_FILE.test(positional)) return undefined;
     const path = resolve(base, positional);
     return { ecosystem: "file", name: portablePath(path, projectRoot), path };
@@ -538,10 +555,26 @@ async function resolveOci(reference: ArtifactReference, options: ResolveOptions)
   return { ecosystem: "oci", name: reference.name, integrity: digest, ...requestedOf(reference) };
 }
 
+/**
+ * A file reference, hashed, or why it could not be.
+ *
+ * The path as written has to be a regular file. When it is not, the runtime does not stop: `node
+ * ./server.js` runs `./server.js.js` when `server.js` is missing and `./server.js/index.js` when it
+ * is a directory, and `python x.py` runs `x.py/__main__.py`. Rather than reimplement each
+ * runtime's search and risk disagreeing with it, the only resolution this accepts is the path
+ * itself; anything the runtime would find in its place is reported, and a pin that existed is a
+ * change (see `provenanceOf` in audit.ts), not a gap.
+ */
+export async function fileArtifact(reference: ArtifactReference): Promise<LockedProvenance | Unreadable> {
+  if (!reference.path) return { problem: "has no path" };
+  const read = await hashRegularFile(reference.path);
+  if ("problem" in read) return read;
+  return { ecosystem: "file", name: reference.name, integrity: read.integrity };
+}
+
 async function resolveFile(reference: ArtifactReference): Promise<LockedProvenance | undefined> {
-  if (!reference.path) return undefined;
-  const bytes = await readFile(reference.path);
-  return { ecosystem: "file", name: reference.name, integrity: `sha256:${createHash("sha256").update(bytes).digest("hex")}` };
+  const read = await fileArtifact(reference);
+  return "problem" in read ? undefined : read;
 }
 
 function requestedOf(reference: ArtifactReference): { requested?: string } {

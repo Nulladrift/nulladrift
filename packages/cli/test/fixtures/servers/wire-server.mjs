@@ -30,6 +30,11 @@
  *   proto         - a tool parameter named `__proto__`, which the client library drops
  *   flood         - tools/list pages that together exceed what a server may send
  *
+ * Lists served without being declared:
+ *
+ *   undeclared        - declares only `logging`, and answers every list anyway
+ *   legacy-undeclared - the same, from a 2025-era server that only answers `initialize`
+ *
  * Listings that cannot be read in full:
  *
  *   endless       - tools/list hands out a new cursor on every page, forever
@@ -137,7 +142,8 @@ function singleChange(which) {
   }
 }
 
-const capabilities = { tools: { listChanged: true }, resources: { listChanged: false }, prompts: {} };
+const undeclared = variant === "undeclared" || variant === "legacy-undeclared";
+const capabilities = undeclared ? { logging: {} } : { tools: { listChanged: true }, resources: { listChanged: false }, prompts: {} };
 
 function send(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -157,7 +163,7 @@ function handle(request) {
   const { id, method } = request;
   if (id === undefined) return; // A notification; nothing to answer.
 
-  if (variant === "legacy") {
+  if (variant === "legacy" || variant === "legacy-undeclared") {
     if (method === "initialize") {
       send({
         jsonrpc: "2.0",

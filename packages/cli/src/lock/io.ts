@@ -12,7 +12,7 @@ import { reseal } from "@nulladrift/core";
 import { randomUUID } from "node:crypto";
 import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { lockfileSchema } from "./schema";
-import type { Lockfile } from "./types";
+import type { LockedSubject, Lockfile } from "./types";
 import { LOCKFILE_VERSION } from "./types";
 
 export const DEFAULT_LOCK_FILENAME = "mcp.lock";
@@ -166,12 +166,62 @@ function upgradeFromV1(raw: Record<string, unknown>): Record<string, unknown> {
 
 export class LockfileError extends Error {}
 
+/**
+ * The first key that appears twice in one object, and the line it is on, or nothing. The text is
+ * already known to be valid JSON.
+ *
+ * `JSON.parse` keeps the last of two members with the same name, and a reviewer reads the first.
+ * A pull request that left the approved `"description"` line alone and added a second, escaped
+ * beyond reading, after the digest got the poisoned text into the comparison while the diff showed
+ * one added line of `\u0052\u0065...`. Keys are compared decoded, as the parser compares them, so
+ * `"descr\u0069ption"` is the same key as `"description"`.
+ */
+export function duplicateKey(text: string): { key: string; line: number } | undefined {
+  // One entry per open object (its keys so far) or array (null).
+  const open: Array<Set<string> | null> = [];
+  let expectingKey = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === '"') {
+      let end = index + 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
+      const keys = open[open.length - 1];
+      if (expectingKey && keys) {
+        const key = JSON.parse(text.slice(index, end + 1)) as string;
+        if (keys.has(key)) return { key, line: text.slice(0, index).split("\n").length };
+        keys.add(key);
+        expectingKey = false;
+      }
+      index = end;
+    } else if (character === "{") {
+      open.push(new Set());
+      expectingKey = true;
+    } else if (character === "[") {
+      open.push(null);
+      expectingKey = false;
+    } else if (character === "}" || character === "]") {
+      open.pop();
+      expectingKey = false;
+    } else if (character === ",") {
+      expectingKey = open[open.length - 1] != null;
+    }
+  }
+  return undefined;
+}
+
 export function parseLockfile(text: string, path: string): Lockfile {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch (error) {
     throw new LockfileError(`${path} is not valid JSON: ${(error as Error).message}`);
+  }
+  const duplicate = duplicateKey(text);
+  if (duplicate) {
+    throw new LockfileError(
+      `${path} has the key ${JSON.stringify(duplicate.key)} twice in one object (line ${duplicate.line}). A reader sees the first and the comparison ` +
+        `would use the second, so the lock that was reviewed may not be the lock that is enforced. Restore it from version control.`,
+    );
   }
 
   const version = isPlainObject(raw) ? raw["lockfileVersion"] : undefined;
@@ -204,8 +254,12 @@ export function parseLockfile(text: string, path: string): Lockfile {
  *
  * The control plane already reseals on ingest for exactly this reason and says so in `reseal.ts`.
  * The collector is in the same position with respect to its own lockfile, so it does the same.
- * An honest lock reseals to precisely the digests it arrived with; a tampered or badly merged one
- * reseals to different ones and shows up as the drift it is.
+ *
+ * And a digest that does not match is refused, not replaced. Resealing quietly threw the stored
+ * digests away, so they caught nothing: an edit that left them alone was compared as whatever it
+ * now said, and the lock became the edit. An honest lock reseals to precisely the digests it
+ * arrived with, so one that does not was edited by hand or merged badly, and the file cannot be
+ * the record of what somebody approved. docs/lockfile.md §1 promised this; now it holds.
  */
 export async function readLockfile(path: string): Promise<Lockfile> {
   let text: string;
@@ -217,10 +271,42 @@ export async function readLockfile(path: string): Promise<Lockfile> {
     throw new LockfileError(`could not read ${path}: ${(error as Error).message}`);
   }
   const lock = parseLockfile(text, path);
-  return {
-    ...lock,
-    subjects: Object.fromEntries(Object.entries(lock.subjects).map(([name, subject]) => [name, reseal(subject)])),
-  };
+  const subjects: Record<string, LockedSubject> = {};
+  for (const [name, subject] of Object.entries(lock.subjects)) {
+    const sealed = reseal(subject);
+    const stale = staleDigest(subject, sealed);
+    if (stale) {
+      throw new LockfileError(
+        `${path}: the digest stored for ${JSON.stringify(name)}${stale === "server" ? "" : ` › ${stale}`} does not match what is written beside it. ` +
+          `The lock was edited by hand or merged badly, so it is not a record of what was approved. Restore it from version control, ` +
+          `or pin again with \`nulladrift init --force\` once you have checked the servers.`,
+      );
+    }
+    setOwnSubject(subjects, name, sealed);
+  }
+  return { ...lock, subjects };
+}
+
+/** Where a stored digest differs from the one recomputed from the content, or nothing. */
+function staleDigest(stored: LockedSubject, sealed: LockedSubject): string | undefined {
+  type Member = { digest: string; name?: string; uri?: string; uriTemplate?: string };
+  const members: Array<[string, Member[] | undefined, Member[] | undefined]> = [
+    ["tool", stored.tools, sealed.tools],
+    ["resource", stored.resources, sealed.resources],
+    ["resource template", stored.resourceTemplates, sealed.resourceTemplates],
+    ["prompt", stored.prompts, sealed.prompts],
+  ];
+  for (const [noun, before, after] of members) {
+    for (const [index, member] of (before ?? []).entries()) {
+      if (member.digest !== after?.[index]?.digest) return `${noun} ${JSON.stringify(member.name ?? member.uri ?? member.uriTemplate ?? String(index))}`;
+    }
+  }
+  return stored.digest === sealed.digest ? undefined : "server";
+}
+
+/** `subjects[name] = subject`, as an own member even for `__proto__`, as the parser left it. */
+function setOwnSubject(subjects: Record<string, LockedSubject>, name: string, subject: LockedSubject): void {
+  Object.defineProperty(subjects, name, { value: subject, enumerable: true, writable: true, configurable: true });
 }
 
 export async function writeLockfile(path: string, lock: Lockfile): Promise<void> {

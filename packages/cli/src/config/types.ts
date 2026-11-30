@@ -20,7 +20,12 @@ export interface ConfiguredStdio {
    * put a local username in a committed file and made the lock differ on every machine, which a
    * CI checkout at another path reported as `server.transport.changed`.
    */
-  asWritten?: { command: string; args: string[]; cwd?: string };
+  asWritten?: { command: string; args: string[]; cwd?: string; env?: Record<string, string> };
+  /**
+   * The `envFile` the definition names: the path as written, and which variables came from it.
+   * Its values are merged into `env` under the ones `env` sets itself, as the clients do.
+   */
+  envFile?: { asWritten: string; keys: string[] };
   /** What `${VAR}` placeholders were filled with, to be kept out of anything printed. See `Expanded.filled`. */
   filled?: Array<{ name: string; value: string }>;
 }

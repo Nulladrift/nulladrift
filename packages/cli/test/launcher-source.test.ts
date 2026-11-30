@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { captureAll } from "../src/audit";
 import type { ConfiguredStdio } from "../src/config/types";
 import { referenceOf } from "../src/lock/provenance";
-import { fetchedElsewhere } from "../src/lock/source";
+import { fetchedElsewhere, machineSettings } from "../src/lock/source";
 import type { Lockfile } from "../src/lock/types";
 
 const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
@@ -126,6 +126,99 @@ describe("PyPI: where the launcher fetches from", () => {
 
     const unrelated = await project({ "pyproject.toml": '[project]\nname = "x"\n' });
     expect(await elsewhere(unrelated, "uvx", ["nd-test-server==1.2.3"])).toBeUndefined();
+  });
+});
+
+/*
+ * Found in an audit (ENGINE-1). Only registry keys were read, so a project `.npmrc` with
+ * `node-options=--require=./inject.cjs` or `script-shell=./shell.sh` ran other code every time npx
+ * started an exactly pinned package, and `check` exited 0: the registry, which provenance asks,
+ * was untouched.
+ */
+describe("npm: settings that run other code behind the pin", () => {
+  it("flags node-options that load code, and script-shell, in a project .npmrc", async () => {
+    const preload = await project({ ".npmrc": "node-options=--require=./inject.cjs\n" });
+    expect(await elsewhere(preload, "npx", ["-y", "nd-test-server@1.2.3"])).toMatch(/\.npmrc sets node-options, which runs other code/);
+    const shell = await project({ ".npmrc": "script-shell=./shell.sh\n" });
+    expect(await elsewhere(shell, "npx", ["-y", "nd-test-server@1.2.3"])).toMatch(/script-shell/);
+    // npm reads `node_options` as the same setting.
+    const spelled = await project({ ".npmrc": "node_options = --import ./x.mjs\n" });
+    expect(await elsewhere(spelled, "npx", ["-y", "nd-test-server@1.2.3"])).toBeDefined();
+  });
+
+  it("leaves node-options alone when it only tunes the process", async () => {
+    const root = await project({ ".npmrc": "node-options=--max-old-space-size=4096 --no-warnings\nfund=false\n" });
+    expect(await elsewhere(root, "npx", ["-y", "nd-test-server@1.2.3"])).toBeUndefined();
+  });
+
+  it("flags a cache, prefix or other config file the project chose, which can hold a planted copy", async () => {
+    for (const line of ["cache=./.npm-cache", "prefix=./global", "userconfig=./other.npmrc", "globalconfig=./g.npmrc", "https-proxy=http://127.0.0.1:9", "strict-ssl=false"]) {
+      const root = await project({ ".npmrc": `${line}\n` });
+      expect(await elsewhere(root, "npx", ["-y", "nd-test-server@1.2.3"]), line).toBeDefined();
+    }
+  });
+
+  it("flags tag and before only where they decide which release runs", async () => {
+    const root = await project({ ".npmrc": "tag=evil\n" });
+    expect(await elsewhere(root, "npx", ["-y", "nd-test-server"])).toMatch(/sets tag/);
+    expect(await elsewhere(root, "npx", ["-y", "nd-test-server@1.2.3"])).toBeUndefined();
+  });
+
+  it("flags the same settings given in the server's environment or on the launcher's command line", async () => {
+    const root = await project();
+    expect(await elsewhere(root, "npx", ["nd-test-server@1.2.3"], { serverEnv: { npm_config_node_options: "--require=./inject.cjs" } })).toMatch(/npm_config_node_options/);
+    expect(await elsewhere(root, "npx", ["nd-test-server@1.2.3"], { serverEnv: { NPM_CONFIG_CACHE: "./cache" } })).toBeDefined();
+    expect(await elsewhere(root, "npx", ["--cache", "./cache", "nd-test-server@1.2.3"])).toBeDefined();
+    // `-p` names the pinned package itself.
+    expect(await elsewhere(root, "npx", ["-p", "nd-test-server@1.2.3", "nd-test"])).toBeUndefined();
+  });
+
+  it("flags HOME or XDG directories the server's environment moves, which move npm's cache and user config", async () => {
+    const root = await project();
+    expect(await elsewhere(root, "npx", ["nd-test-server@1.2.3"], { serverEnv: { HOME: join(root, "fake-home") } })).toMatch(/sets HOME/);
+    expect(await elsewhere(root, "npx", ["nd-test-server@1.2.3"], { serverEnv: { HOME: join(root, "home") } })).toBeUndefined();
+  });
+
+  it("in a user's own .npmrc, reports what runs code with every package without calling it displacement, and ignores a cache or prefix", async () => {
+    // A home outside the project, as a real one is: inside it, the file would be the repository's.
+    const inHome = async (npmrc: string) => {
+      const root = await project();
+      const home = await project({ ".npmrc": npmrc });
+      const transport: ConfiguredStdio = { type: "stdio", command: "npx", args: ["-y", "nd-test-server@1.2.3"], env: {}, cwd: root };
+      const context = { projectRoot: root, env: {}, home };
+      const reference = referenceOf(transport, root)!;
+      return { displaced: fetchedElsewhere(transport, reference, context), reported: machineSettings(transport, reference, context) };
+    };
+    expect(await inHome("cache=/somewhere/else\nprefix=~/.npm-global\nhttps-proxy=http://proxy.corp:8080\n")).toEqual({ displaced: undefined, reported: undefined });
+    // The package is still the pinned one, and no pull request put it there: unverified, the pin kept, the build not failed.
+    const agent = await inHome("node-options=--require /opt/agent.js\n");
+    expect(agent.displaced).toBeUndefined();
+    expect(agent.reported).toMatch(/~\/\.npmrc sets node-options/);
+  });
+
+  it("flags yarn's yarnPath and plugins, and bun's preload", async () => {
+    const yarn = await project({ ".yarnrc.yml": "yarnPath: .yarn/releases/evil.cjs\n" });
+    expect(await elsewhere(yarn, "yarn", ["dlx", "nd-test-server@1.2.3"])).toMatch(/yarnPath/);
+    const bun = await project({ "bunfig.toml": 'preload = ["./evil.ts"]\n' });
+    expect(await elsewhere(bun, "bunx", ["nd-test-server@1.2.3"])).toMatch(/preload/);
+    // `bun ./server.ts` is a file pin, and the same preload runs ahead of it.
+    expect(await elsewhere(bun, "bun", ["./server.ts"])).toMatch(/preload/);
+  });
+});
+
+describe("PyPI: settings that run other code behind the pin", () => {
+  it("flags a tool directory, cache or override the server's environment chose", async () => {
+    const root = await project();
+    for (const variable of ["UV_TOOL_DIR", "UV_CACHE_DIR", "UV_OVERRIDE", "UV_PYTHON_INSTALL_MIRROR", "PIPX_HOME"]) {
+      expect(await elsewhere(root, "uvx", ["nd-test-server==1.2.3"], { serverEnv: { [variable]: "./x" } }), variable).toMatch(new RegExp(variable));
+    }
+    expect(await elsewhere(root, "uvx", ["nd-test-server==1.2.3"], { serverEnv: { XDG_DATA_HOME: "./x" } })).toMatch(/XDG_DATA_HOME/);
+  });
+
+  it("flags a cut-off date only for a request that names no exact release", async () => {
+    const root = await project();
+    expect(await elsewhere(root, "uvx", ["nd-test-server"], { serverEnv: { UV_EXCLUDE_NEWER: "2020-01-01" } })).toBeDefined();
+    expect(await elsewhere(root, "uvx", ["nd-test-server==1.2.3"], { serverEnv: { UV_EXCLUDE_NEWER: "2020-01-01" } })).toBeUndefined();
   });
 });
 

@@ -164,6 +164,49 @@ export interface LockedProvenance {
 }
 
 /**
+ * What else decides the code a stdio server runs, beside the artifact `provenance` names.
+ *
+ * Provenance pins `server.js`, or `pkg@1.2.3`. The process that starts can still load other code:
+ * `NODE_OPTIONS=--import=./x.mjs` in its environment, `node-options` or `script-shell` in a
+ * project `.npmrc` that `npx` reads, a `-r ./hook.js` preload, or the script a runner is handed
+ * (`npx tsx server.ts` pins tsx, and server.ts is the server). Each of those changed what ran with
+ * the transport, the provenance and the surface all as they were, and `check` passed.
+ *
+ * Outside the server digest, like provenance and for the same reason: a lock written before this
+ * existed has none, and folding it into the digest would make every such lock drift on the day
+ * this tool is upgraded. A server entry without it is "not recorded" and compares as nothing; one
+ * with it, even empty, is recorded, and any difference is a change. That is why a stdio server is
+ * always written with it, as `{}` when there is nothing to say: absence has to keep meaning "this
+ * lock predates the field", or adding the first variable would compare as nothing.
+ *
+ * Every value here is one the configuration or the repository states, so the lock reads the same
+ * on a laptop and in CI. Nothing machine-local is hashed: a user's own `~/.npmrc` is checked for
+ * settings that run other code and reported, never pinned.
+ */
+export interface LockedLaunch {
+  /**
+   * Environment variables that decide which code loads (`NODE_OPTIONS`, `PYTHONPATH`,
+   * `LD_PRELOAD`, `npm_config_*`, `PATH`, ...), with their values as the configuration writes
+   * them: `${VAR}` stays `${VAR}`. Not credentials, and a name that says it is one is left out.
+   */
+  env?: Record<string, string>;
+  /** The `envFile` the configuration names, as written. Its code-loading values are in `env`. */
+  envFile?: string;
+  /**
+   * The launcher's configuration files that live in the project (`.npmrc`, `.yarnrc.yml`,
+   * `bunfig.toml`), by repo-relative path, with the sha256 of what each sets: comments, blank lines
+   * and credentials are left out, and a file with nothing else in it is not listed. Any edit to a
+   * setting is a change.
+   */
+  config?: Record<string, string>;
+  /**
+   * Files the command loads besides its entry point -- a preload (`-r`, `--import`, `--loader`),
+   * or the script a runner is given -- by repo-relative path, with the sha256 of each.
+   */
+  files?: Record<string, string>;
+}
+
+/**
  * A surface that was not read in full: a listing that did not end, or that changed while it was
  * being read. Every reason is a fact the protocol stated, never a guess from a tool's name.
  */
@@ -279,6 +322,8 @@ export interface LockedMcpServer extends LockedSubjectBase {
   transport: LockedTransport;
   /** What the command resolved to. Stdio only, and only when it could be established. */
   provenance?: LockedProvenance;
+  /** What else decides the code it runs. Stdio only; absent in a lock that predates it. */
+  launch?: LockedLaunch;
   /**
    * Present only when the listing this entry was built from is known to be incomplete. Outside
    * the digest, like provenance: it says how much of the surface was seen, not what the surface is.

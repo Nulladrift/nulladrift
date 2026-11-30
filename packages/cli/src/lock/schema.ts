@@ -133,6 +133,17 @@ const provenance = z.object({
   files: z.record(z.string(), z.string()).optional(),
 });
 
+/*
+ * Listed here or lost, like provenance: stripped on read, every server would arrive "not recorded"
+ * and changes to how it starts would be compared against nothing.
+ */
+const launch = z.object({
+  env: z.record(z.string(), z.string()).optional(),
+  envFile: z.string().optional(),
+  config: z.record(z.string(), digestString).optional(),
+  files: z.record(z.string(), digestString).optional(),
+});
+
 const server = z.object({
   kind: z.literal("mcp-server"),
   source: z.object({
@@ -142,6 +153,7 @@ const server = z.object({
   }),
   transport,
   provenance: provenance.optional(),
+  launch: launch.optional(),
   coverage: z.object({ complete: z.literal(false), reasons: z.array(z.string()) }).optional(),
   protocol: z.object({
     era: z.enum(["modern", "legacy"]),
