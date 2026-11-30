@@ -81,6 +81,13 @@ keep marking it as derived.
 The first eight were read on 6 November 2026 and the last five on 30 November 2026. Nothing was
 executed. No dependency of any cloned repository was installed.
 
+The two client-policy rows of the second table, and the three corrections they turned up, were read
+on 1 December 2026, at each tool's default branch: heldfast `bfb70eb`, MCPSense `897b5dd`,
+`mcpdrift` `7b9ae65`, `mcplock` (xuange-hu) `051b499`, `mcplock` (nkwib) `34fb821`, RugSnare
+`fabedf5`, `mcp-warden` `d1647de`, `legion-lock` `e594eb6`, MCPTrust `048aff0`. Where that differs
+from the commit in the table above, the recorded commit was read too, and the answer is the same at
+both.
+
 ## Not in this category
 
 **The npm package `mcp-warden`** (`vikrantwiz02/mcp-warden`) does not pin anything. Its own
@@ -193,12 +200,14 @@ Beyond the per-change table, for the tools that pin more than tool definitions:
 | Committed lockfile | ✅ | ✅ | optional | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Readable content, not only digests | ✅ | previews | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
 | OAuth / credentialled servers | ✅ | static headers | ❌ | ❌ | ❌ | ❌ | static headers | ❌ | ❌ | ✅ |
-| Reads existing client configs | 7 formats | 15 clients | project JSON | limited | limited | `.mcp.json` | 7 clients | 6 clients | ❌ | limited |
+| Reads existing client configs | 7 formats | 15 clients | project JSON | limited | ❌⁸ | `.mcp.json` | 7 clients | 6 clients | ❌ | ❌⁸ |
 | **Signed readings** | **✅⁴** | ❌ | ❌ | ❌ | ❌ | ❌ | local key | opt-in | **✅** | **✅** |
 | **Third-party attestation** | **❌** | own feed | ❌ | ❌ | ❌ | ❌ | ❌ | opt-in | **✅** | ❌ |
 | **Artifact / provenance pinning** | **✅** | npm, PyPI | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | **✅** |
 | Tool-poisoning scanner | ✅⁵ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Runtime enforcement | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ |
+| Runtime enforcement | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | Claude Code hook⁷ | ✅ |
+| **Writes client allowlists** | **✅⁶** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Flags unapproved servers in user configs | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
 
 ³ heldfast's probe sends `server/discover` and `initialize` together and keeps whichever answers;
 its gateway's backends speak `initialize` only, so the gateway cannot front a modern-only server.
@@ -215,6 +224,23 @@ A signature says which build produced a reading, not that the server declared wh
 ⁵ The steering scan flags text in a declared surface that addresses the model: directives,
 credential paths, exfiltration, hidden markup. It never fails a build and does not judge
 intent.
+
+⁶ `policy export`, since 0.16.0: the servers `mcp.lock` approves, written as Claude Code's managed
+settings, Copilot's `managed-settings.json`, Cursor's allowlist and Codex's `requirements.toml`,
+which each client enforces. No other tool's source contains a key of any of those formats. The
+allowlists heldfast (`heldfast.org-policy/1`), RugSnare (`policies.json`) and MCPTrust keep are
+enforced by their own guard, gateway or proxy, which is what the runtime enforcement row counts.
+heldfast (rule MCPA014, `rules/drift.py`) and `mcp-warden` (`doctor`, `WRD-DOCTOR-NO-LOCK`) read a
+machine's user configs on their own and report servers no lock covers, as `scan` does; RugSnare
+finds the same files but pins what it finds rather than comparing it.
+
+⁷ `integrations/claude-code/legion_lock_hook.sh`, a PreToolUse hook on `mcp__.*`, runs `check`
+and blocks every MCP tool call while it fails, caching the answer for ten minutes. All or nothing,
+and Claude Code only. It was there at the recorded commit; the 6 November reading missed it.
+
+⁸ Corrected on 1 December 2026 from "limited". Neither reads a client config: MCPTrust's Go
+source and `mcplock`'s Python have no config parser, and servers are given on the command line
+(`--command`, `--url`).
 
 ## The ones worth reading properly
 
@@ -399,6 +425,10 @@ What survives, measured:
    defaults when it compares. This project writes the resolved view into the lock, so the pull
    request that accepts a removed `readOnlyHint` shows `"destructive": false → true` rather than
    a deleted line that reads like the server claiming *less*.
+4. **Allowlists the clients enforce.** Since 0.16.0 `policy export` writes the approved servers as
+   Claude Code, Copilot, Cursor and Codex allowlists, and none of the other nine writes a format a
+   client enforces. `scan`'s half is shared: heldfast and `mcp-warden` also flag servers in a
+   machine's user configs that no lock approves.
 
 0.6.0 closed two gaps rather than opening a lead. Pinning the artifact and a CI-signed origin
 are both things MCPTrust already did, and heldfast now pins npm and PyPI artifacts too.
@@ -437,8 +467,9 @@ recorded with the product documentation, which is not in this repository.
   default path and costs nothing to adopt. You will need to store the baseline and decide what to
   do yourself.
 - **Want enforcement at call time:** MCPTrust, heldfast's guard and gateway, RugSnare's enforce
-  mode or `mcp-warden`'s guard. This project observes and records by design and will not block a
-  call; that is a standing decision, not an unbuilt feature.
+  mode, `mcp-warden`'s guard, or legion-lock's Claude Code hook. This project observes and records
+  by design and will not block a call; that is a standing decision, not an unbuilt feature. The
+  allowlists it writes are enforced by the clients, and refuse a server, never a call.
 - **Want one tool for many local clients, with a runtime guard and npm and PyPI artifact pins:**
   heldfast, with its CI probing configured.
 - **Want evidence from somebody who is not the audited party:** legion-lock, with its single
