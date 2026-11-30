@@ -8,6 +8,7 @@ import { runLogin, runLogout } from "./commands/login";
 import { runPolicy } from "./commands/policy";
 import { runPush } from "./commands/push";
 import { runReview } from "./commands/review";
+import { runRun } from "./commands/run";
 import { runScan } from "./commands/scan";
 import { runTelemetry } from "./commands/telemetry";
 import type { CommonOptions } from "./commands/options";
@@ -29,6 +30,8 @@ ${bold("Usage")}
   nulladrift policy export        write each MCP client's allowlist of the servers mcp.lock approves
   nulladrift policy check         compare a deployed allowlist with what mcp.lock approves
   nulladrift scan                 check this machine's MCP configs, user files included, against mcp.lock
+  nulladrift run --server <name> -- <command...>
+                                  start a server, and compare what started with mcp.lock (observe only)
   nulladrift telemetry <on|off|status>
 
 ${bold("Options")}
@@ -56,6 +59,11 @@ ${bold("Options")}
   --out <dir>            where policy export writes (default: ./nulladrift-policy)
   --deployed <file>      the deployed policy file to compare (policy check; with --api, against the control plane's approvals)
   --strict               fail when an approved server cannot be named exactly or floats (policy export)
+  --wrap                 allow each stdio server only when started through nulladrift run (policy)
+  --wrap-lock <path>     the absolute path of mcp.lock on every machine the policy reaches (policy --wrap)
+  --wrapper <command>    how nulladrift is started there (policy --wrap; default: npx -y nulladrift@<this version>)
+  --server <name>        the server's name in mcp.lock (run)
+  --log <file>           append each report to this file as a JSON line (run)
   -h, --help             this text
   -v, --version          print the version
 
@@ -68,7 +76,21 @@ ${bold("Exit codes")}
 `;
 
 async function main(): Promise<ExitCode> {
+  /*
+   * `run`'s own options come before `--`; everything after it is the server's command, flags and
+   * all, and is never read as this tool's.
+   */
+  let args = process.argv.slice(2);
+  let serverCommand: string[] = [];
+  if (args[0] === "run") {
+    const split = args.indexOf("--");
+    if (split !== -1) {
+      serverCommand = args.slice(split + 1);
+      args = args.slice(0, split);
+    }
+  }
   const { values, positionals } = parseArgs({
+    args,
     allowPositionals: true,
     options: {
       lock: { type: "string" },
@@ -95,6 +117,11 @@ async function main(): Promise<ExitCode> {
       out: { type: "string" },
       deployed: { type: "string" },
       strict: { type: "boolean", default: false },
+      wrap: { type: "boolean", default: false },
+      "wrap-lock": { type: "string" },
+      wrapper: { type: "string" },
+      server: { type: "string" },
+      log: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },
     },
@@ -164,7 +191,20 @@ async function main(): Promise<ExitCode> {
         token: values.token,
         project: values.project,
         timeoutMs,
+        wrap: values.wrap
+          ? { lock: values["wrap-lock"] ?? "", command: values.wrapper === undefined ? ["npx", "-y", `nulladrift@${VERSION}`] : values.wrapper.split(/\s+/).filter((part) => part !== "") }
+          : undefined,
       });
+    case "run":
+      return (await runRun({
+        server: values.server,
+        command: serverCommand,
+        lockPath: options.lockPath,
+        cwd: projectRoot,
+        log: values.log === undefined ? undefined : resolve(projectRoot, values.log),
+        provenance: options.provenance !== false,
+        timeoutMs,
+      })) as ExitCode;
     case "scan":
       return runScan({ projectRoot, lockPath: options.lockPath, configFiles: options.configFiles, format: options.format });
     case "telemetry":

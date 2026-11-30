@@ -353,6 +353,44 @@ human-readable by default, or `--json` and `--sarif`. To run it on a schedule fr
 management, a launchd agent, systemd timer or Task Scheduler entry that runs `nulladrift scan
 --lock <path> --json` and collects the output is enough.
 
+### Start servers through the launch wrapper
+
+An allowlist names a server by its command. It cannot say whether the package that command fetches
+today, or the script it runs, is the one that was approved, and it cannot see what a developer's
+shell adds to the environment. `nulladrift run` can, because it starts the server:
+
+```json
+"memory": {
+  "command": "npx",
+  "args": ["-y", "nulladrift@0.17.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+           "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
+}
+```
+
+It starts the server at once with the client's own stdin and stdout, so nothing of the protocol
+passes through it, and it exits with the server's code. While the server runs it compares the
+command, the artifact behind it and any code-loading variable (`NODE_OPTIONS`, `LD_PRELOAD`,
+`DYLD_*`, `PYTHONPATH`) with the lock, and writes what differs to stderr, which the client keeps in
+its MCP logs:
+
+```
+nulladrift run: memory differs from mcp.lock (observe only: it was started anyway)
+  high server.command.changed: started as "npx -y @modelcontextprotocol/server-memory@2.1.0", and the lock pins "npx -y @modelcontextprotocol/server-memory@2.2.2"
+  medium server.artifact.changed: the package behind this server moved from 2.2.2 to 2.1.0
+```
+
+`--log <file>` appends each report as a JSON line, for whatever collects results from your fleet.
+It never refuses a server. To make it impossible to leave out, have the policy require it:
+
+```sh
+npx nulladrift policy export --wrap --wrap-lock /etc/nulladrift/mcp.lock
+```
+
+Each stdio server is then allowed only in its wrapped form, so a client refuses the bare command.
+Deploy the lock to the `--wrap-lock` path on every machine, beside the policy. `--wrapper "<command>"`
+changes how nulladrift itself is started, for example where it is installed globally. On Windows,
+give the server's command as the client would run it, for example `cmd /c npx ...`.
+
 ## What lands in the lock
 
 For every server: its identity (`serverInfo`), its declared capabilities, and the

@@ -10,7 +10,26 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **`nulladrift run --server <name> -- <command...>`, an observe-only launch wrapper.** A client
+  starts it in place of a stdio server. It starts the server at once with the client's own stdin
+  and stdout, so no protocol byte passes through it and the server starts no later. While the
+  server runs, it compares, from the machine it runs on:
+  - the command with the one `mcp.lock` pins, with the config's variables filled and literal
+    credentials left out;
+  - the artifact behind it (npm, PyPI, image or local file) with its pin, which CI cannot see for a
+    version left to the registry or a script edited on a laptop;
+  - code-loading variables set where it starts (`NODE_OPTIONS`, `LD_PRELOAD`, `DYLD_*`,
+    `PYTHONPATH`, ...) with what the lock records.
+
+  What differs goes to stderr, which clients keep in their MCP logs, and with `--log <file>` to a
+  JSON line. It never refuses a server. It passes signals on and exits with the server's code.
+- **`policy export --wrap --wrap-lock <path>`** allows each stdio server only when started through
+  `nulladrift run`, so a client refuses the bare command and the wrapper cannot be left out of a
+  config. `--wrapper` says how nulladrift is started (default `npx -y nulladrift@<version>`). A
+  denied server is refused bare and wrapped. `policy check --wrap` compares a deployed wrapped
+  policy; it cannot be combined with `--api` yet.
 
 ## [0.16.0] - 2026-11-30
 

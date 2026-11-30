@@ -254,3 +254,49 @@ describe("policy check against the control plane", () => {
     expect(seen).toHaveLength(1);
   });
 });
+
+describe("policy --wrap", () => {
+  const wrap = { command: ["npx", "-y", "nulladrift@0.17.0"], lock: "/etc/nulladrift/mcp.lock" };
+  const DROP_IN = "nulladrift-policy/claude-code/managed-settings.d/50-nulladrift.json";
+
+  it("allows each stdio server only as started through nulladrift run, and a remote one by its URL", async () => {
+    await writeLock({ memory: stdio("npx", ["-y", "@modelcontextprotocol/server-memory@2.2.2"]), remote: http("https://mcp.example.com/mcp") });
+    const run = await captured(() => runPolicy(options({ client: "claude-code", wrap })));
+    expect(run.result).toBe(EXIT_CLEAN);
+    const file = JSON.parse(await readFile(join(root, DROP_IN), "utf8"));
+    expect(file.allowedMcpServers).toEqual([
+      { serverCommand: ["npx", "-y", "nulladrift@0.17.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock", "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"] },
+      { serverUrl: "https://mcp.example.com/mcp" },
+    ]);
+    expect(await readFile(join(root, "nulladrift-policy/README.md"), "utf8")).toMatch(/## Started through nulladrift run[\s\S]*"--lock","\/etc\/nulladrift\/mcp\.lock"/);
+  });
+
+  it("still names the server's own package when its version floats, not nulladrift's", async () => {
+    await writeLock({ memory: stdio("npx", ["-y", "@modelcontextprotocol/server-memory"]) });
+    const run = await captured(() => runPolicy(options({ client: "claude-code", wrap, json: true })));
+    const floating = JSON.parse(run.stdout).floating as Array<{ server: string; asked: string }>;
+    expect(floating.map((note) => note.server)).toEqual(["memory"]);
+    expect(JSON.stringify(floating)).not.toMatch(/nulladrift@/);
+  });
+
+  it("refuses a lock path that is not absolute, which each client would read from a different place", async () => {
+    await writeLock({ memory: stdio("npx", ["-y", "@modelcontextprotocol/server-memory@2.2.2"]) });
+    const run = await captured(() => runPolicy(options({ client: "claude-code", wrap: { ...wrap, lock: "mcp.lock" } })));
+    expect(run.result).toBe(EXIT_INCOMPLETE);
+    expect(run.stderr).toMatch(/absolute path/);
+  });
+
+  it("checks a deployed wrapped policy against the lock with --wrap, and calls it drift without", async () => {
+    await writeLock({ memory: stdio("npx", ["-y", "@modelcontextprotocol/server-memory@2.2.2"]) });
+    await captured(() => runPolicy(options({ client: "claude-code", wrap })));
+    const deployed = join(root, DROP_IN);
+    expect((await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed, wrap })))).result).toBe(EXIT_CLEAN);
+    expect((await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed })))).result).toBe(EXIT_DRIFT);
+  });
+
+  it("cannot check against the control plane yet, which builds its policies unwrapped", async () => {
+    const run = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "x.json", wrap, apiUrl: "https://api.example.com" })));
+    expect(run.result).toBe(EXIT_INCOMPLETE);
+    expect(run.stderr).toMatch(/--wrap and --api/);
+  });
+});

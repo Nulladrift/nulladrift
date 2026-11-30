@@ -21,6 +21,9 @@ import {
   type PolicyDrift,
   type PolicyInput,
   type PolicyNote,
+  type Wrapper,
+  wrapperProblem,
+  wrapPolicyInput,
 } from "@nulladrift/core";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, green, red, visibleControls, yellow } from "../lib/ui";
@@ -52,6 +55,8 @@ export interface PolicyOptions {
   /** `check --api`: narrow to one project. */
   project?: string;
   timeoutMs?: number;
+  /** Allow each stdio server only when started through `nulladrift run`. */
+  wrap?: Wrapper;
 }
 
 /** A server the policy names by a command that lets the registry choose the release. */
@@ -87,7 +92,28 @@ function floatingServers(lock: Lockfile, input: PolicyInput, projectRoot: string
   return notes;
 }
 
-const README = (digest: string, clients: PolicyClient[]) => {
+const WRAPPED = (wrapper: Wrapper) => `## Started through nulladrift run
+
+These policies allow each stdio server only when it is started through the launch wrapper, so a
+developer's config has to start it that way too. For a server named \`memory\` that \`mcp.lock\`
+pins as \`npx -y @modelcontextprotocol/server-memory@2.2.2\`, the config entry is:
+
+\`\`\`json
+"memory": {
+  "command": ${JSON.stringify(wrapper.command[0])},
+  "args": ${JSON.stringify([...wrapper.command.slice(1), "run", "--server", "memory", "--lock", wrapper.lock, "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"])}
+}
+\`\`\`
+
+The wrapper starts the server at once with the client's own stdin and stdout, so nothing of the
+protocol passes through it. While the server runs, it compares the command, the artifact behind it
+and any code-loading variables (\`NODE_OPTIONS\`, \`LD_PRELOAD\`) with \`${wrapper.lock}\`, and
+writes what differs to stderr, which the client keeps in its MCP logs. It never refuses a server;
+the policy does that. Deploy the lock to \`${wrapper.lock}\` on every machine, beside the policy.
+
+`;
+
+const README = (digest: string, clients: PolicyClient[], wrapper?: Wrapper) => {
   const sections: Record<PolicyClient, string> = {
     "claude-code": `## Claude Code
 
@@ -135,9 +161,9 @@ enforces it; Nulladrift is not involved at runtime. A policy names servers by ho
 where they are reached. It cannot see a tool's definition, so a server that changes a tool under the
 same name still starts. \`nulladrift check\` in CI is what catches that.
 
-Check a deployed copy against the lock with \`nulladrift policy check --client <client> --deployed <file>\`.
+Check a deployed copy against the lock with \`nulladrift policy check --client <client> --deployed <file>\`${wrapper ? " --wrap --wrap-lock " + wrapper.lock : ""}.
 
-${clients.map((client) => sections[client]).join("\n")}`;
+${wrapper ? WRAPPED(wrapper) : ""}${clients.map((client) => sections[client]).join("\n")}`;
 };
 
 function printNotes(title: string, notes: PolicyNote[]): void {
@@ -156,9 +182,16 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
     return EXIT_INCOMPLETE;
   }
   const lock = await readLockfile(options.lockPath);
-  const input = policyInputFromLock(lock);
+  const wrapProblem = options.wrap === undefined ? undefined : wrapperProblem(options.wrap);
+  if (wrapProblem !== undefined) {
+    process.stderr.write(`${red(`--wrap: ${wrapProblem}.`)}\n`);
+    return EXIT_INCOMPLETE;
+  }
+  const unwrapped = policyInputFromLock(lock);
+  // Read before wrapping: wrapped, every command starts with nulladrift's own, which is not the server's.
+  const floating = floatingServers(lock, unwrapped, options.projectRoot);
+  const input = options.wrap === undefined ? unwrapped : wrapPolicyInput(unwrapped, options.wrap);
   const output = generatePolicies(input, clients);
-  const floating = floatingServers(lock, input, options.projectRoot);
   const digest = policyDigest(input);
 
   const outDir = resolve(options.projectRoot, options.out ?? DEFAULT_POLICY_DIR);
@@ -169,7 +202,7 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
   }
   const written: string[] = [];
   // Every path is a fixed one per client (see PolicyFile), so nothing here is named by the lock.
-  for (const file of [...output.files, { client: clients[0]!, path: "README.md", content: README(digest, clients) }]) {
+  for (const file of [...output.files, { client: clients[0]!, path: "README.md", content: README(digest, clients, options.wrap) }]) {
     const target = join(outDir, file.path);
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, file.content, "utf8");
@@ -230,10 +263,18 @@ async function runCheck(options: PolicyOptions): Promise<ExitCode> {
     return EXIT_INCOMPLETE;
   }
   const source = options.apiUrl === undefined ? "mcp.lock" : "the control plane";
+  if (options.wrap !== undefined) {
+    const problem = options.apiUrl !== undefined ? "the control plane builds its policies without the wrapper, so --wrap and --api cannot be combined yet" : wrapperProblem(options.wrap);
+    if (problem !== undefined) {
+      process.stderr.write(`${red(`--wrap: ${problem}.`)}\n`);
+      return EXIT_INCOMPLETE;
+    }
+  }
   let expectedContent: string;
   if (options.apiUrl === undefined) {
     const lock = await readLockfile(options.lockPath);
-    expectedContent = generatePolicies(policyInputFromLock(lock), [client]).files.find((file) => file.path.endsWith(".json"))!.content;
+    const input = policyInputFromLock(lock);
+    expectedContent = generatePolicies(options.wrap === undefined ? input : wrapPolicyInput(input, options.wrap), [client]).files.find((file) => file.path.endsWith(".json"))!.content;
   } else {
     const fetched = await fromControlPlane(client, options.apiUrl, options);
     if ("problem" in fetched) {
