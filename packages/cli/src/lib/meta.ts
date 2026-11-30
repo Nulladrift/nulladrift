@@ -26,13 +26,41 @@ export function publishedDocsUrl(): string | undefined {
 /** Where opt-in drift counts are sent. Telemetry is unavailable while this is undefined. */
 const DEFAULT_TELEMETRY_ENDPOINT: string | undefined = undefined;
 
-/**
- * Read per call rather than captured at import, so a test (or an operator running their own
- * collector) can point it somewhere without reloading the module graph.
- */
-export function telemetryEndpoint(): string | undefined {
+function configuredTelemetryEndpoint(): string | undefined {
   const override = process.env["NULLADRIFT_TELEMETRY_ENDPOINT"];
   return override !== undefined && override !== "" ? override : DEFAULT_TELEMETRY_ENDPOINT;
+}
+
+/**
+ * Why the configured endpoint will not be used, or undefined when it will (or none is set).
+ *
+ * The README promises reports go over HTTPS, and the override took any string, so an `http://`
+ * collector carried the install id and the counts in the clear. The rule is `push`'s: https, or
+ * http to this machine for a local collector, and no credentials in the address. The reason names
+ * the scheme and never echoes the address, which is the part that could hold a secret.
+ */
+export function telemetryEndpointProblem(): string | undefined {
+  const configured = configuredTelemetryEndpoint();
+  if (configured === undefined) return undefined;
+  let url: URL;
+  try {
+    url = new URL(configured);
+  } catch {
+    return "the telemetry endpoint is not a URL";
+  }
+  if (url.username !== "" || url.password !== "") return "the telemetry endpoint carries credentials";
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol === "https:" || (url.protocol === "http:" && loopback)) return undefined;
+  return `the telemetry endpoint has to be https (http only on this machine), not ${url.protocol}`;
+}
+
+/**
+ * Read per call rather than captured at import, so a test (or an operator running their own
+ * collector) can point it somewhere without reloading the module graph. An endpoint refused by
+ * `telemetryEndpointProblem` is no endpoint: nothing is sent, and nothing is minted for it.
+ */
+export function telemetryEndpoint(): string | undefined {
+  return telemetryEndpointProblem() === undefined ? configuredTelemetryEndpoint() : undefined;
 }
 
 export function helpUriFor(anchor: string): string | undefined {

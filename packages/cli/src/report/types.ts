@@ -1,6 +1,7 @@
 import type { CapabilityViolation, ServerSteering } from "@nulladrift/core";
 import type { Change } from "../diff/types";
 import type { FloatingRequest } from "../lock/provenance";
+import type { UndeclaredServer } from "./undeclared";
 
 /** A server whose configuration names a registry package with no exact version. */
 export interface FloatingServer extends FloatingRequest {
@@ -52,6 +53,8 @@ export interface AuditReport {
    * statements, and the report should not let one pass for the other.
    */
   unverified?: string[];
+  /** Why, for the unverified servers where there is more to say than that a registry did not answer. */
+  unverifiedReasons?: Record<string, string[]>;
   /**
    * Servers configured to run whatever release their registry has now, with what to write instead.
    *
@@ -64,6 +67,11 @@ export interface AuditReport {
    * since a clean comparison against part of a surface says nothing about the rest of it.
    */
   partial?: Array<{ server: string; reasons: string[] }>;
+  /**
+   * Servers that serve tools, resources or prompts without declaring the capability. What they
+   * serve is pinned and compared like the rest, so this never affects the exit code.
+   */
+  undeclared?: UndeclaredServer[];
   serversChecked: number;
   lockPath: string;
   /**

@@ -12,6 +12,88 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 Nothing yet.
 
+## [0.15.0] - 2026-11-30
+
+Fixes from a security review of the CLI, the engine and the GitHub Action. Upgrading can make
+`check` report a few low changes once, each explained below; accept them with `nulladrift review`.
+
+### Security
+
+- **A project `.npmrc` could run other code behind an exact npm pin, and `check` passed.**
+  `node-options`, `script-shell`, `cache`, `prefix`, `userconfig`, `globalconfig`, proxy and CA
+  keys, and `tag`/`before` for unpinned versions, also given as `npm_config_*`, in `.yarnrc.yml`
+  (`yarnPath`, `plugins`), `bunfig.toml` (`preload`) or uv and pipx variables, are now
+  `server.artifact.changed` for a pinned server. The project's launcher config is pinned by its
+  settings. The same setting in your own `~/.npmrc` makes the server unverified, not a failure.
+- **A pinned file replaced by `server.js.js` or a `server.js/` directory passed as "unverified".**
+  A pinned file that is missing, a directory or not a regular file is now `server.artifact.changed`.
+- **Changing `NODE_OPTIONS`, `PYTHONPATH`, `LD_PRELOAD` or another code-loading variable compared
+  clean.** Their values, as written, and the `envFile` path are now recorded and compared.
+- **`npx tsx server.ts`, `uvx … mcp run server.py` and `node -r ./hook.js` pinned the runner, not
+  the server.** The script and preloads are hashed; a script that cannot be identified makes the
+  server unverified, with the reason.
+- **A lock with a duplicate key, or a digest that does not match its content, is refused** (exit
+  2). It used to be resealed, so a hidden second `description` passed review.
+- **The GitHub Action no longer lets the repository it audits choose the auditor.** It ran
+  `npx nulladrift@<version>` in the checkout, where a committed `node_modules/nulladrift` or a
+  registry in `.npmrc` decided what ran. It now installs into a fresh directory under
+  `RUNNER_TEMP` from registry.npmjs.org, ignoring project and user npm config, checks the
+  installed name and version, and runs it in `working-directory`.
+- **Server text can no longer issue workflow commands in the Action's log.** Commands are paused
+  with a masked random token while the CLI runs, and a line of server text that would start with
+  `::` has its first colon escaped wherever the CLI runs.
+- **Credentials in common shapes still reached `mcp.lock` and the reading `push` sends**: a value
+  after a credential flag containing `/` (most AWS secret keys) or starting with `@`, `.`, `~` or
+  `-`; `--accesstoken`, `--authtoken`, `--passphrase`; `Authorization` in JSON or as
+  `Authorization=`; `-HAuthorization:`; `--user=a:b`; `-uroot -p…`; a token as a URL's user name;
+  JDBC and Oracle connection strings; `;token=` in a URL path; a password beside a `${VAR}`; and a
+  credential in `command` or `cwd`. Each is now replaced. **If your `mcp.lock` holds one, `check`
+  reports it once as a low `server.transport.changed`; accept it with `review`, and rotate the
+  key: git history still has it.**
+- **OAuth tokens are taken out of failure reasons**, including one a server echoes back.
+- **Server stderr in failure reasons is redacted, escaped and capped at 300 characters per line**,
+  wherever the reason goes: terminal, `--json`, SARIF and the pull request comment.
+- **Control-plane refusals, `login` errors and lockfile parse errors are escaped** before they
+  reach the terminal; `--json` and `--sarif` escape C1 controls, line separators and bidi or
+  invisible characters as `\uXXXX`.
+- **A repeated tool name no longer multiplies the change list.** One tool declared 1,500 times made
+  a 206 MB change list, and 5,000 copies held a thread for about 6 s. Each different copy is
+  reported once with a count, in time and space linear in what was sent.
+- **Lists a server serves without declaring them are read and pinned.** `init` and `check` name such
+  servers (SARIF `server.capability.undeclared`, `undeclared` in `--json`) without changing the
+  exit code.
+- **An empty or relative `XDG_CONFIG_HOME` is ignored**, as the XDG specification says. It put the
+  token store and the telemetry preference inside the project.
+- **A FIFO or `/dev/zero` named as a server file or `envFile` no longer hangs the audit.** Files are
+  read only when they are regular files, up to a size limit.
+- **Telemetry goes only over https** (plain http only to this machine), never follows a redirect,
+  and the stored preference is readable by its owner alone.
+- **The crawl sandbox's image is pinned by digest**, every npm in it runs no scripts and cannot use
+  git, and the jobs that hold a write token check what they are handed and run git with hooks off.
+- **SECURITY.md and the README say that the `${VAR}` refusal is not a boundary.** A stdio server can
+  read the environment of the process that started it.
+
+### Changed
+
+- **Lockfile addition:** an optional `launch` per stdio server, outside the digest like
+  `provenance`. A lock written before this release prints a notice naming the servers until
+  `nulladrift review` records it; after that, any difference is a change.
+- **Prompt argument titles are pinned.** A prompt whose arguments have titles reports one
+  `prompt.changed` after upgrading.
+- **SARIF fingerprints include what changed and no longer collide on `/`.** Existing code-scanning
+  alerts are re-identified once.
+- **The GitHub Action always installs from registry.npmjs.org**; a mirror in `.npmrc` or
+  setup-node no longer applies. If the install or its version check fails, the step exits 2 and
+  `exit-code` is empty, where an npx failure used to read as drift.
+- `--json` adds `unverifiedReasons`, `summary.undeclared` and `undeclared`; unverified servers show
+  their reason in the readable report.
+- A resource or prompt list longer than 64 pages is a partial reading rather than an unreachable
+  server.
+
+### Fixed
+
+- **The Action's `sarif-file` output is a path a Windows runner can open.**
+- **The crawl branch now mirrors the crawl**, so pruned corpus files are deleted from it.
 ## [0.14.1] - 2026-11-30
 
 ### Fixed

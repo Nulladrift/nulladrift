@@ -3,7 +3,7 @@ import type { Prompt, Resource, ResourceTemplateType as ResourceTemplate, Tool }
 import type { ConfiguredServer } from "../config/types";
 import type { CapturedSurface } from "../mcp/types";
 import { digest, toJson } from "./canonical";
-import { redactArgs } from "./credentials";
+import { redactArgs, redactCommand, redactCwd } from "./credentials";
 import { extractHeaderParams, normalizeSchema, resolveBehavior, sanitizeUrl, stripIgnoredMeta } from "./normalize";
 import type {
   JsonObject,
@@ -53,15 +53,16 @@ function sealed<T extends object>(entry: T): T & { digest: string } {
 export function lockTransport(server: ConfiguredServer): LockedTransport {
   const { transport } = server;
   if (transport.type === "stdio") {
-    const command = transport.asWritten?.command ?? transport.command;
-    // A credential written literally in the config is left out too; see redactArgs.
+    // A credential written literally in the config is left out too, wherever it sits; see redactArgs.
+    const command = redactCommand(transport.asWritten?.command ?? transport.command);
     const args = redactArgs(transport.asWritten?.args ?? transport.args);
+    const cwd = transport.asWritten ? transport.asWritten.cwd : transport.cwd;
     return {
       type: "stdio",
       command,
       args: args.length > 0 ? args : undefined,
       envKeys: Object.keys(transport.env).length > 0 ? Object.keys(transport.env).sort() : undefined,
-      cwd: transport.asWritten ? transport.asWritten.cwd : transport.cwd,
+      cwd: cwd === undefined ? undefined : redactCwd(cwd),
     };
   }
   const headerKeys = Object.keys(transport.headers);

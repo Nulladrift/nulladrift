@@ -158,7 +158,12 @@ export async function runLogin(options: { projectRoot: string; configFiles: stri
     process.stdout.write(`${green(`✓ authorized ${visibleControls(found.name)}`)}\n${dim(`tokens stored in ${credentialPath(serverUrl)} (owner-only)`)}\n`);
     return EXIT_CLEAN;
   } catch (error) {
-    process.stderr.write(`${red("login failed:")} ${(error as Error).message}\n`);
+    /*
+     * Escaped: this quotes the authorization server's `error` and `error_description` from the
+     * callback, or an error body the SDK read, and either can carry escape sequences that would
+     * otherwise be run by the terminal. Found in a security review.
+     */
+    process.stderr.write(`${red("login failed:")} ${visibleControls((error as Error).message)}\n`);
     return EXIT_INCOMPLETE;
   } finally {
     callback.close();

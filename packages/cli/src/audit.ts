@@ -1,17 +1,19 @@
 /** Shared orchestration: discover every configured server, talk to each one, build a lockfile. */
 import type { Discovery } from "./config/discover";
 import { discoverServers } from "./config/discover";
-import { isCredentialName, REDACTED, redactArgs, redactPath, SEVERITY, sortChanges, stableKey } from "@nulladrift/core";
+import { isCredentialName, REDACTED, redactArgs, redactCommand, redactIssuerFormats, redactPath, redactTransport, SEVERITY, sortChanges, stableKey } from "@nulladrift/core";
 import { diffLockfiles } from "./diff";
 import type { Change } from "./diff/types";
 import { buildLockedServer, lockTransport } from "./lock/build";
-import { carriedForward, floatingRequest, launchPinned, referenceOf, resolveReference } from "./lock/provenance";
-import { fetchedElsewhere, installedCopy } from "./lock/source";
-import type { Lockfile, LockedMcpServer, LockedProvenance, LockedUnaudited, LockPolicy } from "./lock/types";
+import { launchOf } from "./lock/launch";
+import { carriedForward, fileArtifact, floatingRequest, launchPinned, referenceOf, resolveReference } from "./lock/provenance";
+import { fetchedElsewhere, installedCopy, machineSettings } from "./lock/source";
+import type { Lockfile, LockedLaunch, LockedMcpServer, LockedProvenance, LockedUnaudited, LockPolicy } from "./lock/types";
 import type { ConfiguredServer } from "./config/types";
 import { LOCKFILE_VERSION } from "./lock/types";
 import { captureSurface } from "./mcp/capture";
 import { DEFAULT_TIMEOUT_MS } from "./mcp/connect";
+import { tokensUsedFor } from "./mcp/oauth";
 import { boundReason, UnreachableServerError, authFailureKind } from "./mcp/types";
 import { own, setOwn } from "./lib/own";
 import { VERSION } from "./lib/version";
@@ -51,6 +53,11 @@ export interface CaptureResult {
    */
   unverified: string[];
   /**
+   * Why, for each unverified server where there is more to say than "the registry did not answer":
+   * a file that is not one, a setting that runs other code, a runner's script that cannot be read.
+   */
+  unverifiedReasons: Record<string, string[]>;
+  /**
    * Servers whose pinned artifact this run found configured to come from somewhere else: a
    * registry, an index or a local install the pin does not describe. A file in the repository
    * is enough to do that, so it is drift, not a gap in the record; see `compareWithLock`.
@@ -67,6 +74,8 @@ export interface CaptureResult {
    * started. A pinned local file rewritten to exit at once is otherwise an outage, not a change.
    */
   unauditedProvenance: Record<string, LockedProvenance>;
+  /** How the servers that could not be audited start, read before they were started, like `unauditedProvenance`. */
+  unauditedLaunch: Record<string, LockedLaunch>;
   /** Names defined two ways; reported as unreachable, never acknowledged. */
   conflicted: string[];
   /**
@@ -81,6 +90,14 @@ export interface CaptureResult {
   floating: FloatingServer[];
 }
 
+interface Established {
+  provenance?: LockedProvenance;
+  launch?: LockedLaunch;
+  unverified: boolean;
+  reasons: string[];
+  displaced?: { previous: LockedProvenance; why: string };
+}
+
 /**
  * What a captured server runs, and whether that could be established this time.
  *
@@ -88,13 +105,10 @@ export interface CaptureResult {
  * confidence has none either; both are simply absent, not unverified. Unverified is reserved for
  * the case where there was something to check and the check did not happen.
  */
-async function provenanceOf(
-  server: ConfiguredServer,
-  options: CaptureOptions,
-): Promise<{ provenance?: LockedProvenance; unverified: boolean; displaced?: { previous: LockedProvenance; why: string } }> {
-  if (server.transport.type !== "stdio") return { unverified: false };
+async function provenanceOf(server: ConfiguredServer, options: CaptureOptions): Promise<Omit<Established, "launch">> {
+  if (server.transport.type !== "stdio") return { unverified: false, reasons: [] };
   const reference = referenceOf(server.transport, options.projectRoot);
-  if (!reference) return { unverified: false };
+  if (!reference) return { unverified: false, reasons: [] };
   const previous = own(options.previous?.subjects, server.name)?.provenance;
 
   /*
@@ -107,17 +121,48 @@ async function provenanceOf(
    * establish" and an exit 0, and the author of the pull request chose which.
    */
   const elsewhere = fetchedElsewhere(server.transport, reference, { projectRoot: options.projectRoot });
-  if (elsewhere) return { unverified: true, ...(previous ? { displaced: { previous, why: elsewhere } } : {}) };
+  if (elsewhere) return { unverified: true, reasons: [elsewhere], ...(previous ? { displaced: { previous, why: elsewhere } } : {}) };
 
   if (options.provenance === false) {
     const kept = carriedForward(previous, reference);
-    return { ...(kept ? { provenance: kept } : {}), unverified: true };
+    return { ...(kept ? { provenance: kept } : {}), unverified: true, reasons: [] };
+  }
+
+  /*
+   * A file is read here, not asked about, so a failure is a fact about the file and never an
+   * outage. A pinned `server.js` replaced by `server.js.js` (which node runs when `server.js` is
+   * missing) or by a `server.js/` directory (whose index.js it runs) used to be "could not
+   * establish", beside an exit 0: the pull request's author decided whether the check happened.
+   * Where the lock pinned that file, it is now a change.
+   */
+  if (reference.ecosystem === "file") {
+    const read = await fileArtifact(reference);
+    if (!("problem" in read)) return { provenance: read, unverified: false, reasons: [] };
+    const why = `${reference.name} ${read.problem}, so the runtime runs something else in its place or nothing`;
+    const pinned = previous?.ecosystem === "file" && previous.name === reference.name;
+    return { unverified: true, reasons: [why], ...(pinned ? { displaced: { previous, why } } : {}) };
   }
 
   const resolved = await resolveReference(reference, { timeoutMs: options.timeoutMs });
-  if (resolved) return { provenance: resolved, unverified: false };
+  if (resolved) return { provenance: resolved, unverified: false, reasons: [] };
   const kept = carriedForward(previous, reference);
-  return { ...(kept ? { provenance: kept } : {}), unverified: true };
+  return { ...(kept ? { provenance: kept } : {}), unverified: true, reasons: [] };
+}
+
+/**
+ * Everything that is read about a stdio server before it is started: the artifact it runs, and
+ * what else decides the code it loads (see `lock/launch.ts`). Read before, so a server that refuses
+ * to answer is still compared on both.
+ */
+async function establish(server: ConfiguredServer, options: CaptureOptions): Promise<Established> {
+  const artifact = await provenanceOf(server, options);
+  if (server.transport.type !== "stdio") return artifact;
+  const reference = referenceOf(server.transport, options.projectRoot);
+  const { launch, gaps } = await launchOf(server.transport, options.projectRoot, reference);
+  // The user's own launcher config: reported, never displacement; see `machineSettings`.
+  const machine = reference ? machineSettings(server.transport, reference, { projectRoot: options.projectRoot }) : undefined;
+  const more = [...gaps, ...(machine ? [machine] : [])];
+  return { ...artifact, launch, unverified: artifact.unverified || more.length > 0, reasons: [...artifact.reasons, ...more] };
 }
 
 /**
@@ -155,38 +200,48 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   const discovery = await discoverServers(options.projectRoot, options.configFiles, { userConfigs: options.userConfigs === true });
 
   const captured = await mapWithLimit(discovery.servers, options.concurrency ?? 4, async (server) => {
-    let established: Awaited<ReturnType<typeof provenanceOf>> | undefined;
+    let established: Established | undefined;
     let floating: FloatingServer | undefined;
     try {
       /*
        * What the server runs is read before it runs. Hashed after, a local file could put the
        * approved bytes back over itself once loaded, and the lock pinned the file it no longer was.
        */
-      established = await provenanceOf(server, options);
+      established = await establish(server, options);
       floating = floatingOf(server, established.provenance, options.projectRoot);
-      const { provenance, unverified, displaced } = established;
+      const { provenance, launch, unverified, reasons, displaced } = established;
       // An image runs by the digest it was pinned at; see launchPinned. The lock keeps the config as written.
-      const pinned = server.transport.type === "stdio" ? launchPinned(server.transport, provenance) : undefined;
-      const surface = await captureSurface(pinned ? { ...server, transport: pinned } : server, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+      const byDigest = server.transport.type === "stdio" ? launchPinned(server.transport, provenance) : undefined;
+      const surface = await captureSurface(byDigest ? { ...server, transport: byDigest } : server, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
       const entry = buildLockedServer(server, surface, options.policy);
       options.onServerDone?.(server.name, "captured");
-      return { name: server.name, entry: provenance ? { ...entry, provenance } : entry, unverified, displaced, floating };
+      const pinned = { ...entry, ...(provenance ? { provenance } : {}), ...(launch ? { launch } : {}) };
+      return { name: server.name, entry: pinned, unverified, reasons, displaced, floating };
     } catch (error) {
       options.onServerDone?.(server.name, "failed");
       // Cleaned first: a key cut in half by the bound would no longer match the key.
       const reason = boundReason(withoutSecrets(error instanceof UnreachableServerError ? error.message : (error as Error).message, server));
       const kind = authFailureKind(error) ?? "unreachable";
       // Kept: what it runs can be compared with a pin even when it would not answer.
-      return { name: server.name, failure: { server: server.name, reason, kind } satisfies Unreachable, provenance: established?.provenance, displaced: established?.displaced, floating };
+      return {
+        name: server.name,
+        failure: { server: server.name, reason, kind } satisfies Unreachable,
+        provenance: established?.provenance,
+        launch: established?.launch,
+        displaced: established?.displaced,
+        floating,
+      };
     }
   });
 
   const subjects: Record<string, LockedMcpServer> = {};
   const unreachable: Unreachable[] = [];
   const unverified: string[] = [];
+  const unverifiedReasons: Record<string, string[]> = {};
   const displaced: CaptureResult["displaced"] = [];
   const unaudited: Record<string, LockedUnaudited> = {};
   const unauditedProvenance: Record<string, LockedProvenance> = {};
+  const unauditedLaunch: Record<string, LockedLaunch> = {};
   const floating: FloatingServer[] = [];
   const configured = new Map(discovery.servers.map((server) => [server.name, server]));
   for (const result of captured) {
@@ -194,12 +249,14 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
     if ("entry" in result && result.entry) {
       setOwn(subjects, result.name, result.entry);
       if (result.unverified) unverified.push(result.name);
+      if (result.reasons && result.reasons.length > 0) setOwn(unverifiedReasons, result.name, result.reasons);
       if (result.displaced) displaced.push({ server: result.name, ...result.displaced });
     } else if ("failure" in result && result.failure) {
       unreachable.push(result.failure);
       const server = configured.get(result.name);
       setOwn(unaudited, result.name, server ? { transport: lockTransport(server) } : {});
       if (result.provenance) setOwn(unauditedProvenance, result.name, result.provenance);
+      if (result.launch) setOwn(unauditedLaunch, result.name, result.launch);
       if (result.displaced) displaced.push({ server: result.name, ...result.displaced });
     }
   }
@@ -234,9 +291,11 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
     unreachable,
     discovery,
     unverified: unverified.sort(),
+    unverifiedReasons,
     displaced,
     unaudited,
     unauditedProvenance,
+    unauditedLaunch,
     conflicted: discovery.conflicts.map((conflict) => conflict.name),
     partial: Object.entries(subjects)
       .filter(([, entry]) => entry.coverage !== undefined)
@@ -256,8 +315,17 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
  */
 function acknowledged(committed: Lockfile, name: string, now: LockedUnaudited): boolean {
   const agreed = own(committed.unaudited, name)?.transport;
-  return agreed !== undefined && now.transport !== undefined && stableKey(agreed) === stableKey(now.transport);
+  // Against what the agreement would hold today: an older lock can hold a credential this release leaves out.
+  return agreed !== undefined && now.transport !== undefined && stableKey(redactTransport(agreed)) === stableKey(now.transport);
 }
+
+/** Whether what the lock holds for this transport differs from now only by a credential this release leaves out. */
+function heldLiterally(held: LockedUnaudited["transport"], now: LockedUnaudited["transport"]): boolean {
+  return held !== undefined && now !== undefined && stableKey(held) !== stableKey(now) && stableKey(redactTransport(held)) === stableKey(now);
+}
+
+const LITERAL_HELD =
+  "the lock holds a credential the config writes literally, which is now left out of it; nothing else about how the server is reached changed. Accept this to take the credential out of the lock, and rotate it: git history still has it";
 
 /** Why a server that could not be audited is not covered by what the lock agreed to. */
 function unagreed(agreed: LockedUnaudited | undefined, now: LockedUnaudited, reason: string): string {
@@ -278,24 +346,34 @@ function unagreed(agreed: LockedUnaudited | undefined, now: LockedUnaudited, rea
  * the changes it had made. What can be compared without reading it still is: how it is reached,
  * against the pin, and what it runs, against the pinned artifact.
  */
-function unreadPin(name: string, pinned: LockedMcpServer, now: LockedUnaudited, runs: LockedProvenance | undefined, reason: string): Change[] {
+function unreadPin(name: string, pinned: LockedMcpServer, now: LockedUnaudited, runs: LockedProvenance | undefined, launch: LockedLaunch | undefined, reason: string): Change[] {
   const changes: Change[] = [];
-  if (now.transport === undefined || stableKey(now.transport) !== stableKey(pinned.transport)) {
+  /*
+   * Compared, and shown, as the lock would hold it today, as the engine does for a server it read:
+   * a credential an older lock holds literally is not a different way of reaching the server, and
+   * printing the pin as it stands put that credential in the terminal and the pull request again.
+   */
+  const held = redactTransport(pinned.transport);
+  if (heldLiterally(pinned.transport, now.transport)) {
+    changes.push({ kind: "server.transport.changed", severity: "low", server: name, summary: `${LITERAL_HELD}. It could not be audited: ${reason}`, after: now.transport });
+  } else if (now.transport === undefined || stableKey(now.transport) !== stableKey(held)) {
     changes.push({
       kind: "server.transport.changed",
       severity: SEVERITY["server.transport.changed"],
       server: name,
       summary: `the server is reached differently than when it was pinned, and could not be audited: ${reason}`,
-      before: pinned.transport,
+      before: held,
       after: now.transport,
     });
   }
-  if (runs !== undefined) {
+  if (runs !== undefined || launch !== undefined) {
     /*
      * Through the engine, so the artifact is held to the rules a captured server is. The surface is
      * the pinned one with its digest marked unread: nobody saw it, so nothing may be said of it.
+     * How it starts is compared too: NODE_OPTIONS pointed at code that exits when the client is
+     * nulladrift makes a server unreachable, and that must not make the change to it a warning.
      */
-    const unread: LockedMcpServer = { ...pinned, provenance: runs, digest: "unread" };
+    const unread: LockedMcpServer = { ...pinned, ...(runs ? { provenance: runs } : {}), ...(launch ? { launch } : {}), digest: "unread" };
     changes.push(...diffLockfiles({ lockfileVersion: LOCKFILE_VERSION, subjects: { [name]: pinned } }, { lockfileVersion: LOCKFILE_VERSION, subjects: { [name]: unread } }));
   }
   return changes;
@@ -317,11 +395,12 @@ export function compareWithLock(committed: Lockfile, result: CaptureResult): Cha
   const changes = diffLockfiles(committed, result.lock).filter((change) => !(change.kind === "server.removed" && own(result.unaudited, change.server) !== undefined));
   for (const moved of result.displaced) {
     const was = `${moved.previous.name}${moved.previous.version ? `@${moved.previous.version}` : ""}`;
+    const how = moved.previous.ecosystem === "file" ? "by its contents" : "from its registry";
     changes.push({
       kind: "server.artifact.changed",
       severity: SEVERITY["server.artifact.changed"],
       server: moved.server,
-      summary: `${was} was pinned from its registry, and now ${moved.why}: what runs is not what was pinned, and nothing here can check it`,
+      summary: `${was} was pinned ${how}, and now ${moved.why}: what runs is not what was pinned, and nothing here can check it`,
       before: moved.previous,
     });
   }
@@ -329,10 +408,15 @@ export function compareWithLock(committed: Lockfile, result: CaptureResult): Cha
   for (const [name, now] of Object.entries(result.unaudited)) {
     const pinned = own(committed.subjects, name);
     if (pinned !== undefined) {
-      changes.push(...unreadPin(name, pinned, now, own(result.unauditedProvenance, name), failed.get(name) ?? "it did not answer"));
+      changes.push(...unreadPin(name, pinned, now, own(result.unauditedProvenance, name), own(result.unauditedLaunch, name), failed.get(name) ?? "it did not answer"));
       continue;
     }
-    if (acknowledged(committed, name, now)) continue;
+    if (acknowledged(committed, name, now)) {
+      // Agreed to, but the agreement holds a credential: asked for once, so `review` rewrites it without.
+      const agreed = own(committed.unaudited, name)?.transport;
+      if (heldLiterally(agreed, now.transport)) changes.push({ kind: "server.transport.changed", severity: "low", server: name, summary: LITERAL_HELD, after: now.transport });
+      continue;
+    }
     changes.push({
       kind: "server.added",
       severity: SEVERITY["server.added"],
@@ -350,6 +434,31 @@ export function compareWithLock(committed: Lockfile, result: CaptureResult): Cha
     });
   }
   return sortChanges(changes);
+}
+
+/**
+ * Pinned stdio servers whose entry predates `launch`, and so whose code-loading environment,
+ * launcher config and preloaded files are not compared yet. Said on every run until `review`
+ * records them, rather than failed: making every lock written before this release fail on the day
+ * of the upgrade, for servers nobody touched, would teach people to accept without reading.
+ */
+export function unrecordedLaunch(committed: Lockfile, result: CaptureResult): string[] {
+  return Object.keys(result.lock.subjects)
+    .filter((name) => {
+      const pinned = own(committed.subjects, name);
+      return pinned !== undefined && pinned.transport.type === "stdio" && pinned.launch === undefined && own(result.lock.subjects, name)?.launch !== undefined;
+    })
+    .sort();
+}
+
+/** What a launch record holds, one line each, for the screen where somebody agrees to it. */
+export function describeLaunch(launch: LockedLaunch): string[] {
+  return [
+    ...Object.entries(launch.env ?? {}).map(([name, value]) => `${name}=${value}`),
+    ...(launch.envFile ? [`envFile ${launch.envFile}`] : []),
+    ...Object.keys(launch.config ?? {}).map((file) => `launcher config ${file}`),
+    ...Object.keys(launch.files ?? {}).map((file) => `loads ${file}`),
+  ];
 }
 
 /**
@@ -444,9 +553,14 @@ export function withoutSecrets(reason: string, server: ConfiguredServer): string
       const kept = redacted[index];
       if (kept !== undefined && kept !== argument) secrets.push(...replacedParts(argument, kept));
     });
+    // And in the command, which a spawn error quotes whole: `spawn npx -y srv --api-key ... ENOENT`.
+    const command = redactCommand(transport.command);
+    if (command !== transport.command) secrets.push(...replacedParts(transport.command, command));
   } else {
     for (const value of Object.values(transport.headers)) secrets.push(value, ...value.split(/\s+/));
     if (transport.oauth?.clientSecret) secrets.push(transport.oauth.clientSecret);
+    // The token from `login`, or the one client credentials minted, which a server can echo back.
+    secrets.push(...tokensUsedFor(transport.url));
     secrets.push(...addressSecrets(transport.url));
   }
   let out = reason;
@@ -454,5 +568,6 @@ export function withoutSecrets(reason: string, server: ConfiguredServer): string
   for (const secret of [...new Set(secrets)].filter((value) => value.length >= 8).sort((a, b) => b.length - a.length)) {
     out = out.split(secret).join("[redacted]");
   }
-  return out;
+  // A token in its issuer's format is a credential whoever's it is, including one the server printed of its own.
+  return redactIssuerFormats(out, "[redacted]");
 }

@@ -75,10 +75,12 @@ npx nulladrift check     # exit 0 clean · 1 drift · 2 could not complete the a
 
 `check` starts every stdio server in the config, so it runs the commands a pull request writes
 there. Run it on `pull_request`, which gives a fork no secrets, and never on
-`pull_request_target`. A config cannot reach the job's own credentials through `${VAR}`: the
-token and identity the CI provider puts in every job, and every `NULLADRIFT_` variable, are
-refused. A secret your workflow sets for a server is filled as written, and a server that runs
-does so as the job's user.
+`pull_request_target`. A config cannot hand the job's own credentials to a server through
+`${VAR}`: the token and identity the CI provider puts in every job, and every `NULLADRIFT_`
+variable, are refused. That is not a boundary: a server that runs does so as the job's user and
+can read the environment of the step that started it, so give that step only what you would give
+the servers themselves ([SECURITY.md](SECURITY.md)). A secret your workflow sets for a server is
+filled as written.
 
 When it fails, see what moved and decide:
 
@@ -178,7 +180,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.14.1
+      - uses: Nulladrift/nulladrift@v0.15.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -192,7 +194,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.14.1
+      - uses: Nulladrift/nulladrift@v0.15.0
         with:
           args: --comment
         env:
@@ -203,7 +205,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.14.1
+      - uses: Nulladrift/nulladrift@v0.15.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -247,7 +249,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.14.1
+      - uses: Nulladrift/nulladrift@v0.15.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif

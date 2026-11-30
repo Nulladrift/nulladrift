@@ -1,7 +1,7 @@
 /** Turning what a server sent into the stable, reviewable form the lock stores. */
-import { redactPath } from "./credentials";
+import { redactArgs, redactCommand, redactCwd, redactPath, splitUrl } from "./credentials";
 import { alternatives, asObject, beginWalk, effectiveSchema, entriesOf, MAX_VISIT_DEPTH } from "./jsonschema";
-import type { JsonObject, JsonValue, LockedAnnotations, LockedBehavior } from "./types";
+import type { JsonObject, JsonValue, LockedAnnotations, LockedBehavior, LockedTransport } from "./types";
 
 /**
  * Resolves the four behavioural annotations against the spec's defaults, which are not neutral:
@@ -203,10 +203,33 @@ export function sanitizeUrl(raw: string): string {
   }
 }
 
-/** The same, as text, for an address a URL parser cannot or should not normalize. */
+/**
+ * The same, as text, for an address a URL parser cannot or should not normalize.
+ *
+ * The userinfo ran to the first `@`, so `http://admin:pw@rest@${HOST}/mcp` was written as
+ * `http://rest@${HOST}/mcp`, part of the password and all; it runs to the last one before the
+ * path now, as a parser reads it (see splitUrl).
+ */
 function sanitizeText(raw: string): string {
-  const withoutUser = raw.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, "$1");
-  const base = withoutUser.split(/[?#]/)[0] ?? withoutUser;
-  const parts = /^([a-z][a-z0-9+.-]*:\/\/[^/]*)(\/.*)?$/i.exec(base);
-  return parts ? `${parts[1]}${parts[2] ? redactPath(parts[2]) : ""}` : base;
+  const parts = splitUrl(raw);
+  if (!parts) return raw.split(/[?#]/)[0] ?? raw;
+  return `${parts.scheme}${parts.host}${parts.path ? redactPath(parts.path) : ""}`;
+}
+
+/**
+ * A locked transport with today's redaction applied over it.
+ *
+ * Redaction gets stronger from one release to the next, and a lock written by an earlier one can
+ * hold a credential this one leaves out. Comparing the two as they stand reported the server as
+ * reached differently, which it was not. A transport that matches the fresh one once this is
+ * applied differs only in what is now left out; see the diff engine's use of it.
+ */
+export function redactTransport(transport: LockedTransport): LockedTransport {
+  if (transport.type !== "stdio") return { ...transport, url: sanitizeUrl(transport.url) };
+  return {
+    ...transport,
+    command: redactCommand(transport.command),
+    ...(transport.args === undefined ? {} : { args: redactArgs(transport.args) }),
+    ...(transport.cwd === undefined ? {} : { cwd: redactCwd(transport.cwd) }),
+  };
 }

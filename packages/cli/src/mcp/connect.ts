@@ -12,6 +12,8 @@ import type { Transport } from "@modelcontextprotocol/client";
 import type { ConfiguredServer } from "../config/types";
 import { createAuthProvider } from "./oauth";
 import { USER_AGENT, VERSION } from "../lib/version";
+import { visibleControls } from "../lib/ui";
+import { redactArgs } from "../lock/credentials";
 import { boundReason, MAX_REASON_CHARS, UnreachableServerError } from "./types";
 import { describeNetworkFailure } from "./network";
 
@@ -346,6 +348,38 @@ export function diagnosticLines(stderr: string, limit = 3): string[] {
   return chosen.slice(0, limit).map((line) => line.trim());
 }
 
+/** How much of one line of a server's stderr a reason keeps. Three lines of this fit a reason with room left. */
+export const STDERR_LINE_CHARS = 300;
+
+/**
+ * Credentials in one line of stderr replaced, by the redaction the lock applies to a server's
+ * arguments: the line whole first, which reads JSON log lines, `Name: value` headers and
+ * `name=value` pairs, and then word by word, which reads `--api-key VALUE`, a URL's password and
+ * a bare random token.
+ */
+function redactLine(line: string): string {
+  const whole = redactArgs([line])[0] ?? line;
+  const parts = whole.split(/(\s+)/);
+  // `split` with a captured separator alternates: words at even positions, whitespace at odd.
+  const words = redactArgs(parts.filter((_, index) => index % 2 === 0));
+  return parts.map((part, index) => (index % 2 === 0 ? (words[index / 2] ?? part) : part)).join("");
+}
+
+/**
+ * The lines of a server's stderr that go into a failure reason, made fit to leave the process.
+ *
+ * A reason is printed, posted in the pull request comment, written into `--json` and SARIF, and
+ * `push` used to be the only one that cut stderr out, on the grounds that "stderr is where a
+ * server prints its tokens and paths". A server that printed its arguments on the way out put an
+ * `--aws-secret-access-key` value into a pull request comment. Found in a security review. So the
+ * lines are redacted, escaped so no control or invisible character survives into any of those
+ * outputs, and each is bounded, before they are joined to anything. The values this run was
+ * given to reach the server are taken out of the whole reason later, by `withoutSecrets`.
+ */
+export function stderrForReason(stderr: string): string[] {
+  return diagnosticLines(stderr).map((line) => boundReason(visibleControls(redactLine(line)), STDERR_LINE_CHARS));
+}
+
 export async function connect(
   server: ConfiguredServer,
   timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -452,7 +486,7 @@ export async function connect(
     // Half the bound at most, so a long error body leaves room for the stderr that explains it.
     throw new UnreachableServerError(
       server.name,
-      `${boundReason((error as Error).message, MAX_REASON_CHARS / 2)}${network ? ` (${network})` : ""}${detail ? `\n  server stderr: ${diagnosticLines(detail).join("\n  ")}` : ""}`,
+      `${boundReason((error as Error).message, MAX_REASON_CHARS / 2)}${network ? ` (${network})` : ""}${detail ? `\n  server stderr: ${stderrForReason(detail).join("\n  ")}` : ""}`,
       error,
     );
   }

@@ -1,6 +1,6 @@
 /** Comparing a freshly captured lock against the committed one. */
 import { stableKey } from "../lock/canonical";
-import { isEscalation } from "../lock/normalize";
+import { isEscalation, redactTransport } from "../lock/normalize";
 import type {
   LockedPrompt,
   LockedResource,
@@ -43,6 +43,29 @@ function groupBy<T>(members: T[] | undefined, key: (member: T) => string): Map<s
 }
 
 /**
+ * Each different copy once, in the order first seen, with how many times it appears.
+ *
+ * Copies that share a key and a digest are the same declaration, and describing every one of
+ * them said the same thing as many times as the server chose to repeat it. That is how a reading
+ * of about 20 KB, one tool declared 1,500 times, became a 206 MB change list and a gigabyte of
+ * memory in the control plane, which runs this engine for every tenant on one thread. Found in a
+ * security review. Reporting each different copy once keeps what is said proportional to what
+ * was sent, and the count keeps the repetition itself visible.
+ *
+ * Digests are trusted to tell copies apart here exactly as they are when copies pair off below:
+ * both callers reseal what they compare.
+ */
+function distinct<T extends { digest: string }>(members: readonly T[]): Array<{ member: T; count: number }> {
+  const seen = new Map<string, { member: T; count: number }>();
+  for (const member of members) {
+    const entry = seen.get(member.digest);
+    if (entry) entry.count += 1;
+    else seen.set(member.digest, { member, count: 1 });
+  }
+  return [...seen.values()];
+}
+
+/**
  * What a server declares, flattened so that an extension is one of the names.
  *
  * `capabilities` is a handful of top-level keys, and one of them, `extensions`, is a map of
@@ -73,8 +96,11 @@ function compareCapabilities(before: LockedMcpServer, after: LockedMcpServer, na
   if (same(before.capabilities, after.capabilities)) return [];
   const previous = declaredNames(before.capabilities);
   const next = declaredNames(after.capabilities);
-  const gained = next.filter((key) => !previous.includes(key));
-  const lost = previous.filter((key) => !next.includes(key));
+  // Sets, not `includes`: the server chooses how many extension ids it declares.
+  const had = new Set(previous);
+  const has = new Set(next);
+  const gained = next.filter((key) => !had.has(key));
+  const lost = previous.filter((key) => !has.has(key));
 
   if (gained.length > 0 && lost.length === 0) {
     return [change("server.capabilities.widened", name, `server now declares ${gained.join(", ")}`, { before: before.capabilities, after: after.capabilities })];
@@ -108,6 +134,16 @@ const CAPABILITY_SEVERITY: Record<CapabilitySeverity, Severity> = {
 function compareToolCapabilities(server: string, before: LockedTool[] | undefined, after: LockedTool[] | undefined): Change[] {
   const previous = groupBy(before, (tool) => tool.name);
   const changes: Change[] = [];
+  /*
+   * Classified once per name and once per different copy. What the pinned copies could do was
+   * worked out again for every copy on the new side, so a server repeating one tool 5,000 times
+   * on both sides cost 25 million classifications, about six seconds of a thread the control
+   * plane shares between tenants. Found in a security review.
+   */
+  const approvedByName = new Map<string, Set<string>>();
+  const classified = new Set<string>();
+  // One finding per tool and capability, however many copies gained it.
+  const reported = new Set<string>();
 
   for (const tool of after ?? []) {
     /*
@@ -117,10 +153,20 @@ function compareToolCapabilities(server: string, before: LockedTool[] | undefine
      */
     const existing = previous.get(tool.name);
     if (!existing) continue;
+    const copy = `${tool.name}\u0000${tool.digest}`;
+    if (classified.has(copy)) continue;
+    classified.add(copy);
     // Against every copy that was pinned under this name: what any of them could do was approved.
-    const had = new Set(existing.flatMap((copy) => toolCapabilities(copy).map((capability) => capability.kind)));
+    let had = approvedByName.get(tool.name);
+    if (!had) {
+      had = new Set(distinct(existing).flatMap(({ member }) => toolCapabilities(member).map((capability) => capability.kind)));
+      approvedByName.set(tool.name, had);
+    }
     for (const capability of toolCapabilities(tool)) {
       if (had.has(capability.kind)) continue;
+      const finding = `${tool.name}\u0000${capability.kind}`;
+      if (reported.has(finding)) continue;
+      reported.add(finding);
       changes.push(
         change("tool.capability.gained", server, `can now ${capability.kind} (${capability.evidence})`, {
           member: tool.name,
@@ -239,10 +285,10 @@ function compareMembers<T extends { digest: string }>(
   for (const [key, members] of next) {
     const existing = previous.get(key);
     if (!existing) {
-      for (const member of members) {
+      for (const { member, count } of distinct(members)) {
         const extra = spec.arriving?.(member);
         changes.push(
-          change(spec.added, name, `new ${spec.noun} ${spec.label(member)}${extra ? ` \u00b7 ${extra}` : ""}`, { member: spec.label(member), after: member }),
+          change(spec.added, name, `new ${spec.noun} ${spec.label(member)}${extra ? ` \u00b7 ${extra}` : ""}${count > 1 ? ` \u00b7 declared ${count} times` : ""}`, { member: spec.label(member), after: member }),
         );
       }
       continue;
@@ -250,38 +296,100 @@ function compareMembers<T extends { digest: string }>(
 
     /*
      * Identical copies pair off first, so a server that reorders its list compares clean. What is
-     * left on the new side is compared against what is left on the old one, or, where a copy was
-     * added beside the approved one, against the approved one: a second `read_file` is described
-     * by how it differs from the first, which is the finding a reviewer needs.
+     * left on the new side is compared against what is left on the old one, one for one, or,
+     * where a copy was added beside the approved one, against the approved one: a second
+     * `read_file` is described by how it differs from the first, which is the finding a reviewer
+     * needs.
+     *
+     * Counted rather than searched: finding each copy's twin by scanning the other side was
+     * quadratic in how many copies the server sent.
      */
-    const unpairedBefore = [...existing];
+    const unmatched = new Map<string, number>();
+    for (const copy of existing) unmatched.set(copy.digest, (unmatched.get(copy.digest) ?? 0) + 1);
     const unpairedAfter: T[] = [];
     for (const member of members) {
-      const twin = unpairedBefore.findIndex((candidate) => candidate.digest === member.digest);
-      if (twin === -1) unpairedAfter.push(member);
-      else unpairedBefore.splice(twin, 1);
+      const left = unmatched.get(member.digest) ?? 0;
+      if (left > 0) unmatched.set(member.digest, left - 1);
+      else unpairedAfter.push(member);
     }
+    const unpairedBefore: T[] = [];
+    for (const copy of existing) {
+      const left = unmatched.get(copy.digest) ?? 0;
+      if (left === 0) continue;
+      unpairedBefore.push(copy);
+      unmatched.set(copy.digest, left - 1);
+    }
+
+    /*
+     * Every different copy is still reported, and each is said once. A pair of copies already
+     * described says nothing new the second time; a further copy of an approved definition is
+     * one finding for the name, not one per copy; and only the first copy that matches nothing
+     * pinned is described against the approved one. Describing every such copy against it
+     * repeated the approved definition once per copy, so one large approved tool and thousands
+     * of small variants of it made a change list thousands of times the size of either.
+     */
+    const approved = new Set(existing.map((copy) => copy.digest));
+    const described = new Set<string>();
+    let duplicate: T | undefined;
+    let comparedSurplus = false;
     for (const [index, member] of unpairedAfter.entries()) {
-      const counterpart = unpairedBefore[index] ?? existing[0]!;
-      if (counterpart.digest === member.digest) {
+      const own = unpairedBefore[index];
+      if (own === undefined && approved.has(member.digest)) {
+        duplicate ??= member;
+        continue;
+      }
+      if (own === undefined && comparedSurplus) {
+        if (described.has(member.digest)) continue;
+        described.add(member.digest);
+        /*
+         * A definition under a pinned name that nobody approved, said in full. At the severity of
+         * a new member, which is what it is to a client that picks this copy, so that no policy
+         * keyed on severity passes it for want of the comparison it was not given.
+         */
         changes.push(
-          change(spec.changed, name, `${spec.noun} ${spec.label(member)} is now declared ${members.length} times`, { member: spec.label(member), before: existing, after: members }),
+          change(spec.changed, name, `${spec.noun} ${spec.label(member)} has another definition, unlike any pinned under that name`, {
+            member: spec.label(member),
+            severity: SEVERITY[spec.added],
+            after: member,
+          }),
         );
         continue;
       }
+      const counterpart = own ?? existing[0]!;
+      if (own === undefined) comparedSurplus = true;
+      const pair = `${counterpart.digest}\u0000${member.digest}`;
+      if (described.has(pair)) continue;
+      described.add(pair);
+      described.add(member.digest);
       changes.push(
         ...(deep
           ? deep(key, counterpart, member)
           : [change(spec.changed, name, `${spec.noun} ${spec.label(member)} changed`, { member: spec.label(member), before: counterpart, after: member })]),
       );
     }
-    for (const member of unpairedBefore.slice(unpairedAfter.length)) {
-      changes.push(change(spec.removed, name, `one of the ${spec.noun}s declared as ${spec.label(member)} is gone`, { member: spec.label(member), before: member }));
+    /*
+     * Once for the name, with each different definition on either side once: the whole lists, on
+     * every extra copy, were what made the change list grow with the square of the copies.
+     */
+    if (duplicate !== undefined) {
+      changes.push(
+        change(spec.changed, name, `${spec.noun} ${spec.label(duplicate)} is now declared ${members.length} times`, {
+          member: spec.label(duplicate),
+          before: distinct(existing).map(({ member }) => member),
+          after: distinct(members).map(({ member }) => member),
+        }),
+      );
+    }
+    for (const { member, count } of distinct(unpairedBefore.slice(unpairedAfter.length))) {
+      const gone = count > 1 ? `${count} of the ${spec.noun}s declared as ${spec.label(member)} are gone` : `one of the ${spec.noun}s declared as ${spec.label(member)} is gone`;
+      changes.push(change(spec.removed, name, gone, { member: spec.label(member), before: member }));
     }
   }
   for (const [key, members] of previous) {
     if (next.has(key)) continue;
-    for (const member of members) changes.push(change(spec.removed, name, `${spec.noun} ${spec.label(member)} is gone`, { member: spec.label(member), before: member }));
+    for (const { member, count } of distinct(members)) {
+      changes.push(change(spec.removed, name, `${spec.noun} ${spec.label(member)} is gone${count > 1 ? ` (all ${count} copies)` : ""}`, { member: spec.label(member), before: member }));
+    }
   }
   return changes;
 }
@@ -382,6 +490,78 @@ function compareProvenance(name: string, before: LockedMcpServer, after: LockedM
   return [change("server.artifact.changed", name, `${what}${unexplained}`, { before: was, after: now })];
 }
 
+/** Entries of two string maps that differ, by key, in a stable order. */
+function movedEntries(was: Record<string, string> | undefined, now: Record<string, string> | undefined): Array<{ key: string; was?: string; now?: string }> {
+  const keys = [...new Set([...Object.keys(was ?? {}), ...Object.keys(now ?? {})])].sort();
+  const read = (map: Record<string, string> | undefined, key: string) => (map !== undefined && Object.hasOwn(map, key) ? map[key] : undefined);
+  return keys.flatMap((key) => {
+    const before = read(was, key);
+    const after = read(now, key);
+    return before === after ? [] : [{ key, ...(before === undefined ? {} : { was: before }), ...(after === undefined ? {} : { now: after }) }];
+  });
+}
+
+/** `.npmrc (changed)`, `hook.js (no longer read)`, for a list of files that moved. */
+function describeFiles(moved: Array<{ key: string; was?: string; now?: string }>, gone: string): string {
+  const list = moved.slice(0, 4).map(({ key, was, now }) => `${key} (${was === undefined ? "new" : now === undefined ? gone : "changed"})`);
+  return `${list.join(", ")}${moved.length > 4 ? ` +${moved.length - 4}` : ""}`;
+}
+
+/**
+ * Whether what else decides the code a server runs is what was pinned: the code-loading
+ * environment, the launcher's configuration in the project, and the files loaded beside the entry
+ * point. See `LockedLaunch`.
+ *
+ * Nothing when either side has no record. A lock written before this existed has none, and so
+ * does a reading of a server that is not started as a process; neither is a change. Once a lock
+ * has recorded it, every difference is one, including a file that was recorded and can no longer
+ * be read, which is the runtime finding something else to load in its place.
+ *
+ * Compared before the digest short-circuit, like provenance: every attack this exists for leaves
+ * the surface exactly as it was.
+ */
+function compareLaunch(name: string, before: LockedMcpServer, after: LockedMcpServer): Change[] {
+  const was = before.launch;
+  const now = after.launch;
+  if (!was || !now) return [];
+  const changes: Change[] = [];
+
+  const env = movedEntries(was.env, now.env);
+  const envFileMoved = (was.envFile ?? null) !== (now.envFile ?? null);
+  if (env.length > 0 || envFileMoved) {
+    const parts = env.slice(0, 4).map(({ key, was: a, now: b }) => `${key} (${a === undefined ? "unset" : JSON.stringify(a)} → ${b === undefined ? "unset" : JSON.stringify(b)})`);
+    if (env.length > 4) parts.push(`+${env.length - 4} more`);
+    if (envFileMoved) parts.push(`envFile (${was.envFile ?? "none"} → ${now.envFile ?? "none"})`);
+    changes.push(
+      change("server.transport.changed", name, `the environment that decides what code this server loads changed: ${parts.join(", ")}`, {
+        before: { env: was.env ?? {}, envFile: was.envFile },
+        after: { env: now.env ?? {}, envFile: now.envFile },
+      }),
+    );
+  }
+
+  const config = movedEntries(was.config, now.config);
+  if (config.length > 0) {
+    changes.push(
+      change("server.artifact.changed", name, `the launcher's configuration in the project changed: ${describeFiles(config, "removed")}. It decides what the launcher runs, so the pinned package no longer describes everything that starts`, {
+        before: was.config ?? {},
+        after: now.config ?? {},
+      }),
+    );
+  }
+
+  const files = movedEntries(was.files, now.files);
+  if (files.length > 0) {
+    changes.push(
+      change("server.artifact.changed", name, `a file this server loads besides its entry point changed: ${describeFiles(files, "no longer a file that can be read, so the runtime loads something else or nothing")}`, {
+        before: was.files ?? {},
+        after: now.files ?? {},
+      }),
+    );
+  }
+  return changes;
+}
+
 /**
  * What the server digest covers, with each member list taken as a set.
  *
@@ -393,7 +573,7 @@ function compareProvenance(name: string, before: LockedMcpServer, after: LockedM
  * field the format gains later is covered here on the day it is added.
  */
 function orderless(entry: LockedMcpServer): string {
-  const { kind: _kind, source: _source, digest: _digest, provenance: _provenance, coverage: _coverage, tools, resources, resourceTemplates, prompts, ...rest } = entry;
+  const { kind: _kind, source: _source, digest: _digest, provenance: _provenance, launch: _launch, coverage: _coverage, tools, resources, resourceTemplates, prompts, ...rest } = entry;
   const digests = (members: Array<{ digest: string }> | undefined) => (members ?? []).map((member) => member.digest).sort();
   return stableKey({
     ...rest,
@@ -489,19 +669,42 @@ function compareServer(name: string, before: LockedMcpServer, after: LockedMcpSe
    * an unchanged surface, which is exactly the case where the digests match.
    */
   const provenance = compareProvenance(name, before, after);
-  if (before.digest === after.digest) return provenance;
-  const changes: Change[] = [...provenance];
+  const launch = compareLaunch(name, before, after);
+  if (before.digest === after.digest) return [...provenance, ...launch];
+  const changes: Change[] = [...provenance, ...launch];
 
   if (!same(before.transport, after.transport)) {
-    const relaunch = versionOnlyRelaunch(before, after);
-    if (relaunch === undefined) {
-      changes.push(change("server.transport.changed", name, "the server is reached differently than when it was pinned", { before: before.transport, after: after.transport }));
+    /*
+     * What the lock held, with this release's redaction over it. A lock written by an earlier
+     * release can hold a credential the config writes literally, which is now left out; compared
+     * as it stands, that read as the server being reached differently, at high severity, and the
+     * change carried the credential to the terminal, `--json` and the pull request comment again.
+     * So the comparison, and the side a change shows, are of what the lock would hold today.
+     */
+    const held = redactTransport(before.transport);
+    const relaunch = versionOnlyRelaunch({ ...before, transport: held }, after);
+    if (same(held, after.transport)) {
+      /*
+       * Only what is left out differs: the server is reached exactly as before. Still a change, so
+       * that `check` asks for the lock to be rewritten -- otherwise the key stays in the committed
+       * file with nothing saying so -- but a low one that says what it is.
+       */
+      changes.push(
+        change(
+          "server.transport.changed",
+          name,
+          "the lock holds a credential the config writes literally, which is now left out of it; nothing else about how the server is reached changed. Accept this to take the credential out of the lock, and rotate it: git history still has it",
+          { severity: "low", after: after.transport },
+        ),
+      );
+    } else if (relaunch === undefined) {
+      changes.push(change("server.transport.changed", name, "the server is reached differently than when it was pinned", { before: held, after: after.transport }));
     } else {
       const summary =
         provenance.length === 0
           ? `the command now asks for ${relaunch.now} instead of ${relaunch.was}: the release that was already running, named exactly, so the next one published will not replace it`
           : `the command now asks for ${relaunch.now} instead of ${relaunch.was}: the same package, and what the release changed is reported beside this`;
-      changes.push(change("server.transport.changed", name, summary, { severity: "low", before: before.transport, after: after.transport }));
+      changes.push(change("server.transport.changed", name, summary, { severity: "low", before: held, after: after.transport }));
     }
   }
   if (!same(before.serverInfo, after.serverInfo)) {
@@ -634,7 +837,7 @@ function detectRenames(before: Lockfile, after: Lockfile, removed: string[], add
     renamed.add(match);
     changes.push(change("server.renamed", match, `renamed from "${oldName}"; capabilities are unchanged`, { before: oldName, after: match }));
     const newEntry = subjectNamed(after, match);
-    if (newEntry) changes.push(...compareProvenance(match, oldEntry, newEntry));
+    if (newEntry) changes.push(...compareProvenance(match, oldEntry, newEntry), ...compareLaunch(match, oldEntry, newEntry));
   }
   return { changes, renamed };
 }
