@@ -1,0 +1,311 @@
+/**
+ * `nulladrift policy export` and `nulladrift policy check`.
+ *
+ * A failing `check` stops an unapproved server being merged, and nothing more: a developer can
+ * still start it on their own machine. Claude Code, GitHub Copilot, Cursor and Codex each enforce
+ * an MCP allowlist when an administrator deploys one, so the approvals in `mcp.lock` can be
+ * written out in their formats and enforced by the clients themselves, with nothing of this tool
+ * in the path. `check` compares a deployed copy with what the lock approves, for the repository
+ * the policies are kept in.
+ */
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { dirname, join, relative, resolve } from "node:path";
+import {
+  comparePolicy,
+  generatePolicies,
+  hasDrift,
+  POLICY_CLIENTS,
+  policyDigest,
+  policyInputFromLock,
+  type PolicyClient,
+  type PolicyDrift,
+  type PolicyInput,
+  type PolicyNote,
+} from "@nulladrift/core";
+import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
+import { bold, dim, green, red, visibleControls, yellow } from "../lib/ui";
+import { own } from "../lib/own";
+import { readLockfile } from "../lock/io";
+import { refuseApiUrl } from "./push";
+import { floatingRequest, referenceOf } from "../lock/provenance";
+import type { Lockfile } from "../lock/types";
+
+export const DEFAULT_POLICY_DIR = "nulladrift-policy";
+
+export interface PolicyOptions {
+  action: string | undefined;
+  projectRoot: string;
+  lockPath: string;
+  /** `export`: where to write. Default `./nulladrift-policy`. */
+  out?: string;
+  /** Which client, or `all`. `check` needs one. */
+  client?: string;
+  /** `export`: fail when any approved server cannot be named exactly, or floats. */
+  strict: boolean;
+  /** `check`: the deployed file to compare. */
+  deployed?: string;
+  json: boolean;
+  /** `check`: compare with the control plane's approvals instead of the lock. */
+  apiUrl?: string;
+  /** `check --api`: a read token; or NULLADRIFT_TOKEN. */
+  token?: string;
+  /** `check --api`: narrow to one project. */
+  project?: string;
+  timeoutMs?: number;
+}
+
+/** A server the policy names by a command that lets the registry choose the release. */
+interface FloatingNote {
+  server: string;
+  asked: string;
+  exact?: string;
+}
+
+function clientsFrom(value: string | undefined, action: "export" | "check"): PolicyClient[] | string {
+  if (value === undefined || value === "all") {
+    return action === "export" ? [...POLICY_CLIENTS] : `--client is required for check: one of ${POLICY_CLIENTS.join(", ")}`;
+  }
+  if ((POLICY_CLIENTS as readonly string[]).includes(value)) return [value as PolicyClient];
+  return `unknown client "${value}": one of ${POLICY_CLIENTS.join(", ")}${action === "export" ? ", all" : ""}`;
+}
+
+/**
+ * Approved servers whose command asks the registry for whatever is current. An exact allowlist
+ * entry for `npx -y pkg` still lets every future release of `pkg` start, so it is worth saying,
+ * with the exact spec the lock saw running where it saw one.
+ */
+function floatingServers(lock: Lockfile, input: PolicyInput, projectRoot: string): FloatingNote[] {
+  const notes: FloatingNote[] = [];
+  for (const entry of input.allow) {
+    if (entry.command === undefined) continue;
+    const [command, ...args] = entry.command;
+    const reference = referenceOf({ type: "stdio", command: command!, args, env: {} }, projectRoot);
+    if (reference === undefined) continue;
+    const floating = floatingRequest(reference, own(lock.subjects, entry.name)?.provenance);
+    if (floating !== undefined) notes.push({ server: entry.name, asked: floating.asked, ...(floating.exact === undefined ? {} : { exact: floating.exact }) });
+  }
+  return notes;
+}
+
+const README = (digest: string, clients: PolicyClient[]) => {
+  const sections: Record<PolicyClient, string> = {
+    "claude-code": `## Claude Code
+
+\`claude-code/managed-settings.d/50-nulladrift.json\` is a drop-in: Claude Code merges it with the
+administrator's own \`managed-settings.json\`. Copy it into the \`managed-settings.d/\` directory beside
+that file:
+
+- macOS: \`/Library/Application Support/ClaudeCode/managed-settings.d/\`
+- Linux and WSL: \`/etc/claude-code/managed-settings.d/\`
+- Windows: \`C:\\Program Files\\ClaudeCode\\managed-settings.d\\\`
+
+\`allowManagedMcpServersOnly\` stops user, project and local settings from widening the list. Claude
+Code reads it from every administrator source from v2.1.273.
+`,
+    copilot: `## GitHub Copilot (and VS Code with Copilot)
+
+Commit \`copilot/managed-settings.json\` to the default branch of your organization's
+\`.github-private\` repository, or deliver it by MDM. Copilot enforces it in the Copilot app, Copilot
+CLI and VS Code. GitHub's built-in servers, such as the GitHub MCP server, are always allowed.
+`,
+    cursor: `## Cursor (Enterprise)
+
+- Paste each line of \`cursor/dashboard-allowlist.txt\` into the dashboard, under MCP Configuration,
+  MCP Allowlist.
+- Or distribute \`cursor/permissions.json\` to \`~/.cursor/permissions.json\` by MDM. It covers stdio
+  servers only.
+
+Entries are exact on purpose. Cursor's documentation suggests a leading \`*\`, but that turns an
+entry into a suffix match that a wrapping shell command also satisfies. If Cursor resolves a
+command to its full path (\`/usr/local/bin/npx ...\`), add that form as well.
+`,
+    codex: `## Codex
+
+Merge \`codex/requirements.toml\` into your requirements: the Admin Console (Agent security, Edit as
+TOML), or \`/etc/codex/requirements.toml\`. Codex matches the server's name as well as how it runs,
+so each server must be named in the user's Codex config as it is in \`mcp.lock\`.
+`,
+  };
+  return `# MCP policy generated from mcp.lock
+
+Policy digest: \`${digest}\`
+
+Each file below makes a client refuse every MCP server that \`mcp.lock\` does not approve. The client
+enforces it; Nulladrift is not involved at runtime. A policy names servers by how they start or
+where they are reached. It cannot see a tool's definition, so a server that changes a tool under the
+same name still starts. \`nulladrift check\` in CI is what catches that.
+
+Check a deployed copy against the lock with \`nulladrift policy check --client <client> --deployed <file>\`.
+
+${clients.map((client) => sections[client]).join("\n")}`;
+};
+
+function printNotes(title: string, notes: PolicyNote[]): void {
+  if (notes.length === 0) return;
+  process.stdout.write(`\n${yellow(title)}\n`);
+  for (const note of notes) {
+    const where = note.client === undefined ? "" : `${dim(`[${note.client}]`)} `;
+    process.stdout.write(`  ${where}${bold(visibleControls(note.server))}: ${visibleControls(note.reason)}\n`);
+  }
+}
+
+async function runExport(options: PolicyOptions): Promise<ExitCode> {
+  const clients = clientsFrom(options.client, "export");
+  if (typeof clients === "string") {
+    process.stderr.write(`${red(clients)}\n`);
+    return EXIT_INCOMPLETE;
+  }
+  const lock = await readLockfile(options.lockPath);
+  const input = policyInputFromLock(lock);
+  const output = generatePolicies(input, clients);
+  const floating = floatingServers(lock, input, options.projectRoot);
+  const digest = policyDigest(input);
+
+  const outDir = resolve(options.projectRoot, options.out ?? DEFAULT_POLICY_DIR);
+  const existing = await stat(outDir).catch(() => undefined);
+  if (existing !== undefined && !existing.isDirectory()) {
+    process.stderr.write(`${red(`${outDir} exists and is not a directory.`)}\n`);
+    return EXIT_INCOMPLETE;
+  }
+  const written: string[] = [];
+  // Every path is a fixed one per client (see PolicyFile), so nothing here is named by the lock.
+  for (const file of [...output.files, { client: clients[0]!, path: "README.md", content: README(digest, clients) }]) {
+    const target = join(outDir, file.path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, file.content, "utf8");
+    written.push(target);
+  }
+
+  const failing = options.strict && (input.skipped.length > 0 || output.notes.some((note) => note.partial !== true) || floating.length > 0);
+  if (options.json) {
+    process.stdout.write(
+      `${JSON.stringify({ digest, approved: input.allow.map((entry) => entry.name), denied: input.deny.map((entry) => entry.name), files: written, skipped: input.skipped, notes: output.notes, floating }, null, 2)}\n`,
+    );
+    return failing ? EXIT_DRIFT : EXIT_CLEAN;
+  }
+
+  process.stdout.write(`${bold("Policy")} for ${input.allow.length} approved server(s) ${dim(digest)}\n`);
+  if (input.allow.length === 0) process.stdout.write(`${yellow("Nothing is approved, so every file here refuses every MCP server.")}\n`);
+  for (const path of written) process.stdout.write(`  ${green("wrote")} ${relative(options.projectRoot, path) || path}\n`);
+  printNotes("Left out of every policy (fix these to have them allowed):", input.skipped);
+  printNotes("Left out of one client's policy:", output.notes.filter((note) => note.partial !== true));
+  printNotes("Allowed in only one of a client's files:", output.notes.filter((note) => note.partial === true));
+  if (floating.length > 0) {
+    process.stdout.write(`\n${yellow("Allowed by name, with the version left to the registry:")}\n`);
+    for (const note of floating) {
+      const fix = note.exact === undefined ? "pin an exact version" : `pin it as ${note.exact}`;
+      process.stdout.write(`  ${bold(visibleControls(note.server))}: asks for ${visibleControls(note.asked)}, so any release published under that name will start; ${visibleControls(fix)}\n`);
+    }
+  }
+  process.stdout.write(`\n${dim(`Where each file goes: ${relative(options.projectRoot, join(outDir, "README.md")) || join(outDir, "README.md")}`)}\n`);
+  if (failing) process.stdout.write(`${red("--strict: some approved servers are not named exactly.")}\n`);
+  return failing ? EXIT_DRIFT : EXIT_CLEAN;
+}
+
+function printDrift(drift: PolicyDrift): void {
+  const section = (title: string, items: string[]) => {
+    if (items.length === 0) return;
+    process.stdout.write(`\n${red(title)}\n`);
+    for (const item of items) process.stdout.write(`  ${visibleControls(item)}\n`);
+  };
+  section("Allowed, but not approved:", drift.allowsUnapproved);
+  section("Approved, but not allowed:", drift.missesApproved);
+  section("Refused by the approved state, but not by the deployed policy:", drift.missingDenials);
+  section("Weakens the policy:", drift.problems);
+}
+
+async function runCheck(options: PolicyOptions): Promise<ExitCode> {
+  const clients = clientsFrom(options.client, "check");
+  if (typeof clients === "string") {
+    process.stderr.write(`${red(clients)}\n`);
+    return EXIT_INCOMPLETE;
+  }
+  const client = clients[0]!;
+  if (client === "codex") {
+    process.stderr.write(`${red("policy check does not read Codex's TOML yet; compare codex/requirements.toml from policy export by hand.")}\n`);
+    return EXIT_INCOMPLETE;
+  }
+  if (options.deployed === undefined) {
+    process.stderr.write(`${red("--deployed <file> is required: the policy file as deployed.")}\n`);
+    return EXIT_INCOMPLETE;
+  }
+  const source = options.apiUrl === undefined ? "mcp.lock" : "the control plane";
+  let expectedContent: string;
+  if (options.apiUrl === undefined) {
+    const lock = await readLockfile(options.lockPath);
+    expectedContent = generatePolicies(policyInputFromLock(lock), [client]).files.find((file) => file.path.endsWith(".json"))!.content;
+  } else {
+    const fetched = await fromControlPlane(client, options.apiUrl, options);
+    if ("problem" in fetched) {
+      process.stderr.write(`${red("policy check could not get the approved policy:")} ${visibleControls(fetched.problem)}\n`);
+      return EXIT_INCOMPLETE;
+    }
+    expectedContent = fetched.content;
+  }
+  let deployed: string;
+  try {
+    deployed = await readFile(resolve(options.projectRoot, options.deployed), "utf8");
+  } catch (error) {
+    process.stderr.write(`${red(`cannot read ${options.deployed}: ${(error as NodeJS.ErrnoException).code ?? String(error)}`)}\n`);
+    return EXIT_INCOMPLETE;
+  }
+  const drift = comparePolicy(client, expectedContent, deployed);
+  const differs = hasDrift(drift);
+  if (options.json) {
+    process.stdout.write(`${JSON.stringify({ client, matches: !differs, ...drift }, null, 2)}\n`);
+  } else if (differs) {
+    process.stdout.write(`${bold(`The deployed ${client} policy differs from what ${source} approves.`)}\n`);
+    printDrift(drift);
+  } else {
+    process.stdout.write(`${green("✓")} the deployed ${client} policy matches what ${source} approves\n`);
+  }
+  return differs ? EXIT_DRIFT : EXIT_CLEAN;
+}
+
+/**
+ * The approved policy as the control plane builds it from its approvals, which a branch cannot
+ * edit, rather than from a lock in the checkout.
+ *
+ * The same rules as `push` for where a token may go: https, or http to this machine, no
+ * credentials in the address, and never a redirect. The token is a `read` token; its organization
+ * is its own, so nothing else needs naming.
+ */
+async function fromControlPlane(client: PolicyClient, rawUrl: string, options: PolicyOptions): Promise<{ content: string } | { problem: string }> {
+  const apiUrl = rawUrl.replace(/\/+$/, "");
+  const refusal = refuseApiUrl(apiUrl);
+  if (refusal) return { problem: refusal };
+  const token = options.token ?? process.env["NULLADRIFT_TOKEN"] ?? "";
+  if (!token) return { problem: "it needs a read token: --token <token> or NULLADRIFT_TOKEN." };
+  if (/[\r\n\0]/.test(token)) return { problem: "the token contains a line break or a null, which cannot be sent as a header." };
+  const query = new URLSearchParams({ client, ...(options.project === undefined ? {} : { project: options.project }) });
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl}/api/v1/policy/allowlists?${query}`, {
+      headers: { authorization: `Bearer ${token}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(options.timeoutMs ?? 30_000),
+    });
+  } catch (error) {
+    return { problem: `could not reach the control plane: ${(error as Error).message.split(token).join("[redacted]")}` };
+  }
+  if (!response.ok) {
+    const text = (await response.text()).slice(0, 300).split(token).join("[redacted]");
+    return { problem: `the control plane answered ${response.status}: ${text}` };
+  }
+  let body: { files?: Array<{ client?: string; path?: string; content?: string }> };
+  try {
+    body = (await response.json()) as typeof body;
+  } catch {
+    return { problem: "the control plane's answer was not JSON." };
+  }
+  const file = body.files?.find((candidate) => candidate.client === client && typeof candidate.path === "string" && candidate.path.endsWith(".json"));
+  if (file === undefined || typeof file.content !== "string") return { problem: `the control plane sent no ${client} policy.` };
+  return { content: file.content };
+}
+
+export async function runPolicy(options: PolicyOptions): Promise<ExitCode> {
+  if (options.action === "export") return runExport(options);
+  if (options.action === "check") return runCheck(options);
+  process.stderr.write(`${red(`usage: nulladrift policy <export|check>${options.action === undefined ? "" : ` (got "${options.action}")`}`)}\n`);
+  return EXIT_INCOMPLETE;
+}

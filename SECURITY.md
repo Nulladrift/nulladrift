@@ -37,6 +37,10 @@ together, and you are credited unless you ask otherwise.
   read-only root and no network, after fetching them in another that runs none of their code; an
   escape from that, or a way for a package's code to run while it has the network, is in scope, as is any way a hostile server's responses
   can reach a shell, a file path, or the audit process itself.
+- **A generated policy that allows more than the lock approves.** Any server that a file from
+  `policy export` lets a client start, but that `mcp.lock` does not approve (an entry that turns
+  into a wildcard, or a command that joins into another), is in scope. So is `policy check`
+  reporting a match when the deployed file allows more.
 - **Script injection in the shipped workflows,** or any other path by which a pull request can
   make CI run attacker-controlled code or exfiltrate a secret.
 
@@ -67,6 +71,9 @@ together, and you are credited unless you ask otherwise.
   and run `push` only where the servers it starts are ones you trust. A server reading that
   environment is not a vulnerability in this tool; a config getting a refused variable passed on
   to a server is.
+- **A server changing a tool under an approved command.** A client policy names servers by how
+  they start and where they are reached; no client compares tool definitions. That is the
+  documented limit of `policy export`, and `check` in CI is what reports the change.
 - **Drift that `check` reports and a human then accepts.** Accepting a change you did not read
   is a process problem; the tool can refuse to make it silent, which is what `review` and
   `init --force` are for, but it cannot refuse to be overridden.

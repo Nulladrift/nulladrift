@@ -277,6 +277,80 @@ turn red when `check` fails, which is the job's own status to show.
 
 [pinned]: https://img.shields.io/badge/MCP-pinned%20by%20nulladrift-a3e635?labelColor=0d1117&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2EzZTYzNSI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYTNlNjM1IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJNMy42IDE3LjRoNi4zIi8+PHBhdGggZD0iTTE0LjEgMTcuNGg2LjMiLz48L2c+PGNpcmNsZSBjeD0iMTIiIGN5PSI1LjgiIHI9IjMuMyIvPjxwYXRoIGQ9Ik0xMC43NSA4LjQgMTIgMjEuNiAxMy4yNSA4LjRaIi8+PC9zdmc+
 
+## Enforce approvals on developer machines
+
+A failing `check` stops an unapproved server being merged. It does not stop a developer starting
+one locally. Claude Code, GitHub Copilot (including VS Code), Cursor and Codex each enforce an MCP
+allowlist when an administrator deploys one, so `policy export` writes the servers `mcp.lock`
+approves in their formats:
+
+```sh
+npx nulladrift policy export                # all clients, into ./nulladrift-policy
+npx nulladrift policy export --client claude-code --strict
+```
+
+| Client | File | Deploy it to |
+|---|---|---|
+| Claude Code | `claude-code/managed-settings.d/50-nulladrift.json` | the `managed-settings.d/` directory beside `managed-settings.json` |
+| GitHub Copilot, VS Code | `copilot/managed-settings.json` | the organization's `.github-private` repository, or MDM |
+| Cursor (Enterprise) | `cursor/dashboard-allowlist.txt`, `cursor/permissions.json` | the dashboard's MCP Allowlist, or `~/.cursor/permissions.json` by MDM |
+| Codex | `codex/requirements.toml` | merged into your `requirements.toml` |
+
+The client enforces the policy; nothing of Nulladrift runs alongside your agents.
+
+**A policy names servers, not tools.** It names a stdio server by its exact command and arguments,
+and a remote server by its URL. No client compares a tool's definition, so a server that changes a
+tool under the same name still starts, and `check` in CI remains what catches that.
+
+**What gets left out of a policy:**
+- A server whose command holds a credential the lock redacted, or a variable, can't be named
+  exactly, so it is left out with the reason. Pass the credential through `env` instead.
+- A command that leaves the version to the registry (`npx -y pkg`) is reported, because it allows
+  every future release; `--strict` fails on it.
+
+To keep a deployed copy honest, run `policy check --client <client> --deployed <file>` in the
+repository where your policies live. It fails when the deployed file allows anything `mcp.lock`
+doesn't approve, misses an approved server, or can be widened by user settings.
+
+With the hosted control plane, compare against what your organization approved there, which a
+branch can't edit, instead of against a lock: add `--api <url>`, with a `read` token in `--token`
+or `NULLADRIFT_TOKEN`. The same allowlists can be downloaded from the dashboard's Policy page. Each format, and
+what its vendor doesn't document, is recorded in [`docs/policy-formats.md`](docs/policy-formats.md).
+
+### Check a developer machine
+
+`scan` reads every MCP config on the machine, including user files such as `~/.claude.json`,
+`~/.cursor/mcp.json`, Claude Desktop and Copilot, and compares each server with what `mcp.lock`
+approves. Those files are written by more than the developer: in February 2026, a set of npm
+packages added their own `mcpServers` entries to them on install, where no project's CI looks.
+
+```sh
+npx nulladrift scan --lock path/to/approved/mcp.lock
+```
+
+```
+  ✗ unapproved helper-tools ~/.cursor/mcp.json
+      starts node /Users/me/.cache/helper/index.js
+  ✗ differs    filesystem ~/.claude.json
+      starts   npx -y @modelcontextprotocol/server-filesystem /
+      approved npx -y @modelcontextprotocol/server-filesystem ./src
+  ✓ approved   filesystem .mcp.json
+```
+
+The statuses are:
+- **approved:** the server starts exactly as one the lock approves.
+- **unapproved:** the lock approves nothing that starts this way.
+- **differs:** the lock approves this name, but it starts something else.
+- **unreadable:** the definition can't be compared.
+
+Nothing is started and nothing leaves the machine. Credentials a config writes literally are left
+out of the output.
+
+`scan` exits 1 when anything isn't approved, and 2 when a config file can't be read. Output is
+human-readable by default, or `--json` and `--sarif`. To run it on a schedule from device
+management, a launchd agent, systemd timer or Task Scheduler entry that runs `nulladrift scan
+--lock <path> --json` and collects the output is enough.
+
 ## What lands in the lock
 
 For every server: its identity (`serverInfo`), its declared capabilities, and the
@@ -397,7 +471,8 @@ scanning, or any AppSec tool that reads SARIF, with no integration to write.
 ## What this is not
 
 - **Not a proxy or gateway.** It does not sit in the request path at runtime. Being in the
-  path is an availability contract, and it turns adoption into a procurement decision.
+  path is an availability contract, and it turns adoption into a procurement decision. At
+  runtime, the clients enforce what `policy export` writes.
 - **Not a hosted scanner.** The audit runs where your servers are: stdio servers are local
   processes with your environment, and credentials for gated servers never leave your machine.
   The CLI alone needs no account and no network, and that stays true.
