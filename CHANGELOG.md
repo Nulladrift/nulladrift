@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.14.0] - 2026-11-30
+
 ### Added
 
 - **Outputs for the GitHub Action.** `exit-code` repeats the CLI's exit code and is set even when
@@ -24,7 +28,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 - **The README and the action suggested `args: --sarif nulladrift.sarif`, which wrote no file.**
   `--sarif` takes no value: the report went to the job log and `nulladrift.sarif` was ignored.
   From the action, use the `sarif` input; on the command line, `check --sarif > nulladrift.sarif`.
-
 ## [0.13.0] - 2026-11-27
 
 ### Added
