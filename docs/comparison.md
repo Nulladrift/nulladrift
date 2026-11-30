@@ -13,6 +13,12 @@ against it: it pins the artifact behind each stdio server, and a reading can car
 provider's signed identity. Only nulladrift's column changed. The other tools were not
 re-measured.
 
+**Corrected 30 November 2026: two different projects are called `mcp-warden`.** This page said
+that coverage describing `mcp-warden` as writing a `warden.lock` was wrong. That is true of the
+npm package it had read and false of `DataScience-EngineeringExperts/mcp-warden`, which pins MCP
+servers into exactly that file and is a direct competitor. See [Found, not yet
+measured](#found-not-yet-measured).
+
 ## Method
 
 Each tool is measured against a fixture server that emits **one isolated change at a time**
@@ -64,11 +70,12 @@ Nothing below was executed. No dependency of any cloned repository was installed
 
 ## Not in this category
 
-**`mcp-warden`** does not pin anything. Its own description is "Policy enforcement and guardrails
-for MCP-compatible tool execution", and its modules are an interceptor, a rate limiter, a circuit
-breaker, a PII redactor and an injection scanner. It contains no hashing primitives whatsoever.
-Secondary coverage describing it as writing a `warden.lock` is simply wrong. It is a runtime
-proxy, which is complementary rather than competing.
+**The npm package `mcp-warden`** (`vikrantwiz02/mcp-warden`) does not pin anything. Its own
+description is "Policy enforcement and guardrails for MCP-compatible tool execution", and its
+modules are an interceptor, a rate limiter, a circuit breaker, a PII redactor and an injection
+scanner. It contains no hashing primitives whatsoever. It is a runtime guardrail, which is
+complementary rather than competing. It shares its name with at least two unrelated projects,
+one of which is in this category: see [Found, not yet measured](#found-not-yet-measured).
 
 **`ftaakash/MCP-Lock`** (`26d9580`) is provenance, not drift. It reads npm attestations and PyPI
 provenance documents to verify what a package *is* before install. That is the layer `npm audit`
@@ -86,6 +93,22 @@ somebody approved it. A team can build that on top of it, by saving the `tools/l
 the connect result as JSON and diffing them in CI, and would then own the canonical form, the
 severity of each change and the approval step themselves. It answers "does this server work",
 which is a different question, and running both is reasonable.
+
+## Found, not yet measured
+
+These pin MCP servers and are not in the tables below, so the tables say nothing about them yet.
+
+**`DataScience-EngineeringExperts/mcp-warden`** (`mcp-warden-cli` on PyPI; the npm and PyPI
+packages named `mcp-warden` are other projects), read at `0f3b0b9`, 2026-11-27. By its README
+it pins a server's tool, resource and prompt definitions into a signed `warden.lock`, fails CI
+on drift, classifies input-schema changes structurally (a dropped `required`, a widened enum, a
+broadened type), and ships a GitHub Action that uploads SARIF to code scanning. Its 2.0.0 locks
+annotations and output schemas as well, and a `guard` proxy inspects tool results at runtime. Its
+`capture.py` connects with `initialize`. The nine-change measurement has not been run against it.
+
+**Found in a web search on 30 November 2026 and not yet read:** `mcp-pin` (PyPI), MCP Sentinel,
+`mcpguards/mcp-lock`, RugSnare and mcpsense. Their search results describe each as recording an
+approved surface and reporting drift; none of that has been checked here.
 
 ## Coverage
 
