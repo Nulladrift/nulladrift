@@ -35,3 +35,7 @@ export { surfaceText } from "./risk/surface-text";
 export type { SurfaceText } from "./risk/surface-text";
 export { servedUndeclared } from "./risk/undeclared";
 export type { UndeclaredList } from "./risk/undeclared";
+export { distinctEntries, matchKey, POLICY_CLIENTS, policyInput, policyInputFromLock } from "./policy/model";
+export type { PolicyClient, PolicyEntry, PolicyInput, PolicyNote, PolicySource } from "./policy/model";
+export { comparePolicy, generatePolicies, hasDrift, policyDigest } from "./policy/formats";
+export type { PolicyDrift, PolicyFile, PolicyOutput } from "./policy/formats";

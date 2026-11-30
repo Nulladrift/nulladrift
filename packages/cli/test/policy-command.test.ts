@@ -1,0 +1,256 @@
+/**
+ * `nulladrift policy export` and `policy check`, run as a user would: a lock on disk, files out.
+ *
+ * The formats themselves are tested in core (`core/test/policy.test.ts`). These tests cover what
+ * the command adds: where files go, what it says about servers it could not name or that float,
+ * `--strict`, `--json`, and comparing a deployed file.
+ */
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { runPolicy, type PolicyOptions } from "../src/commands/policy";
+import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE } from "../src/lib/exit";
+import { writeLockfile } from "../src/lock/io";
+import { configured, http, lockWith, stdio, surface } from "./helpers";
+
+let root: string;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "nulladrift-policy-"));
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+async function captured<T>(run: () => Promise<T>): Promise<{ result: T; stdout: string; stderr: string }> {
+  let stdout = "";
+  let stderr = "";
+  const out = process.stdout.write.bind(process.stdout);
+  const err = process.stderr.write.bind(process.stderr);
+  process.stdout.write = ((chunk: string) => ((stdout += chunk), true)) as typeof process.stdout.write;
+  process.stderr.write = ((chunk: string) => ((stderr += chunk), true)) as typeof process.stderr.write;
+  try {
+    return { result: await run(), stdout, stderr };
+  } finally {
+    process.stdout.write = out;
+    process.stderr.write = err;
+  }
+}
+
+const options = (fields: Partial<PolicyOptions>): PolicyOptions => ({
+  action: "export",
+  projectRoot: root,
+  lockPath: join(root, "mcp.lock"),
+  strict: false,
+  json: false,
+  ...fields,
+});
+
+async function writeLock(servers: Record<string, ReturnType<typeof stdio>>): Promise<void> {
+  const entries = Object.fromEntries(Object.entries(servers).map(([name, transport]) => [name, { config: configured(name, transport), surface: surface() }]));
+  await writeLockfile(join(root, "mcp.lock"), lockWith(entries));
+}
+
+async function filesUnder(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1))
+    .sort();
+}
+
+describe("policy export", () => {
+  it("writes one file per client and a README, into ./nulladrift-policy by default", async () => {
+    await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]), remote: http("https://mcp.example.com/mcp") });
+    const run = await captured(() => runPolicy(options({})));
+    expect(run.result).toBe(EXIT_CLEAN);
+    expect(await filesUnder(join(root, "nulladrift-policy"))).toEqual([
+      "README.md",
+      "claude-code/managed-settings.d/50-nulladrift.json",
+      "codex/requirements.toml",
+      "copilot/managed-settings.json",
+      "cursor/dashboard-allowlist.txt",
+      "cursor/permissions.json",
+    ]);
+    const readme = await readFile(join(root, "nulladrift-policy", "README.md"), "utf8");
+    expect(readme).toContain("cannot see a tool's definition");
+    expect(run.stdout).toContain("Policy for 2 approved server(s)");
+  });
+
+  it("writes only the client asked for, where it was told to", async () => {
+    await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]) });
+    expect((await captured(() => runPolicy(options({ client: "codex", out: "policies" })))).result).toBe(EXIT_CLEAN);
+    expect(await filesUnder(join(root, "policies"))).toEqual(["README.md", "codex/requirements.toml"]);
+  });
+
+  it("names a server whose version floats, and fails on it under --strict", async () => {
+    await writeLock({ floating: stdio("npx", ["-y", "some-server"]) });
+    const loose = await captured(() => runPolicy(options({})));
+    expect(loose.result).toBe(EXIT_CLEAN);
+    expect(loose.stdout).toMatch(/floating: asks for some-server, so any release published under that name will start/);
+    expect((await captured(() => runPolicy(options({ strict: true })))).result).toBe(EXIT_DRIFT);
+  });
+
+  it("says why a server was left out, and fails on it under --strict", async () => {
+    await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]), keyed: stdio("srv", ["--token", "${API_TOKEN}"]) });
+    const run = await captured(() => runPolicy(options({})));
+    expect(run.result).toBe(EXIT_CLEAN);
+    expect(run.stdout).toMatch(/Left out of every policy[\s\S]*keyed: its command or address uses a variable/);
+    expect((await captured(() => runPolicy(options({ strict: true })))).result).toBe(EXIT_DRIFT);
+  });
+
+  it("does not fail --strict for a remote server Cursor can allow from its dashboard list", async () => {
+    await writeLock({ remote: http("https://mcp.example.com/mcp") });
+    const run = await captured(() => runPolicy(options({ strict: true })));
+    expect(run.result).toBe(EXIT_CLEAN);
+    expect(run.stdout).toMatch(/Allowed in only one of a client's files[\s\S]*remote/);
+  });
+
+  it("reports in JSON for CI", async () => {
+    await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]) });
+    const run = await captured(() => runPolicy(options({ json: true })));
+    const report = JSON.parse(run.stdout) as { digest: string; approved: string[]; files: string[] };
+    expect(report.approved).toEqual(["pinned"]);
+    expect(report.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(report.files).toHaveLength(6);
+  });
+
+  it("refuses an unknown client and an output path that is a file", async () => {
+    await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]) });
+    expect((await captured(() => runPolicy(options({ client: "zed" })))).result).toBe(EXIT_INCOMPLETE);
+    await writeFile(join(root, "taken"), "x");
+    expect((await captured(() => runPolicy(options({ out: "taken" })))).result).toBe(EXIT_INCOMPLETE);
+  });
+});
+
+describe("policy check", () => {
+  const deployedPath = () => join(root, "deployed.json");
+
+  async function exportClaude(): Promise<string> {
+    await captured(() => runPolicy(options({ client: "claude-code" })));
+    return readFile(join(root, "nulladrift-policy", "claude-code", "managed-settings.d", "50-nulladrift.json"), "utf8");
+  }
+
+  it("passes when the deployed file is what export wrote", async () => {
+    await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]) });
+    await writeFile(deployedPath(), await exportClaude());
+    const run = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "deployed.json" })));
+    expect(run.result).toBe(EXIT_CLEAN);
+    expect(run.stdout).toContain("matches what mcp.lock approves");
+  });
+
+  it("fails when the deployed file allows a server the lock does not approve", async () => {
+    await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]) });
+    const policy = JSON.parse(await exportClaude()) as { allowedMcpServers: unknown[] };
+    policy.allowedMcpServers.push({ serverCommand: ["npx", "-y", "unreviewed"] });
+    await writeFile(deployedPath(), JSON.stringify(policy));
+    const run = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "deployed.json" })));
+    expect(run.result).toBe(EXIT_DRIFT);
+    expect(run.stdout).toMatch(/Allowed, but not approved:\s+command: npx -y unreviewed/);
+  });
+
+  it("fails when the lock approves a server the deployed file does not allow", async () => {
+    await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]) });
+    await writeFile(deployedPath(), await exportClaude());
+    await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]), added: stdio("npx", ["-y", "added-server@2.0.0"]) });
+    const run = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "deployed.json", json: true })));
+    expect(run.result).toBe(EXIT_DRIFT);
+    expect((JSON.parse(run.stdout) as { missesApproved: string[] }).missesApproved).toEqual(["command: npx -y added-server@2.0.0"]);
+  });
+
+  it("needs a client and a deployed file, and does not read Codex's TOML yet", async () => {
+    await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]) });
+    expect((await captured(() => runPolicy(options({ action: "check", deployed: "x" })))).result).toBe(EXIT_INCOMPLETE);
+    expect((await captured(() => runPolicy(options({ action: "check", client: "copilot" })))).result).toBe(EXIT_INCOMPLETE);
+    expect((await captured(() => runPolicy(options({ action: "check", client: "codex", deployed: "x" })))).result).toBe(EXIT_INCOMPLETE);
+  });
+
+  it("refuses an unknown action", async () => {
+    expect((await captured(() => runPolicy(options({ action: "apply" })))).result).toBe(EXIT_INCOMPLETE);
+  });
+});
+
+describe("policy check against the control plane", () => {
+  const TOKEN = "ndrt_test_read_token_0123456789abcdef";
+  let server: Server;
+  let base = "";
+  let answer: { status: number; body: string; location?: string } = { status: 200, body: "{}" };
+  const seen: Array<{ url: string; authorization: string | undefined }> = [];
+
+  beforeEach(async () => {
+    seen.length = 0;
+    server = createServer((request, response) => {
+      seen.push({ url: request.url ?? "", authorization: request.headers.authorization });
+      response.writeHead(answer.status, { "content-type": "application/json", ...(answer.location ? { location: answer.location } : {}) });
+      response.end(answer.body);
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterEach(async () => {
+    await new Promise<void>((done) => server.close(() => done()));
+  });
+
+  async function approvedPolicy(): Promise<string> {
+    await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]) });
+    await captured(() => runPolicy(options({ client: "claude-code" })));
+    return readFile(join(root, "nulladrift-policy", "claude-code", "managed-settings.d", "50-nulladrift.json"), "utf8");
+  }
+
+  const serve = (content: string) => {
+    answer = { status: 200, body: JSON.stringify({ files: [{ client: "claude-code", path: "claude-code/managed-settings.d/50-nulladrift.json", content }] }) };
+  };
+
+  it("compares with the control plane's approvals, sending the read token and the project", async () => {
+    const policy = await approvedPolicy();
+    serve(policy);
+    await writeFile(join(root, "deployed.json"), policy);
+    const run = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "deployed.json", apiUrl: base, token: TOKEN, project: "web" })));
+    expect(run.result).toBe(EXIT_CLEAN);
+    expect(run.stdout).toContain("matches what the control plane approves");
+    expect(seen).toEqual([{ url: "/api/v1/policy/allowlists?client=claude-code&project=web", authorization: `Bearer ${TOKEN}` }]);
+  });
+
+  it("fails when the deployed file allows what the control plane does not approve", async () => {
+    const policy = await approvedPolicy();
+    serve(policy);
+    const loose = JSON.parse(policy) as { allowedMcpServers: unknown[] };
+    loose.allowedMcpServers.push({ serverCommand: ["npx", "-y", "unreviewed"] });
+    await writeFile(join(root, "deployed.json"), JSON.stringify(loose));
+    const run = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "deployed.json", apiUrl: base, token: TOKEN })));
+    expect(run.result).toBe(EXIT_DRIFT);
+    expect(run.stdout).toMatch(/differs from what the control plane approves[\s\S]*command: npx -y unreviewed/);
+  });
+
+  it("reports a refusal without printing the token", async () => {
+    await writeFile(join(root, "deployed.json"), "{}");
+    answer = { status: 403, body: JSON.stringify({ error: { message: `token ${TOKEN} may not read this` } }) };
+    const run = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "deployed.json", apiUrl: base, token: TOKEN })));
+    expect(run.result).toBe(EXIT_INCOMPLETE);
+    expect(run.stderr).toMatch(/answered 403/);
+    expect(run.stderr).not.toContain(TOKEN);
+  });
+
+  it("needs a token, refuses plain http to another machine, and never follows a redirect", async () => {
+    await writeFile(join(root, "deployed.json"), "{}");
+    const saved = process.env["NULLADRIFT_TOKEN"];
+    delete process.env["NULLADRIFT_TOKEN"];
+    try {
+      const noToken = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "deployed.json", apiUrl: base })));
+      expect(noToken.result).toBe(EXIT_INCOMPLETE);
+      expect(noToken.stderr).toMatch(/needs a read token/);
+    } finally {
+      if (saved !== undefined) process.env["NULLADRIFT_TOKEN"] = saved;
+    }
+    const plain = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "deployed.json", apiUrl: "http://control.example.com", token: TOKEN })));
+    expect(plain.result).toBe(EXIT_INCOMPLETE);
+    expect(plain.stderr).toMatch(/https/);
+    answer = { status: 302, body: "", location: "http://127.0.0.1:1/elsewhere" };
+    const redirected = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "deployed.json", apiUrl: base, token: TOKEN })));
+    expect(redirected.result).toBe(EXIT_INCOMPLETE);
+    expect(seen).toHaveLength(1);
+  });
+});
