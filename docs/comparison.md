@@ -77,6 +77,16 @@ when they change, but it verifies no attestation: MCP-Lock asks who built a pack
 asks whether it is still the bytes you approved. Worth watching anyway: see
 [Provenance](#the-gap-that-runs-the-other-way).
 
+**The MCP Inspector's CLI** (`@modelcontextprotocol/inspector --cli`, read at `2069a1a`,
+2026-11-27) is a smoke-test client, not a lock. Its own guide puts the job as "connect to a
+server, prove it speaks MCP, prove the one or two things you actually depend on still work, and
+fail the job when they don't", with JSON on stdout and a stable exit code, and it can lint tool
+schemas. It keeps no record of what a server declared, so it cannot say what changed since
+somebody approved it. A team can build that on top of it, by saving the `tools/list` result and
+the connect result as JSON and diffing them in CI, and would then own the canonical form, the
+severity of each change and the approval step themselves. It answers "does this server work",
+which is a different question, and running both is reasonable.
+
 ## Coverage
 
 ✅ detected · ❌ missed. **Measured** for nulladrift and the AI SDK; **derived from source** for
