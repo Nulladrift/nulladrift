@@ -10,6 +10,10 @@ export * from "./changes";
 export * from "./lock/types";
 export { canonicalize, digest, exceedsMaxDepth, MAX_DEPTH, stableKey, toJson } from "./lock/canonical";
 export { reseal } from "./lock/reseal";
+export { byName, lockIcons, lockPrompt, lockResource, lockResourceTemplate, lockTool } from "./lock/members";
+export type { IconInput, PromptInput, ResourceInput, ResourceTemplateInput, ToolInput } from "./lock/members";
+export { checkTools, describeToolCheck, hasToolDrift, lockedServer } from "./runtime/tools";
+export type { ToolCheck, ToolCheckOptions, ToolListing } from "./runtime/tools";
 export {
   extractHeaderParams,
   isEscalation,

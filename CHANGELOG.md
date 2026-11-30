@@ -10,7 +10,24 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Check an agent's live MCP tools against `mcp.lock`, inside the agent.** `@nulladrift/core`
+  gains `checkTools(lock, server, listing)`, which compares a server's tool listing with the lock
+  using the same builder and diff engine as `check`, so a change has the same kind, severity and
+  wording. Two observe-only adapters build on it:
+  - Vercel AI SDK: `observeTools` from `@nulladrift/core/adapters/ai-sdk`, between
+    `client.listTools()` and `client.toolsFromDefinitions()`;
+  - OpenAI Agents SDK: `lockToolFilter` from `@nulladrift/core/adapters/openai-agents`, as an MCP
+    server's `toolFilter`.
+
+  Both hand every tool through and report drift to a callback, or as a `console.warn` line per
+  change. They see tools only: instructions, resources and prompts are still `check`'s.
+
+### Changed
+
+- The builder that turns a listed tool, resource, template or prompt into its lock entry moved
+  from the CLI into `@nulladrift/core` (`lock/members`). Digests are unchanged.
 
 ## [0.16.0] - 2026-11-30
 
