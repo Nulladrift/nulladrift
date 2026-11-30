@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.16.0] - 2026-11-30
+
 ### Added
 
 - **`nulladrift policy export` writes the servers `mcp.lock` approves as each MCP client's own
@@ -35,7 +39,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   project's CI reads. Nothing is started, and literal credentials are left out of the output. It
   exits 1 on anything not approved and 2 on an unreadable config; `--json` and `--sarif` are
   supported.
-
 ## [0.15.0] - 2026-11-30
 
 Fixes from a security review of the CLI, the engine and the GitHub Action. Upgrading can make
