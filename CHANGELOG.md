@@ -12,6 +12,33 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 Nothing yet.
 
+## [0.16.0] - 2026-11-30
+
+### Added
+
+- **`nulladrift policy export` writes the servers `mcp.lock` approves as each MCP client's own
+  allowlist,** so the clients refuse anything unapproved on developers' machines, with nothing of
+  Nulladrift in the request path. It covers:
+  - Claude Code: a `managed-settings.d/` drop-in with `allowManagedMcpServersOnly`;
+  - GitHub Copilot and VS Code: `copilot/managed-settings.json`;
+  - Cursor Enterprise: a dashboard list and `permissions.json`;
+  - Codex: a `requirements.toml` fragment.
+
+  Stdio servers are named by their exact command and arguments, remote servers by URL. A server
+  whose command holds a redacted credential or a variable is left out with the reason, and a
+  version left to the registry is reported. `--strict` fails on either. Each format, and what its
+  vendor does not document, is recorded in `docs/policy-formats.md`.
+- **`nulladrift policy check --client <client> --deployed <file>`** compares a deployed policy
+  with what the lock approves. It fails when the policy allows an unapproved server, misses an
+  approved one, or lets user settings widen it. It reads the JSON formats (Claude Code, Copilot,
+  Cursor's `permissions.json`); Codex's TOML is not compared yet. With `--api <url>` and a `read`
+  token, it compares against the control plane's approvals instead of the lock.
+- **`nulladrift scan`** reads every MCP config on the machine, user files included, and reports
+  each server as approved, unapproved, differs (an approved name starting something else) or
+  unreadable. This covers servers added to user configs by an installed package, which no
+  project's CI reads. Nothing is started, and literal credentials are left out of the output. It
+  exits 1 on anything not approved and 2 on an unreadable config; `--json` and `--sarif` are
+  supported.
 ## [0.15.0] - 2026-11-30
 
 Fixes from a security review of the CLI, the engine and the GitHub Action. Upgrading can make

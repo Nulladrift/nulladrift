@@ -5,8 +5,10 @@ import { resolve } from "node:path";
 import { runCheck } from "./commands/check";
 import { runInit } from "./commands/init";
 import { runLogin, runLogout } from "./commands/login";
+import { runPolicy } from "./commands/policy";
 import { runPush } from "./commands/push";
 import { runReview } from "./commands/review";
+import { runScan } from "./commands/scan";
 import { runTelemetry } from "./commands/telemetry";
 import type { CommonOptions } from "./commands/options";
 import { DEFAULT_LOCK_FILENAME, LockfileError } from "./lock/io";
@@ -24,6 +26,9 @@ ${bold("Usage")}
   nulladrift push                 send the surface to a control plane, which decides the verdict
   nulladrift login <server>       authorize a remote server once, in a browser
   nulladrift logout <server>      delete the stored credentials for a server
+  nulladrift policy export        write each MCP client's allowlist of the servers mcp.lock approves
+  nulladrift policy check         compare a deployed allowlist with what mcp.lock approves
+  nulladrift scan                 check this machine's MCP configs, user files included, against mcp.lock
   nulladrift telemetry <on|off|status>
 
 ${bold("Options")}
@@ -47,6 +52,10 @@ ${bold("Options")}
   --commit <sha>         commit to record (push; else from CI, then HEAD)
   --watch                mark this as a scheduled reading rather than one a build asked for (push)
   --comment              post the findings on the pull request being reviewed (check; needs CI)
+  --client <name>        claude-code, copilot, cursor or codex (policy; export defaults to all)
+  --out <dir>            where policy export writes (default: ./nulladrift-policy)
+  --deployed <file>      the deployed policy file to compare (policy check; with --api, against the control plane's approvals)
+  --strict               fail when an approved server cannot be named exactly or floats (policy export)
   -h, --help             this text
   -v, --version          print the version
 
@@ -82,6 +91,10 @@ async function main(): Promise<ExitCode> {
       commit: { type: "string" },
       watch: { type: "boolean", default: false },
       comment: { type: "boolean", default: false },
+      client: { type: "string" },
+      out: { type: "string" },
+      deployed: { type: "string" },
+      strict: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },
     },
@@ -136,6 +149,24 @@ async function main(): Promise<ExitCode> {
       return runLogin({ projectRoot, configFiles: options.configFiles, serverName: positionals[1] });
     case "logout":
       return runLogout({ projectRoot, configFiles: options.configFiles, serverName: positionals[1] });
+    case "policy":
+      return runPolicy({
+        action: positionals[1],
+        projectRoot,
+        lockPath: options.lockPath,
+        out: values.out,
+        client: values.client,
+        deployed: values.deployed,
+        strict: values.strict,
+        json: values.json,
+        // Only an explicit --api: NULLADRIFT_API_URL is set in jobs that push, and must not quietly change what `check` compares with.
+        apiUrl: values.api,
+        token: values.token,
+        project: values.project,
+        timeoutMs,
+      });
+    case "scan":
+      return runScan({ projectRoot, lockPath: options.lockPath, configFiles: options.configFiles, format: options.format });
     case "telemetry":
       return runTelemetry(positionals[1]);
     default:

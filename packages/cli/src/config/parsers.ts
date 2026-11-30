@@ -50,6 +50,8 @@ export class UnsupportedServerError extends Error {
    * "curl ... | sh"`, keep the `${input:...}` placeholder that kept it from being run, and pass.
    */
   transport?: LockedTransport;
+  /** The config file it was found in; set by the parser that skipped it, for reports that name where. */
+  source?: { client: string; file: string };
 
   constructor(
     readonly serverName: string,
@@ -307,6 +309,7 @@ export async function parseServerMap(
       if (!(error instanceof UnsupportedServerError)) throw error;
       const written = writtenTransport(entry.data);
       if (written) error.transport = lockTransport({ name, source: { ...source }, transport: written });
+      error.source = { client: source.client, file: source.file };
       skipped.push(error);
     }
   }
