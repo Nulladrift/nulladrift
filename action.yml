@@ -2,7 +2,8 @@
 #
 # It runs the CLI from npm, at the version this action was released with, so `@v0.13.0` of the
 # action runs nulladrift 0.13.0. Nothing here decides anything the CLI does not: the exit code is
-# the CLI's (0 clean, 1 drift, 2 could not audit), and so is the step's result.
+# the CLI's (0 clean, 1 drift, 2 could not audit), and so is the step's result. The outputs only
+# repeat it, and say where a SARIF report was written, for the steps after this one.
 #
 # Every input reaches the script through the environment, never pasted into it: `args` and the
 # rest are text a workflow author writes, and a workflow is sometimes written from a pull request.
@@ -23,7 +24,14 @@ inputs:
   args:
     description: >-
       More arguments for the command, split on spaces, for example `--comment` or
-      `--sarif nulladrift.sarif`.
+      `--allow-unreachable`.
+    required: false
+    default: ""
+  sarif:
+    description: >-
+      For `check`, write a SARIF 2.1.0 report to this path, relative to `working-directory`, for
+      `github/codeql-action/upload-sarif`. The report takes the place of the readable output, and
+      the log lists one line per finding instead.
     required: false
     default: ""
   working-directory:
@@ -49,6 +57,19 @@ inputs:
     required: false
     default: ""
 
+outputs:
+  exit-code:
+    description: >-
+      The CLI's exit code: 0 every server matched the lock, 1 drift, 2 the audit could not be
+      completed. Set whenever the CLI ran, including when that fails the step, for a later step
+      that runs on failure. Empty when an input was refused before it ran.
+    value: ${{ steps.run.outputs.exit-code }}
+  sarif-file:
+    description: >-
+      The absolute path of the SARIF report, when `sarif` was given and a report was written.
+      Empty otherwise, which is the case when the CLI could not start the audit at all.
+    value: ${{ steps.run.outputs.sarif-file }}
+
 runs:
   using: composite
   steps:
@@ -67,11 +88,13 @@ runs:
         # Nothing to cache: npx fetches one package, and a cache other jobs write is not one to read.
         package-manager-cache: false
 
-    - shell: bash
+    - id: run
+      shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
         INPUT_COMMAND: ${{ inputs.command }}
         INPUT_ARGS: ${{ inputs.args }}
+        INPUT_SARIF: ${{ inputs.sarif }}
         INPUT_VERSION: ${{ inputs.version }}
         INPUT_TOKEN: ${{ inputs.token }}
         INPUT_API_URL: ${{ inputs.api-url }}
@@ -82,6 +105,15 @@ runs:
           check | push) ;;
           *) echo "::error title=nulladrift::command must be check or push, not \"$INPUT_COMMAND\""; exit 2 ;;
         esac
+        if [ -n "$INPUT_SARIF" ]; then
+          if [ "$INPUT_COMMAND" != check ]; then
+            echo "::error title=nulladrift::sarif is for check; push sends its reading to the control plane instead"; exit 2
+          fi
+          # The path is written into GITHUB_OUTPUT, where a line break would start an output of its own.
+          case "$INPUT_SARIF" in
+            *$'\n'* | *$'\r'*) echo "::error title=nulladrift::sarif must be a path on one line"; exit 2 ;;
+          esac
+        fi
         version="$INPUT_VERSION"
         if [ -z "$version" ]; then
           version=$(node -p 'require(process.argv[1]).version' "$ACTION_PATH/packages/cli/package.json")
@@ -93,4 +125,27 @@ runs:
         if [ -n "$INPUT_TOKEN" ]; then export NULLADRIFT_TOKEN="$INPUT_TOKEN"; fi
         if [ -n "$INPUT_API_URL" ]; then export NULLADRIFT_API_URL="$INPUT_API_URL"; fi
         read -r -a extra <<< "$INPUT_ARGS"
-        exec npx --yes "nulladrift@$version" "$INPUT_COMMAND" ${extra[@]+"${extra[@]}"}
+        code=0
+        if [ -n "$INPUT_SARIF" ]; then
+          mkdir -p "$(dirname "$INPUT_SARIF")"
+          npx --yes "nulladrift@$version" check --sarif ${extra[@]+"${extra[@]}"} > "$INPUT_SARIF" || code=$?
+        else
+          npx --yes "nulladrift@$version" "$INPUT_COMMAND" ${extra[@]+"${extra[@]}"} || code=$?
+        fi
+        # Written before the step fails: the runner reads GITHUB_OUTPUT whatever the step's result,
+        # so a step that runs on failure, such as the SARIF upload, still sees both.
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        # Empty when the CLI stopped before reporting (an unreadable lockfile, say), and an empty
+        # file is not one to hand to an upload.
+        if [ -n "$INPUT_SARIF" ] && [ -s "$INPUT_SARIF" ]; then
+          sarif_file="$(cd "$(dirname "$INPUT_SARIF")" && pwd)/$(basename "$INPUT_SARIF")"
+          echo "sarif-file=$sarif_file" >> "$GITHUB_OUTPUT"
+          # The readable report is gone from the log, so say what the SARIF holds. Advisory only:
+          # failing to summarise must not change the step's result.
+          node -e '
+            const results = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).runs[0].results;
+            console.log(`${results.length} finding(s), written to ${process.argv[1]}`);
+            for (const r of results) console.log(`  ${(r.level ?? "warning").padEnd(7)} ${r.ruleId}  ${r.message.text}`);
+          ' "$sarif_file" || true
+        fi
+        exit "$code"
