@@ -10,7 +10,20 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Outputs for the GitHub Action.** `exit-code` repeats the CLI's exit code and is set even when
+  it fails the step, so a step that runs on failure can read it. `sarif-file` names the SARIF
+  report when one was written.
+- **A `sarif` input for the GitHub Action.** `check` then writes a SARIF 2.1.0 report to that
+  path for `github/codeql-action/upload-sarif`, and the log lists one line per finding in place
+  of the readable report. It is refused with `push`. The README has the workflow to copy.
+
+### Fixed
+
+- **The README and the action suggested `args: --sarif nulladrift.sarif`, which wrote no file.**
+  `--sarif` takes no value: the report went to the job log and `nulladrift.sarif` was ignored.
+  From the action, use the `sarif` input; on the command line, `check --sarif > nulladrift.sarif`.
 
 ## [0.13.0] - 2026-11-27
 
