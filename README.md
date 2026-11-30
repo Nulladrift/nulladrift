@@ -476,30 +476,32 @@ package, so the version it compares against is one you can read.
 ## What else does this
 
 Tool-definition hashing is not novel and it is solved several times over. Measured against nine
-isolated changes as of 6 November 2026: `mcpdrift` misses one, `mcplock`, `toolgate-pin` and a
-second `mcplock` miss two, Vercel's AI SDK, which ships `fingerprintTools` on the default path,
-misses four, and `mcpseal`, `legion-lock` and MCPTrust miss five. This tool misses none, and the
-margin is one field wide.
+isolated changes across fourteen tools, as of 30 November 2026: heldfast, MCPSense and `mcpdrift`
+miss one each; `mcplock`, `toolgate-pin` and a second `mcplock` miss two; RugSnare and
+`mcp-warden` miss three; Vercel's AI SDK, which ships `fingerprintTools` on the default path,
+misses four; `mcpseal`, `legion-lock` and MCPTrust miss five; MCP Sentinel misses six. This tool
+misses none, and the margin is one field wide.
 
-**That field is `instructions`**: the text your client puts in the model's **system prompt**,
-which a server can rewrite without touching a single tool. Nine tools examined, one captures it.
-For a prompt-injection threat model it is the highest-value string on the wire, and it is
-unguarded everywhere else.
+**That field is `serverInfo.version`**, which only `mcpdrift` also catches. The tools that look at
+`serverInfo` at all compare the name, keep the version as a label, or fold it into a digest that
+does not say what changed, so a server shipping new code under the same name passes them. That is
+the postmark-mcp signal, missed precisely.
 
-`serverInfo.version` is nearly as lonely. Two other tools look at `serverInfo` at all, and both
-compare the name rather than the version, so a server shipping new code under the same name is
-invisible to them. That is the postmark-mcp signal, missed precisely.
-
-The other gap is currency: every alternative drives the connection with `initialize`, which
-revision `2026-07-28` removed, so none can talk to a modern-only server at all. About 29% of
-the public registry is already there.
+**`instructions`**, the text your client puts in the model's **system prompt**, which a server
+can rewrite without touching a single tool, is captured here and by heldfast and MCPSense, and by
+none of the other eleven. For a prompt-injection threat model it is the highest-value string on
+the wire, so it is the first thing to check in whatever tool you use. The same three speak
+protocol revision `2026-07-28`, which removed `initialize`; every other alternative connects with
+`initialize` and cannot talk to a modern-only server at all. About 29% of the public registry is
+already there.
 
 Resources, resource templates, prompts and declared capabilities used to be on this list and are
-not any more: `mcplock` pins all of them and `mcpdrift` pins most. Running the other way, three
-of these tools can prove a reading came from somewhere, through signing or a transparency log.
-Since 0.6.0 this one can say which CI build sent a reading, on the provider's signature, but
-nothing signs the reading's contents and there is no log. 0.6.0 also pins the artifact behind
-each stdio server, which until then only MCPTrust did.
+not any more: `mcplock` pins all of them, `mcpdrift` pins most, and heldfast, MCPSense, RugSnare
+and `mcp-warden` pin prompts and resources. Running the other way, several of these tools go
+further on proving where a reading came from: a transparency log, Sigstore signing, a signed
+public feed. Since 0.6.0 this one can say which CI build sent a reading, on the provider's
+signature, but there is no log. 0.6.0 also pins the artifact behind each stdio server, which
+MCPTrust does too, and heldfast does for npm and PyPI packages.
 
 [docs/comparison.md](docs/comparison.md) has the field-by-field matrix, how it was measured, and
 the cases where the alternatives are the better choice.
