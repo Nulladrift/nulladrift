@@ -1,5 +1,6 @@
 /** Shared orchestration: discover every configured server, talk to each one, build a lockfile. */
 import type { Discovery } from "./config/discover";
+import { profileServers } from "./config/profiles";
 import { discoverServers } from "./config/discover";
 import { isCredentialName, REDACTED, redactArgs, redactCommand, redactIssuerFormats, redactPath, redactTransport, SEVERITY, sortChanges, stableKey } from "@nulladrift/core";
 import { diffLockfiles } from "./diff";
@@ -198,8 +199,11 @@ async function mapWithLimit<T, R>(items: T[], limit: number, worker: (item: T) =
 
 export async function captureAll(options: CaptureOptions): Promise<CaptureResult> {
   const discovery = await discoverServers(options.projectRoot, options.configFiles, { userConfigs: options.userConfigs === true });
+  // Each credential profile the committed policy names is one more reading of a configured server.
+  const profiles = profileServers(discovery.servers, options.policy?.credentials, process.env, options.projectRoot);
+  const servers = [...discovery.servers, ...profiles.servers];
 
-  const captured = await mapWithLimit(discovery.servers, options.concurrency ?? 4, async (server) => {
+  const captured = await mapWithLimit(servers, options.concurrency ?? 4, async (server) => {
     let established: Established | undefined;
     let floating: FloatingServer | undefined;
     try {
@@ -243,7 +247,7 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   const unauditedProvenance: Record<string, LockedProvenance> = {};
   const unauditedLaunch: Record<string, LockedLaunch> = {};
   const floating: FloatingServer[] = [];
-  const configured = new Map(discovery.servers.map((server) => [server.name, server]));
+  const configured = new Map(servers.map((server) => [server.name, server]));
   for (const result of captured) {
     if (result.floating) floating.push(result.floating);
     if ("entry" in result && result.entry) {
@@ -267,6 +271,11 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   for (const skipped of discovery.skipped) {
     unreachable.push({ server: skipped.serverName, reason: boundReason(skipped.message), kind: "unreachable" });
     setOwn(unaudited, skipped.serverName, skipped.transport ? { transport: skipped.transport } : {});
+  }
+  // A profile that could not be read leaves the audit incomplete, like a server that could not be reached.
+  for (const problem of profiles.problems) {
+    unreachable.push({ server: problem.server, reason: boundReason(problem.reason), kind: "unreachable" });
+    setOwn(unaudited, problem.server, problem.transport ? { transport: problem.transport } : {});
   }
   // A name the project defines two ways is audited under neither until it says which it means.
   for (const conflict of discovery.conflicts) {

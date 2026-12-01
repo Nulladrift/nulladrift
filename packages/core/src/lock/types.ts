@@ -76,6 +76,21 @@ export interface LockPolicy {
    * a steering signal is a regular expression over prose that legitimate servers trip.
    */
   deniedCapabilities?: CapabilityKind[];
+  /**
+   * Credential profiles: the same server read again with another credential, and pinned on its
+   * own, because a server may list different tools to different credentials (the 2026-07-28 spec
+   * allows it, and GitHub's MCP server does it by token scope).
+   *
+   * `server -> profile -> { VARIABLE: FROM }`: to read `server` as `profile`, every `${VARIABLE}`
+   * in its config is filled from the environment variable `FROM`. Names only, never a value: the
+   * lock is committed. Each profile is pinned as the subject `server#profile`.
+   */
+  credentials?: Record<string, Record<string, Record<string, string>>>;
+}
+
+/** The subject key a credential profile is pinned under. */
+export function profileKey(server: string, profile: string): string {
+  return `${server}#${profile}`;
 }
 
 export type ClientKind =
@@ -324,6 +339,12 @@ export interface LockedMcpServer extends LockedSubjectBase {
   provenance?: LockedProvenance;
   /** What else decides the code it runs. Stdio only; absent in a lock that predates it. */
   launch?: LockedLaunch;
+  /**
+   * Present on a credential profile's reading (`policy.credentials`): the configured server it
+   * was read from, and the profile. Outside the digest, like `source`: it says how the surface was
+   * read, not what the surface is.
+   */
+  credential?: { server: string; profile: string };
   /**
    * Present only when the listing this entry was built from is known to be incomplete. Outside
    * the digest, like provenance: it says how much of the surface was seen, not what the surface is.

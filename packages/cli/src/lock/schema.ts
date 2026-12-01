@@ -5,7 +5,7 @@
  * format; this is the parser that guards against a hand-edited or truncated file. They are kept
  * honest by a test that validates freshly generated locks against the published JSON Schema.
  */
-import { CAPABILITY_KINDS } from "@nulladrift/core";
+import { CAPABILITY_KINDS, redactArgs } from "@nulladrift/core";
 import { z } from "zod";
 import type { JsonValue } from "./types";
 import { LOCKFILE_VERSION } from "./types";
@@ -154,6 +154,7 @@ const server = z.object({
   transport,
   provenance: provenance.optional(),
   launch: launch.optional(),
+  credential: z.object({ server: z.string(), profile: z.string() }).strict().optional(),
   coverage: z.object({ complete: z.literal(false), reasons: z.array(z.string()) }).optional(),
   protocol: z.object({
     era: z.enum(["modern", "legacy"]),
@@ -179,6 +180,20 @@ const server = z.object({
   digest: digestString,
 });
 
+/** A shell variable's name. A credential profile holds these, and only these. */
+const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/*
+ * `ghp_` and 36 letters is a valid variable name too, so the shape alone would let a pasted
+ * GitHub token sit in a committed lock. What the collector would leave out of an argument as a
+ * credential (redactArgs: GitHub, AWS, Stripe and other known formats) is refused here.
+ */
+const variableName = (what: string) =>
+  z
+    .string()
+    .regex(VARIABLE_NAME, what)
+    .refine((name) => redactArgs([name])[0] === name, "this looks like a credential's value; write the name of the variable that holds it");
+
 export const lockfileSchema = z.object({
   /*
    * An unknown version is refused rather than read optimistically: a format we do not understand
@@ -197,6 +212,21 @@ export const lockfileSchema = z.object({
        * whoever added it as though the rule were in force.
        */
       deniedCapabilities: z.array(z.enum(CAPABILITY_KINDS)).optional(),
+      /*
+       * Names only, checked here rather than trusted: a token pasted in as a value would otherwise
+       * parse and sit in a committed file. A profile's name becomes half a subject key.
+       */
+      credentials: z
+        .record(
+          z.string(),
+          z.record(
+            z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/, "a profile is named with letters, digits, '.', '_' or '-'"),
+            z
+              .record(variableName("a variable name"), variableName("the name of an environment variable, never its value"))
+              .refine((mapping) => Object.keys(mapping).length > 0, "a profile maps at least one variable"),
+          ),
+        )
+        .optional(),
     })
     .optional(),
   /*
