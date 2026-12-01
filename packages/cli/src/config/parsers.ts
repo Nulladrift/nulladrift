@@ -105,6 +105,34 @@ function writtenTransport(entry: ServerEntry): ConfiguredTransport | undefined {
   };
 }
 
+/**
+ * What a credential profile needs to fill a server's config again from other variables: the entry
+ * as its file writes it, and where it was read. Kept off the enumerable fields, so no report, JSON
+ * output or lock that serialises a server can carry a literal the config holds.
+ */
+export interface Written {
+  entry: ServerEntry;
+  context: ExpandContext;
+}
+const WRITTEN = new WeakMap<object, Written>();
+
+/** The config entry a server was parsed from, when it came from a server map. */
+export function writtenOf(server: object): Written | undefined {
+  return WRITTEN.get(server);
+}
+
+/** A copy of a server keeps the entry it was parsed from. */
+export function carryWritten<T extends object>(from: object, to: T): T {
+  const written = WRITTEN.get(from);
+  if (written) WRITTEN.set(to, written);
+  return to;
+}
+
+/** The transport a config entry resolves to under `context`, with every check a parsed server gets. */
+export function transportFor(name: string, entry: ServerEntry, context: ExpandContext): ConfiguredTransport {
+  return resolveTransport(name, entry, context);
+}
+
 function resolveTransport(name: string, entry: ServerEntry, context: ExpandContext): ConfiguredTransport {
   const unresolved: string[] = [];
   const refused: string[] = [];
@@ -304,7 +332,9 @@ export async function parseServerMap(
           throw new UnsupportedServerError(name, `envFile ${expanded.value} could not be read: ${(error as Error).message}`);
         }
       }
-      servers.push({ name, source: { ...source }, transport });
+      const server: ConfiguredServer = { name, source: { ...source }, transport };
+      WRITTEN.set(server, { entry: entry.data, context });
+      servers.push(server);
     } catch (error) {
       if (!(error instanceof UnsupportedServerError)) throw error;
       const written = writtenTransport(entry.data);

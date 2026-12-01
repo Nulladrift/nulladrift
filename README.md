@@ -495,6 +495,35 @@ server it was. Write it as `${VAR}` instead; the lock keeps the placeholder. If 
 earlier `mcp.lock` was committed with the key in it, rotate the key: taking it out of the file
 does not take it out of git history.
 
+### A server that shows different tools to different credentials
+
+A server may list different tools to different credentials, and some do: GitHub's MCP server
+listed 25 tools to a classic token with no scopes and 46 to one with `repo` and `read:org`, read on
+1 December 2026. A lock pinned with CI's token says nothing about the 21 a developer's token
+unlocks, write tools among them. Name the other credentials in the lock's `policy`:
+
+```json
+"policy": {
+  "credentials": {
+    "github": { "repo": { "GITHUB_TOKEN": "GH_TOKEN_REPO" } }
+  }
+}
+```
+
+`check` and `review` then read `github` a second time with every `${GITHUB_TOKEN}` in its config
+filled from `GH_TOKEN_REPO`, and pin that reading on its own as `github#repo`:
+
+```
+github#repo
+  ● new server with 46 tools  server.added
+  after accepting, this server can: credential-access, file-write, network-egress, file-read
+```
+
+From then on a change only that credential can see fails the build like any other. The lock holds
+variable names, never a value; one shaped like a token is refused. A profile whose variable is not
+set where `check` runs leaves the audit incomplete (exit 2), the same as an unset `${VAR}`. Profiles
+stay out of `policy export`, which already names the server, and out of `push` for now.
+
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:
 [examples/mcp.lock](examples/mcp.lock).
