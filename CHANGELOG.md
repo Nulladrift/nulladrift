@@ -71,6 +71,51 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   only to gitlab.com or an address the job names; a token containing a line break is refused
   rather than quoted in an error.
 
+Fixes for [GHSA-x8fr-ph45-66gq](https://github.com/Nulladrift/nulladrift/security/advisories/GHSA-x8fr-ph45-66gq),
+in `nulladrift` and `@nulladrift/core` 0.16.0 to 0.18.0. **After upgrading, run
+`policy export --wrap` again and redeploy the allowlists**: the wrapped command has changed, and
+clients compare every argument.
+
+- **`policy export` wrote through symbolic links in its output folder** (0.16.0). A checkout could
+  commit `nulladrift-policy/cursor/dashboard-allowlist.txt` as a link to `.git/config`, and the
+  export wrote the lock's text there, run by the next `git status`. A link at any file or folder
+  it writes is now refused (exit 2), and each file is written new and renamed into place.
+- **The project could replace the launch wrapper, or what it started** (0.17.0). The default
+  wrapper is now `npx -y --prefix=/ nulladrift@<version>`: plain npx ran a `node_modules/nulladrift`
+  committed to the project, or fetched one from the registry its `.npmrc` names. `run` starts the
+  server with the client's environment, without the `node_modules/.bin` npm puts first on PATH (a
+  committed `python3` ran in the real one's place while the command matched) and without npm's
+  `npm_*` variables, unless the lock records them.
+- **`run` checked the artifact against the registry the server's environment named** (0.17.0). It
+  now asks the registry your own `~/.npmrc` names, or the public one, and PyPI itself; reports a
+  launcher fetching from elsewhere (a project `.npmrc`, a copy in node_modules), as `check` does;
+  and reports `npm_config_registry`, `UV_INDEX_URL`, `PIP_INDEX_URL` and the like when the lock
+  records no value for them.
+- **A line break in a command or URL in the lock became another entry in Cursor's dashboard
+  allowlist** (0.16.0). A command, argument or URL with a control character is now left out of
+  every allowlist, with the reason.
+- **A config server named like a credential profile took the profile's place** (0.18.0). A server
+  named `api#admin` that could not be audited, or was defined two ways, compared as the profile and
+  passed with `--allow-unreachable`. The name is now refused for the profile, and the config's own
+  definition is what is compared with the pin.
+- **An `unaudited` agreement for a server no config defines passed `check`** (0.16.0), and
+  `policy export` allowed it. It is now `server.removed`, and fails until `review` drops it.
+- **`run --log` wrote inside the project when given a relative path, through any link there**
+  (0.17.0). The path must now be absolute; the log is opened without following a link, and
+  created readable by its owner alone.
+- `run` escapes control characters in what it prints and leaves credentials out of the values it
+  reports and of a command it could not start.
+- `policy check` no longer reads an allowlist that is not a list, or a Cursor file without
+  `mcpAllowlist`, as a match.
+- Codex: a name holding a lone surrogate is left out, rather than written as the same key as another.
+- The in-agent adapters compare a lock by its contents, not the digests stored in it; report a tool
+  definition they cannot read instead of throwing into the agent; escape control characters in
+  their warnings; and remember a bounded number of hashes of what they reported.
+- `policy.credentials` refuses more pasted secrets as variable names: long hex runs (Twilio,
+  Datadog, Shopify after `shpat_`) and base32 seeds.
+- Server configs can no longer name `INPUT_TOKEN`, the GitHub Action's copy of the collector token
+  (0.13.0).
+
 
 ## [0.18.0] - 2026-12-01
 

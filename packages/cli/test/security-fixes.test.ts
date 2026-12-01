@@ -9,6 +9,7 @@ import { runComment } from "../src/commands/comment";
 import { isRunCredential } from "../src/config/expand";
 import { EXIT_CLEAN, EXIT_INCOMPLETE } from "../src/lib/exit";
 import { visibleControls } from "../src/lib/ui";
+import { parseLockfile } from "../src/lock/io";
 import { bitbucketMarkdown } from "../src/report/comment";
 
 describe("variables a server config may never name", () => {
@@ -82,5 +83,27 @@ describe("nulladrift comment --report", () => {
     ["another tool's file", { schema: 2 }],
   ])("refuses %s", async (_, report) => {
     expect(await runComment({ report: report === undefined ? undefined : await write(report) })).toBe(EXIT_INCOMPLETE);
+  });
+});
+
+describe("released fixes: credentials in the lock and the environment", () => {
+  it("refuses INPUT_TOKEN, where the GitHub Action keeps the collector token beside NULLADRIFT_TOKEN", () => {
+    expect(isRunCredential("INPUT_TOKEN")).toBe(true);
+    expect(isRunCredential("input_token")).toBe(true);
+  });
+
+  const lockFrom = (from: string) => JSON.stringify({ lockfileVersion: 2, policy: { credentials: { api: { admin: { API_TOKEN: from } } } }, subjects: {} });
+
+  it.each([
+    // Built here, not written out: a token-shaped literal in the source is one GitHub's push protection refuses.
+    ["a Shopify token", `shpat_${"0f3a9c7e".repeat(4)}`],
+    ["32 hex digits, a Twilio or Datadog key's shape", "a3f09c7e1b2d4f6a8c0e2b4d6f8a0c1e"],
+    ["a TOTP seed", "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"],
+  ])("refuses %s pasted where a variable's name goes", (_, from) => {
+    expect(() => parseLockfile(lockFrom(from), "mcp.lock")).toThrow(/credential's value/);
+  });
+
+  it.each(["GITHUB_TOKEN_READ_ONLY_FOR_CI_JOBS", "GITHUBPERSONALACCESSTOKEN2", "HIGH_TOKEN"])("takes %s, a name", (from) => {
+    expect(parseLockfile(lockFrom(from), "mcp.lock").policy?.credentials).toEqual({ api: { admin: { API_TOKEN: from } } });
   });
 });

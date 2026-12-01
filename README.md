@@ -422,16 +422,23 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "nulladrift@0.18.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+  "args": ["-y", "--prefix=/", "nulladrift@0.18.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
 
+`--prefix=/` makes npx look for nulladrift, and for a `.npmrc`, at the filesystem root rather than
+in the project the client starts it in, where a copy committed to `node_modules` or a registry the
+project's `.npmrc` names would otherwise run in nulladrift's place.
+
 It starts the server at once with the client's own stdin and stdout, so nothing of the protocol
-passes through it, and it exits with the server's code. While the server runs it compares the
-command, the artifact behind it and any code-loading variable (`NODE_OPTIONS`, `LD_PRELOAD`,
-`DYLD_*`, `PYTHONPATH`) with the lock, and writes what differs to stderr, which the client keeps in
-its MCP logs:
+passes through it, and it exits with the server's code. The server gets the client's environment,
+less what npm added to it: no `node_modules/.bin` on PATH, and none of npm's `npm_*` variables
+unless the lock records them. While the server runs it compares the command, the artifact behind it
+(against the registry your own `~/.npmrc` names, never one the server's environment or the project
+picks), and any variable that loads code (`NODE_OPTIONS`, `LD_PRELOAD`, `DYLD_*`, `PYTHONPATH`) or
+chooses a registry (`npm_config_registry`, `UV_INDEX_URL`, `PIP_INDEX_URL`) with the lock, and
+writes what differs to stderr, which the client keeps in its MCP logs:
 
 ```
 nulladrift run: memory differs from mcp.lock (observe only: it was started anyway)
@@ -440,6 +447,8 @@ nulladrift run: memory differs from mcp.lock (observe only: it was started anywa
 ```
 
 `--log <file>` appends each report as a JSON line, for whatever collects results from your fleet.
+The path must be absolute, and the log is never written through a link; one it creates is readable
+by you alone.
 It never refuses a server. To make it impossible to leave out, have the policy require it:
 
 ```sh
@@ -448,7 +457,9 @@ npx nulladrift policy export --wrap --wrap-lock /etc/nulladrift/mcp.lock
 
 Each stdio server is then allowed only in its wrapped form, so a client refuses the bare command.
 Deploy the lock to the `--wrap-lock` path on every machine, beside the policy. `--wrapper "<command>"`
-changes how nulladrift itself is started, for example where it is installed globally. On Windows,
+changes how nulladrift itself is started, for example where it is installed globally (the default is
+`npx -y --prefix=/ nulladrift@<version>`). `policy export` refuses to write through a symbolic
+link anywhere in its output folder: a checkout can commit one to send the files elsewhere. On Windows,
 give the server's command as the client would run it, for example `cmd /c npx ...`.
 
 ### Check an agent's tools as it receives them
@@ -474,7 +485,10 @@ Both adapters observe only: every tool goes through, and a changed or unpinned t
 an `onDrift` callback, or as a `console.warn` line per change, in `check`'s words
 (`tool.description.changed read_graph`). They see tools, not the server's instructions, resources
 or prompts. The Agents SDK calls its filter once per listed tool, so it cannot see a pinned tool
-that has gone. One page of a paginated listing is never read as the whole list.
+that has gone. One page of a paginated listing is never read as the whole list. The lock is compared
+by what it says, not by the digests stored beside it, so a lock read with `JSON.parse` cannot
+approve a tool its readable entry does not describe; a tool definition that cannot be read is
+reported as unapproved rather than thrown into the agent.
 
 ## What lands in the lock
 

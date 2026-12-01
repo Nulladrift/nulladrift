@@ -50,6 +50,8 @@ const PLACEHOLDER = /\$\{([^}]+)\}/g;
 const RUN_CREDENTIALS = new Set([
   "CI_JOB_TOKEN", "CI_REGISTRY_PASSWORD", "CI_DEPLOY_PASSWORD", "CI_DEPENDENCY_PROXY_PASSWORD", "CI_REPOSITORY_URL",
   "BUILDKITE_AGENT_ACCESS_TOKEN", "BITBUCKET_STEP_OIDC_TOKEN", "SYSTEM_ACCESSTOKEN",
+  // The GitHub Action's input for the collector token, which it copies into NULLADRIFT_TOKEN and which stays set beside it.
+  "INPUT_TOKEN",
 ]);
 
 /*

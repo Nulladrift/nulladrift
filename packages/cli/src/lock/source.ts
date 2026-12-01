@@ -44,6 +44,20 @@ export interface SourceContext {
   /** The environment this process runs in, which the launcher inherits. */
   env?: Env;
   home?: string;
+  /**
+   * The npm registry the pin is checked against, when it is not the one this environment names.
+   * `run`'s environment is the server's own, so it names the registry from the person's config.
+   */
+  registry?: string;
+}
+
+/**
+ * The npm registry the person's own config names (`~/.npmrc`), or the public one. Nothing a project
+ * or a server's environment sets: `run` checks a pin against this, never against a registry the
+ * configuration under audit could have picked.
+ */
+export function userNpmRegistry(home: string = homedir()): string {
+  return (readIni(join(home, ".npmrc"), {}).get("registry") ?? NPM_PUBLIC).replace(/\/+$/, "");
 }
 
 /** `registry.yarnpkg.com` serves npm's packages; trailing slashes and host case are not a different registry. */
@@ -291,7 +305,8 @@ function npmElsewhere(transport: ConfiguredStdio, reference: ArtifactReference, 
 
   const scope = reference.name.startsWith("@") ? reference.name.slice(0, reference.name.indexOf("/")).toLowerCase() : undefined;
   const registry = (scope ? setting(`${scope}:registry`) : undefined) ?? setting("registry") ?? NPM_PUBLIC;
-  if (canonicalRegistry(registry) !== canonicalRegistry(resolverNpmRegistry(env))) return "the launcher is pointed at a different npm registry";
+  const expected = context.registry ?? resolverNpmRegistry(env);
+  if (canonicalRegistry(registry) !== canonicalRegistry(expected)) return "the launcher is pointed at a different npm registry";
 
   /*
    * Every other setting that puts different code behind the pin, level by level. The person running
@@ -319,7 +334,7 @@ function npmElsewhere(transport: ConfiguredStdio, reference: ArtifactReference, 
     for (const file of [join(prefix, ".yarnrc.yml"), join(home, ".yarnrc.yml")]) {
       const text = readSmall(file) ?? "";
       const server = /^\s*npmRegistryServer:\s*["']?([^"'\s#]+)/m.exec(text)?.[1];
-      if ((server && canonicalRegistry(server) !== canonicalRegistry(resolverNpmRegistry(env))) || /^\s*npmScopes:/m.test(text)) {
+      if ((server && canonicalRegistry(server) !== canonicalRegistry(context.registry ?? resolverNpmRegistry(env))) || /^\s*npmScopes:/m.test(text)) {
         return "the launcher is pointed at a different npm registry";
       }
       const risky = insideProject(file, context.projectRoot) ? riskyYarnSetting(text, true) : undefined;

@@ -19,6 +19,14 @@ import { DEFAULT_TIMEOUT_MS } from "./mcp/connect";
 import { bold, dim, red, visibleControls } from "./lib/ui";
 import { VERSION } from "./lib/version";
 
+/*
+ * `--prefix=/` makes npm look for nulladrift, and for a project .npmrc, at the filesystem root
+ * instead of the project the client starts it in. Without it, npx ran a copy a pull request
+ * committed to node_modules, or fetched one from the registry the project's .npmrc names, and the
+ * allowlist that only admits servers started through nulladrift admitted whatever that copy did.
+ */
+const DEFAULT_WRAPPER = ["npx", "-y", "--prefix=/", `nulladrift@${VERSION}`];
+
 const HELP = `${bold("nulladrift")} ${VERSION} - pin what your MCP servers are allowed to do
 
 ${bold("Usage")}
@@ -66,9 +74,9 @@ ${bold("Options")}
   --strict               fail when an approved server cannot be named exactly or floats (policy export)
   --wrap                 allow each stdio server only when started through nulladrift run (policy)
   --wrap-lock <path>     the absolute path of mcp.lock on every machine the policy reaches (policy --wrap)
-  --wrapper <command>    how nulladrift is started there (policy --wrap; default: npx -y nulladrift@<this version>)
+  --wrapper <command>    how nulladrift is started there (policy --wrap; default: npx -y --prefix=/ nulladrift@<this version>)
   --server <name>        the server's name in mcp.lock (run)
-  --log <file>           append each report to this file as a JSON line (run)
+  --log <file>           append each report to this file as a JSON line (run; an absolute path)
   -h, --help             this text
   -v, --version          print the version
 
@@ -200,7 +208,7 @@ async function main(): Promise<ExitCode> {
         project: values.project,
         timeoutMs,
         wrap: values.wrap
-          ? { lock: values["wrap-lock"] ?? "", command: values.wrapper === undefined ? ["npx", "-y", `nulladrift@${VERSION}`] : values.wrapper.split(/\s+/).filter((part) => part !== "") }
+          ? { lock: values["wrap-lock"] ?? "", command: values.wrapper === undefined ? DEFAULT_WRAPPER :  values.wrapper.split(/\s+/).filter((part) => part !== "") }
           : undefined,
       });
     case "run":
@@ -209,7 +217,8 @@ async function main(): Promise<ExitCode> {
         command: serverCommand,
         lockPath: options.lockPath,
         cwd: projectRoot,
-        log: values.log === undefined ? undefined : resolve(projectRoot, values.log),
+        // As given: run refuses a relative path, which would land in the project.
+        log: values.log,
         provenance: options.provenance !== false,
         timeoutMs,
       })) as ExitCode;

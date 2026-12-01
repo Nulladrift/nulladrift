@@ -23,7 +23,11 @@
  */
 import type { ToolInput } from "../lock/members";
 import type { Lockfile } from "../lock/types";
-import { checkTools, describeToolCheck, type ToolCheck } from "../runtime/tools";
+import { createHash } from "node:crypto";
+import { checkTools, describeToolCheck, printable, type ToolCheck } from "../runtime/tools";
+
+/** How many distinct definitions are remembered as reported; the oldest is forgotten past this. */
+const REMEMBERED = 1_000;
 
 /** The part of the Agents SDK's `MCPToolFilterContext` this reads. */
 export interface ToolFilterContext {
@@ -43,15 +47,25 @@ function warn(check: ToolCheck): void {
 
 /** A tool filter for an MCP server in the Agents SDK. Assignable to its `MCPToolFilterCallable`. */
 export function lockToolFilter(lock: Lockfile, options: LockToolFilterOptions = {}): (context: ToolFilterContext, tool: ToolInput) => Promise<boolean> {
+  // Hashes, not definitions, and a bounded number: a server that rotates a large description on every listing cannot grow this.
   const reported = new Set<string>();
   return async (context, tool) => {
     const server = options.server ?? context.serverName;
-    // One tool at a time is one page of the listing: its siblings are not missing, just not here.
-    const check = checkTools(lock, server, [tool], { complete: false });
+    let check: ToolCheck;
+    try {
+      // One tool at a time is one page of the listing: its siblings are not missing, just not here.
+      check = checkTools(lock, server, [tool], { complete: false });
+    } catch (error) {
+      console.warn(`nulladrift: ${printable(server)}: the tools could not be compared with mcp.lock: ${printable(error instanceof Error ? error.message : String(error))}`);
+      return true;
+    }
     if (check.pinned && check.approved.length > 0) return true;
-    const key = `${server}\u0000${JSON.stringify(check.changes.map((change) => change.after ?? change.summary))}\u0000${tool.name}`;
+    const key = createHash("sha256")
+      .update(`${server}\u0000${JSON.stringify(check.changes.map((change) => change.after ?? change.summary))}\u0000${JSON.stringify(check.unreadable ?? [])}\u0000${tool.name}`)
+      .digest("hex");
     if (!reported.has(key)) {
       reported.add(key);
+      if (reported.size > REMEMBERED) reported.delete(reported.values().next().value!);
       (options.onDrift ?? warn)(check, tool);
     }
     return true;

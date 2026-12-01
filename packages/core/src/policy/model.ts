@@ -52,10 +52,26 @@ export interface PolicyInput {
  */
 const VARIABLE = /\$[{A-Za-z_]/;
 
+/** A control character, or a line or paragraph separator: never part of a real command or address. */
+function hasControl(value: string): boolean {
+  for (const character of value) {
+    const code = character.codePointAt(0)!;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029) return true;
+  }
+  return false;
+}
+
 /** Why this transport cannot be named exactly in a client's allowlist, or nothing when it can. */
 function unnameable(transport: LockedTransport): string | undefined {
   const parts = transport.type === "stdio" ? [transport.command, ...(transport.args ?? [])] : [transport.url];
   if (transport.type === "stdio" && transport.command.trim() === "") return "it has no command to name";
+  /*
+   * Cursor's dashboard list is one entry per line, so a line break in a command or URL is a second
+   * entry of the lock's choosing. No real command or address holds one, so none is written anywhere.
+   */
+  if (parts.some(hasControl)) {
+    return "its command or address contains a line break or other control character, which no client can match and a line-based list would read as another entry";
+  }
   /*
    * The lock holds `REDACTED` where the config wrote a credential, so the command the client
    * compares is not the one in the lock. Writing the placeholder into a policy would refuse the

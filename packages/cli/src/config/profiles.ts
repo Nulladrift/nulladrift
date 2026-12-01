@@ -35,6 +35,8 @@ export function profileServers(
   credentials: LockPolicy["credentials"],
   env: Record<string, string | undefined>,
   projectRoot: string,
+  /** Every name a config defines, including those skipped or defined two ways, which `servers` leaves out. */
+  taken: ReadonlySet<string> = new Set(),
 ): { servers: ConfiguredServer[]; problems: ProfileProblem[] } {
   const derived: ConfiguredServer[] = [];
   const problems: ProfileProblem[] = [];
@@ -50,8 +52,14 @@ export function profileServers(
         fail(`policy.credentials names "${serverName}", and no config defines a server by that name`);
         continue;
       }
-      if (configured.has(name)) {
-        fail(`a config already defines a server named "${name}", which is this profile's name`);
+      /*
+       * Any server of that name, not only one that parsed: one skipped or defined two ways was
+       * missed, and the profile's record (the base server's transport) then stood for it, so a new
+       * definition under the profile's name compared equal to the pin. No transport is recorded
+       * for the collision, so the definition is what `check` compares with the pin.
+       */
+      if (configured.has(name) || taken.has(name)) {
+        problems.push({ server: name, reason: `a config already defines a server named "${name}", which is this profile's name` });
         continue;
       }
       const written = writtenOf(base);

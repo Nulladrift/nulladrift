@@ -19,7 +19,7 @@
  * read as the whole list, so a pinned tool missing from it is not reported removed.
  */
 import type { Lockfile } from "../lock/types";
-import { checkTools, describeToolCheck, hasToolDrift, type ToolCheck, type ToolListing } from "../runtime/tools";
+import { checkTools, describeToolCheck, hasToolDrift, printable, type ToolCheck, type ToolListing } from "../runtime/tools";
 
 export interface ObserveToolsOptions {
   /** Told when the listing differs from the lock in any way. */
@@ -28,7 +28,14 @@ export interface ObserveToolsOptions {
 
 /** Returns `definitions` as it was given, after comparing it with what `mcp.lock` pins for `server`. */
 export function observeTools<T extends ToolListing>(lock: Lockfile, server: string, definitions: T, options: ObserveToolsOptions = {}): T {
-  const check = checkTools(lock, server, definitions);
+  let check: ToolCheck;
+  try {
+    check = checkTools(lock, server, definitions);
+  } catch (error) {
+    // Observe only: a lock that cannot be read is said, and the agent keeps its tools.
+    console.warn(`nulladrift: ${printable(server)}: the tools could not be compared with mcp.lock: ${printable(error instanceof Error ? error.message : String(error))}`);
+    return definitions;
+  }
   if (hasToolDrift(check)) {
     if (options.onDrift) options.onDrift(check);
     else for (const line of describeToolCheck(check)) console.warn(line);
