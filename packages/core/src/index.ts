@@ -10,6 +10,10 @@ export * from "./changes";
 export * from "./lock/types";
 export { canonicalize, digest, exceedsMaxDepth, MAX_DEPTH, stableKey, toJson } from "./lock/canonical";
 export { reseal } from "./lock/reseal";
+export { byName, lockIcons, lockPrompt, lockResource, lockResourceTemplate, lockTool } from "./lock/members";
+export type { IconInput, PromptInput, ResourceInput, ResourceTemplateInput, ToolInput } from "./lock/members";
+export { checkTools, describeToolCheck, hasToolDrift, lockedServer } from "./runtime/tools";
+export type { ToolCheck, ToolCheckOptions, ToolListing } from "./runtime/tools";
 export {
   extractHeaderParams,
   isEscalation,
@@ -38,4 +42,6 @@ export type { UndeclaredList } from "./risk/undeclared";
 export { distinctEntries, matchKey, POLICY_CLIENTS, policyInput, policyInputFromLock } from "./policy/model";
 export type { PolicyClient, PolicyEntry, PolicyInput, PolicyNote, PolicySource } from "./policy/model";
 export { comparePolicy, generatePolicies, hasDrift, policyDigest } from "./policy/formats";
+export { wrappedCommand, wrapperProblem, wrapPolicyInput } from "./policy/wrap";
+export type { Wrapper } from "./policy/wrap";
 export type { PolicyDrift, PolicyFile, PolicyOutput } from "./policy/formats";

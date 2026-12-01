@@ -180,7 +180,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.16.0
+      - uses: Nulladrift/nulladrift@v0.17.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -194,7 +194,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.16.0
+      - uses: Nulladrift/nulladrift@v0.17.0
         with:
           args: --comment
         env:
@@ -205,7 +205,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.16.0
+      - uses: Nulladrift/nulladrift@v0.17.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -249,7 +249,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.16.0
+      - uses: Nulladrift/nulladrift@v0.17.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif
@@ -312,10 +312,12 @@ To keep a deployed copy honest, run `policy check --client <client> --deployed <
 repository where your policies live. It fails when the deployed file allows anything `mcp.lock`
 doesn't approve, misses an approved server, or can be widened by user settings.
 
-With the hosted control plane, compare against what your organization approved there, which a
-branch can't edit, instead of against a lock: add `--api <url>`, with a `read` token in `--token`
-or `NULLADRIFT_TOKEN`. The same allowlists can be downloaded from the dashboard's Policy page. Each format, and
-what its vendor doesn't document, is recorded in [`docs/policy-formats.md`](docs/policy-formats.md).
+With the control plane, from its release after 0.4.1, compare against what your organization
+approved there, which a branch can't edit, instead of against a lock: add `--api <url>`, with a
+`read` token in `--token` or `NULLADRIFT_TOKEN`. That release also offers the same allowlists as
+downloads on its Policy page, and a `policy.changed` webhook when a ruling changes them. Each
+format, and what its vendor doesn't document, is recorded in
+[`docs/policy-formats.md`](docs/policy-formats.md).
 
 ### Check a developer machine
 
@@ -350,6 +352,69 @@ out of the output.
 human-readable by default, or `--json` and `--sarif`. To run it on a schedule from device
 management, a launchd agent, systemd timer or Task Scheduler entry that runs `nulladrift scan
 --lock <path> --json` and collects the output is enough.
+
+### Start servers through the launch wrapper
+
+An allowlist names a server by its command. It cannot say whether the package that command fetches
+today, or the script it runs, is the one that was approved, and it cannot see what a developer's
+shell adds to the environment. `nulladrift run` can, because it starts the server:
+
+```json
+"memory": {
+  "command": "npx",
+  "args": ["-y", "nulladrift@0.17.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+           "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
+}
+```
+
+It starts the server at once with the client's own stdin and stdout, so nothing of the protocol
+passes through it, and it exits with the server's code. While the server runs it compares the
+command, the artifact behind it and any code-loading variable (`NODE_OPTIONS`, `LD_PRELOAD`,
+`DYLD_*`, `PYTHONPATH`) with the lock, and writes what differs to stderr, which the client keeps in
+its MCP logs:
+
+```
+nulladrift run: memory differs from mcp.lock (observe only: it was started anyway)
+  high server.command.changed: started as "npx -y @modelcontextprotocol/server-memory@2.1.0", and the lock pins "npx -y @modelcontextprotocol/server-memory@2.2.2"
+  medium server.artifact.changed: the package behind this server moved from 2.2.2 to 2.1.0
+```
+
+`--log <file>` appends each report as a JSON line, for whatever collects results from your fleet.
+It never refuses a server. To make it impossible to leave out, have the policy require it:
+
+```sh
+npx nulladrift policy export --wrap --wrap-lock /etc/nulladrift/mcp.lock
+```
+
+Each stdio server is then allowed only in its wrapped form, so a client refuses the bare command.
+Deploy the lock to the `--wrap-lock` path on every machine, beside the policy. `--wrapper "<command>"`
+changes how nulladrift itself is started, for example where it is installed globally. On Windows,
+give the server's command as the client would run it, for example `cmd /c npx ...`.
+
+### Check an agent's tools as it receives them
+
+An agent you build yourself connects to MCP servers without a client's allowlist in front of it,
+and is handed whatever each server lists at that moment. `@nulladrift/core` compares that listing
+with `mcp.lock`, with the same engine as `check`, from inside the agent:
+
+```ts
+// Vercel AI SDK, between listing the tools and building them
+import { observeTools } from "@nulladrift/core/adapters/ai-sdk";
+const tools = client.toolsFromDefinitions(observeTools(lock, "memory", await client.listTools()));
+
+// OpenAI Agents SDK, as the server's tool filter
+import { lockToolFilter } from "@nulladrift/core/adapters/openai-agents";
+const memory = new MCPServerStdio({ name: "memory", fullCommand: "...", toolFilter: lockToolFilter(lock) });
+```
+
+`lock` is the parsed `mcp.lock`. Anything else that holds a `tools/list` result can call
+`checkTools(lock, server, listing)` from `@nulladrift/core`.
+
+Both adapters observe only: every tool goes through, and a changed or unpinned tool is reported to
+an `onDrift` callback, or as a `console.warn` line per change, in `check`'s words
+(`tool.description.changed read_graph`). They see tools, not the server's instructions, resources
+or prompts. The Agents SDK calls its filter once per listed tool, so it cannot see a pinned tool
+that has gone. One page of a paginated listing is never read as the whole list.
 
 ## What lands in the lock
 
