@@ -12,6 +12,12 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Added
 
+- **Signed readings from Buildkite, CircleCI and Bitbucket Pipelines.** `push` asks
+  `buildkite-agent oidc request-token` or `circleci run oidc get` for a token, and on both also for
+  one minted for the reading's sha256, as on GitHub Actions, so the provider signs the contents as
+  well as the build. On Bitbucket it sends the step's token (`oidc: true`), which proves the build
+  only. Each needs a control plane that knows the provider (nulladrift-app, next release).
+
 - **`check --comment` on GitLab, Bitbucket and Azure Repos**, and from CircleCI, Buildkite and
   Jenkins on whichever host the pull request lives. One comment per pull request, updated in
   place, and only ever a comment this token wrote, as on GitHub.
