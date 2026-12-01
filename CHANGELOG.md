@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.18.0] - 2026-12-01
+
 ### Added
 
 - **Credential profiles: pin what each credential sees.** A server may list different tools to
@@ -27,7 +31,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 - The published JSON Schema refused a lock that used `policy.deniedCapabilities`: the key sat
   beside a `$ref` whose definition forbids extra keys. It is now part of that definition, with
   `credentials`.
-
 ## [0.17.0] - 2026-12-01
 
 ### Added
