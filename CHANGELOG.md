@@ -10,7 +10,18 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **`check --comment` on GitLab, Bitbucket and Azure Repos**, and from CircleCI, Buildkite and
+  Jenkins on whichever host the pull request lives. One comment per pull request, updated in
+  place, and only ever a comment this token wrote, as on GitHub.
+  - GitLab: `NULLADRIFT_GITLAB_TOKEN` (`CI_JOB_TOKEN` cannot write notes).
+  - Bitbucket: `NULLADRIFT_BITBUCKET_TOKEN`.
+  - Azure Repos: `SYSTEM_ACCESSTOKEN`.
+  - GitHub from another CI: `NULLADRIFT_GITHUB_TOKEN`.
+
+  Tokens are read only from names a server config can never use, so a pull request cannot route
+  one to a server of its choosing.
 
 ## [0.18.0] - 2026-12-01
 

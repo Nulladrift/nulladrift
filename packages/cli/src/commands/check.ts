@@ -9,7 +9,7 @@ import { redactedNotes } from "../report/redacted";
 import { renderJsonReport } from "../report/json";
 import { renderSarifReport } from "../report/sarif";
 import { renderMarkdownReport, renderResolvedReport } from "../report/markdown";
-import { targetFromEnvironment, upsertComment } from "../report/comment";
+import { forbiddenHint, targetLabel, targetFromEnvironment, upsertComment } from "../report/comment";
 import type { AuditReport } from "../report/types";
 import { undeclaredServers } from "../report/undeclared";
 import { reportIfChanged } from "../telemetry";
@@ -119,7 +119,7 @@ export async function runCheck(options: CommonOptions): Promise<ExitCode> {
 async function comment(report: AuditReport): Promise<void> {
   const target = targetFromEnvironment();
   if (!target) {
-    process.stderr.write(`${dim("--comment: not a pull request build, so there is nowhere to comment.")}\n`);
+    process.stderr.write(`${dim("--comment: not a pull request build, or no token that can comment on it (see the README), so there is nowhere to comment.")}\n`);
     return;
   }
 
@@ -130,12 +130,10 @@ async function comment(report: AuditReport): Promise<void> {
     const outcome = await upsertComment(target, body ?? renderResolvedReport(report), { create: body !== null });
     if (outcome === "none") return;
     if (outcome === "forbidden") {
-      process.stderr.write(
-        `${yellow("--comment:")} the token cannot write comments on this repository. A pull request from a fork gets a read-only token; give the job \`pull-requests: write\` if it is not one.\n`,
-      );
+      process.stderr.write(`${yellow("--comment:")} ${forbiddenHint(target)}\n`);
       return;
     }
-    process.stderr.write(`${dim(`--comment: ${outcome} the comment on #${target.issue}.`)}\n`);
+    process.stderr.write(`${dim(`--comment: ${outcome} the comment on ${targetLabel(target)}.`)}\n`);
   } catch (error) {
     process.stderr.write(`${yellow("--comment:")} ${(error as Error).message}\n`);
   }
