@@ -113,7 +113,7 @@ export async function runCheck(options: CommonOptions): Promise<ExitCode> {
   // Opt-in, and only when the picture has changed since the last delivered report.
   await reportIfChanged(report, report.changes);
 
-  if (options.comment) await comment(report);
+  if (options.comment) await postComment(report);
   return exitCode;
 }
 
@@ -125,7 +125,7 @@ export async function runCheck(options: CommonOptions): Promise<ExitCode> {
  * failing a build over: the verdict is the exit code, and a fork's read-only `GITHUB_TOKEN` is
  * the common reason this cannot write, which is a repository setting and not a finding.
  */
-async function comment(report: AuditReport): Promise<void> {
+export async function postComment(report: AuditReport): Promise<void> {
   const target = targetFromEnvironment();
   if (!target) {
     process.stderr.write(`${dim("--comment: not a pull request build, or no token that can comment on it (see the README), so there is nowhere to comment.")}\n`);

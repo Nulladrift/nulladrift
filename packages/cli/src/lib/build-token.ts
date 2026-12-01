@@ -45,7 +45,7 @@ export function readingAudienceBase(apiUrl: string, env: NodeJS.ProcessEnv = pro
   return env["NULLADRIFT_BUILD_AUDIENCE"] || new URL(apiUrl).origin;
 }
 
-export type BuildToken = { token: string; source: "github-actions" | "buildkite" | "circleci" | "bitbucket" | "environment" };
+export type BuildToken = { token: string; source: "github-actions" | "buildkite" | "circleci" | "environment" };
 
 /** Said once, in the push output, when a token could have been sent and was not. */
 export type BuildTokenHint = { hint: string };
@@ -106,12 +106,15 @@ export async function acquireBuildToken(options: AcquireOptions = {}): Promise<B
   if (env["BUILDKITE"] === "true") return fromAgent("buildkite", audience, options);
   if (env["CIRCLECI"] === "true") return fromAgent("circleci", audience, options);
   /*
-   * Bitbucket mints a step's token before it runs, for its workspace, and only when the step says
-   * `oidc: true`. It proves the build; it cannot be asked for an audience, so it signs no contents.
+   * Bitbucket mints a step's token before it runs, with the workspace as an audience: the token an
+   * AWS role or any other relying party set up for that workspace accepts. So it is never sent on
+   * its own initiative. A step that adds this control plane's audience (`oidc: audiences:`) and
+   * hands the token over in NULLADRIFT_ID_TOKEN is the opt-in, above.
    */
   if (env["BITBUCKET_BUILD_NUMBER"] !== undefined) {
-    const token = env["BITBUCKET_STEP_OIDC_TOKEN"];
-    return token ? { token, source: "bitbucket" } : { hint: "add `oidc: true` to this step so the reading can prove which build sent it" };
+    return env["BITBUCKET_STEP_OIDC_TOKEN"]
+      ? { hint: "Bitbucket's step token is not sent unasked; add `oidc: audiences: [nulladrift]` to the step and pass the token as NULLADRIFT_ID_TOKEN" }
+      : undefined;
   }
 
   if (env["GITHUB_ACTIONS"] !== "true") return undefined;
