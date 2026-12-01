@@ -45,6 +45,8 @@ ${bold("Options")}
   --user-configs         also pin servers from your own configs (~/.claude.json, Claude Desktop, ...)
   --json                 machine-readable output (check)
   --sarif                SARIF 2.1.0 output (check)
+  --junit                JUnit XML output, for any CI's test results view (check)
+  --code-quality         GitLab Code Quality output, for the merge request widget (check)
   --sarif-steering       also emit steering passages as SARIF notes (off: an alert is a gate)
   --accept-all           accept every change without prompting (review)
   --force                re-pin over an existing lockfile, discarding it (init)
@@ -103,6 +105,8 @@ async function main(): Promise<ExitCode> {
       "user-configs": { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       sarif: { type: "boolean", default: false },
+      junit: { type: "boolean", default: false },
+      "code-quality": { type: "boolean", default: false },
       "sarif-steering": { type: "boolean", default: false },
       "accept-all": { type: "boolean", default: false },
       force: { type: "boolean", default: false },
@@ -137,8 +141,8 @@ async function main(): Promise<ExitCode> {
     return command === undefined && !values.help ? EXIT_INCOMPLETE : EXIT_CLEAN;
   }
 
-  if (values.json && values.sarif) {
-    process.stderr.write(`${red("--json and --sarif are mutually exclusive.")}\n`);
+  if ([values.json, values.sarif, values.junit, values["code-quality"]].filter(Boolean).length > 1) {
+    process.stderr.write(`${red("--json, --sarif, --junit and --code-quality are mutually exclusive.")}\n`);
     return EXIT_INCOMPLETE;
   }
 
@@ -156,7 +160,7 @@ async function main(): Promise<ExitCode> {
     timeoutMs,
     allowUnreachable: values["allow-unreachable"],
     allowPartial: values["allow-partial"],
-    format: values.sarif ? "sarif" : values.json ? "json" : "human",
+    format: values.sarif ? "sarif" : values.json ? "json" : values.junit ? "junit" : values["code-quality"] ? "code-quality" : "human",
     sarifSteering: values["sarif-steering"] === true,
     comment: values.comment,
     provenance: values["no-provenance"] !== true,
@@ -206,6 +210,10 @@ async function main(): Promise<ExitCode> {
         timeoutMs,
       })) as ExitCode;
     case "scan":
+      if (options.format === "junit" || options.format === "code-quality") {
+        process.stderr.write(`${red(`--${options.format} is for check; scan writes human-readable output, --json or --sarif.`)}\n`);
+        return EXIT_INCOMPLETE;
+      }
       return runScan({ projectRoot, lockPath: options.lockPath, configFiles: options.configFiles, format: options.format });
     case "telemetry":
       return runTelemetry(positionals[1]);
