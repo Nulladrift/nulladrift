@@ -14,6 +14,7 @@ starts. `nulladrift check` in CI is what catches that.
 | Rule | Why |
 |---|---|
 | A server whose command or URL holds `REDACTED` is left out | The lock replaced a credential, so the value a client compares is unknown. A wildcard in its place would allow any value |
+| A server whose command, arguments or URL hold a line break or other control character is left out (0.19.0) | No real command or address holds one, and no client can match it. Cursor's dashboard list is one entry per line, so a line break would become a second entry of the lock's choosing |
 | A server whose command or URL holds a variable (`${VAR}`, `$VAR`) is left out | Claude Code expands variables on both sides from different environments, and Copilot refuses a server whose command still holds one. An entry with a variable means something different on each machine |
 | `serverName` is never used | Every client that has it documents it as a label, not a security control |
 | Two servers started the same way become one entry | The client compares the command, not the name |

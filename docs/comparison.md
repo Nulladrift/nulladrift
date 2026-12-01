@@ -212,10 +212,12 @@ Beyond the per-change table, for the tools that pin more than tool definitions:
 ³ heldfast's probe sends `server/discover` and `initialize` together and keeps whichever answers;
 its gateway's backends speak `initialize` only, so the gateway cannot front a modern-only server.
 
-⁴ On GitHub Actions, since 0.7.0: `push` sends a token GitHub signed for the sha256 of the
-exact reading and for the control plane receiving it, so the signature covers what the reading
-says as well as which build sent it, and an organization can require it. GitLab mints its token
-before the job runs, so a GitLab reading proves its build (since 0.6.0) and not its contents. The
+⁴ On GitHub Actions since 0.7.0, and on Buildkite and CircleCI since 0.19.0 (with control plane
+0.5.0): `push` sends a token the CI provider signed for the sha256 of the exact reading and for
+the control plane receiving it, so the signature covers what the reading says as well as which
+build sent it, and an organization can require it. GitLab (since 0.6.0) and Bitbucket Pipelines
+(since 0.19.0) mint their token before the job runs, so their readings prove the build and not its
+contents. Azure Pipelines readings are not signed. The
 signature is checked by the control plane and kept there: there is no transparency log, so
 nobody outside it can check a reading later, which is where legion-lock and MCPTrust go further.
 A signature says which build produced a reading, not that the server declared what it says. See
@@ -227,7 +229,9 @@ intent.
 
 ⁶ `policy export`, since 0.16.0: the servers `mcp.lock` approves, written as Claude Code's managed
 settings, Copilot's `managed-settings.json`, Cursor's allowlist and Codex's `requirements.toml`,
-which each client enforces. No other tool's source contains a key of any of those formats. The
+which each client enforces. `--wrap` (0.17.0) allows a stdio server only when it is started through
+`nulladrift run`, and control plane 0.5.0 offers the same allowlists, built from the
+organization's approvals, on its Policy page. No other tool's source contains a key of any of those formats. The
 allowlists heldfast (`heldfast.org-policy/1`), RugSnare (`policies.json`) and MCPTrust keep are
 enforced by their own guard, gateway or proxy, which is what the runtime enforcement row counts.
 heldfast (rule MCPA014, `rules/drift.py`) and `mcp-warden` (`doctor`, `WRD-DOCTOR-NO-LOCK`) read a
@@ -435,8 +439,8 @@ are both things MCPTrust already did, and heldfast now pins npm and PyPI artifac
 
 Tool-definition hashing is solved several times over, and so, now, are `instructions` and the
 current protocol revision. The margin is one field, which one other tool shares, the only clean
-sweep of the nine, and a lock a reviewer can read. heldfast or MCPSense could close the first two
-by comparing one more field.
+sweep of the nine, a lock a reviewer can read, and allowlists the clients enforce. heldfast or
+MCPSense could close the first two by comparing one more field.
 
 ## The gap that runs the other way
 
@@ -450,8 +454,9 @@ Sigstore and check it against other parties' signed attestations, both opt-in. R
 pins with a key it generates locally. `ftaakash/MCP-Lock` has npm and PyPI attestations.
 
 Since 0.6.0 a reading here can carry the CI provider's signed identity, so *which build sent
-this* is GitHub's or GitLab's statement rather than ours, and since 0.7.0 GitHub's signature
-covers the reading's contents too. What is still missing: no transparency log, so the signature
+this* is the provider's statement rather than ours: GitHub's or GitLab's, and since 0.19.0
+Buildkite's, CircleCI's or Bitbucket's. GitHub's signature has covered the reading's contents
+since 0.7.0, and Buildkite's and CircleCI's do since 0.19.0. What is still missing: no transparency log, so the signature
 is checked once, by us, and kept by us; no attestation of the artifacts it pins; no external
 observer. What the server said is self-observed and self-asserted: our collector reads it, our
 control plane re-digests it, our code enforces append-only, our database holds the row.

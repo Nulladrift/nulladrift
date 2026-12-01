@@ -28,8 +28,8 @@ together, and you are credited unless you ask otherwise.
 - **Weak handling of stored tokens.** `nulladrift login` writes to the user's config directory
   owner-only. Anything that widens that, or leaks a token into output or logs, is in scope.
 - **The CI identity tokens.** `push` sends the job's OpenID Connect token so the control plane can
-  verify which build sent a reading and, on GitHub Actions, a second one minted for the sha256 of
-  the reading it sends. For the life of the job they are credentials: anything that writes them
+  verify which build sent a reading and, on GitHub Actions, Buildkite and CircleCI, a second one
+  minted for the sha256 of the reading it sends. For the life of the job they are credentials: anything that writes them
   to output, logs or the lock, or sends them anywhere but the control plane they were asked for,
   is in scope, and so is any way to make a reading token vouch for bytes other than the ones sent.
 - **A server affecting the machine that audits it,** beyond being audited. The crawl runs
@@ -41,8 +41,14 @@ together, and you are credited unless you ask otherwise.
   `policy export` lets a client start, but that `mcp.lock` does not approve (an entry that turns
   into a wildcard, or a command that joins into another), is in scope. So is `policy check`
   reporting a match when the deployed file allows more.
-- **Script injection in the shipped workflows,** or any other path by which a pull request can
-  make CI run attacker-controlled code or exfiltrate a secret.
+- **A checkout choosing what nulladrift runs or where it writes.** The project under audit must
+  not be able to substitute the nulladrift that audits it or the command `run` starts (a
+  committed `node_modules/nulladrift`, a project `.npmrc`, a program first on `PATH`), choose the
+  registry an artifact is checked against, or make `policy export` or `run --log` write through a
+  link it planted. [GHSA-x8fr-ph45-66gq](https://github.com/Nulladrift/nulladrift/security/advisories/GHSA-x8fr-ph45-66gq) was of this kind.
+- **Script injection in the shipped workflows, the GitHub Action (`action.yml`) or the CI
+  integrations in `integrations/`,** or any other path by which a pull request can make CI run
+  attacker-controlled code or exfiltrate a secret.
 
 ## What does not count
 
@@ -64,10 +70,12 @@ together, and you are credited unless you ask otherwise.
   between the two. A stdio server runs as the job's user, as a child of `nulladrift`, and can
   read the environment its parent started with (`ps eww` on macOS, `/proc/<pid>/environ` on
   Linux), so everything in the environment of the step that runs `check` or `push` is within
-  reach of every server the config names. That includes `NULLADRIFT_TOKEN` and, on GitHub
-  Actions, `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, which `push` holds while it starts servers. Removing
-  a variable from inside the process would not help, because both read the environment as it was
-  at start. Give the step that starts servers only what you would give the servers themselves,
+  reach of every server the config names. That includes `NULLADRIFT_TOKEN`; on GitHub Actions,
+  `ACTIONS_ID_TOKEN_REQUEST_TOKEN`; on Buildkite and CircleCI, the agent, which mints an identity
+  token for anyone in the step who asks, a reading token for bytes of their choosing included;
+  and a `--comment` token, which can write on the pull request. That last is why
+  `nulladrift comment --report` posts from a step that starts no server. Removing a variable from
+  inside the process would not help, because a server reads the environment as it was at start. Give the step that starts servers only what you would give the servers themselves,
   and run `push` only where the servers it starts are ones you trust. A server reading that
   environment is not a vulnerability in this tool; a config getting a refused variable passed on
   to a server is.

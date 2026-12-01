@@ -29,7 +29,10 @@ A token for `--comment` is still in the process that starts the pull request's s
 requests from forks, post from a separate step with `nulladrift comment --report` (see the main
 README).
 
-| Folder | What it is | Shows findings in | Published as |
+None of them is published yet: each is to be run on its real CI first (see
+[Publishing](#publishing-needs-an-account-on-each-platform)).
+
+| Folder | What it is | Shows findings in | To be published as |
 |---|---|---|---|
 | `gitlab/` | CI/CD component (`templates/check.yml`) | The merge request's Code Quality widget, and test summary with `junit: true` | A GitLab project in the CI/CD Catalog |
 | `circleci/` | Orb (`orb.yml`, unpacked) | The job's Tests tab | `nulladrift/nulladrift` in the orb registry |

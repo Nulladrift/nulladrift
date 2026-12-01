@@ -176,7 +176,7 @@ rule ids, and as the `kind` field in opt-in telemetry.
 | `tool.behavior.escalated` / `.relaxed` | Computed from `behavior`, not `annotations`. |
 | `tool.header_params.changed` | |
 | `tool.capability.gained` | The tool can now do something it could not, such as execute a process. Carries the capability and the evidence it was derived from, and takes its severity from the capability rather than from the schema change. A new tool names its capabilities on `tool.added` instead. |
-| `tool.changed` | The catch-all. A tool's digest moved but none of the specific kinds fired, so the change is in `title`, `icons` or `_meta`. Reported rather than swallowed. |
+| `tool.changed` | A change to a field the specific kinds do not cover: `title`, `annotations.title`, `icons`, how the tool may be run (`execution`) or `_meta`. Reported beside any other finding for the tool, so a title that changed together with the description is not hidden behind it; and if the digest moved with nothing to explain it, reported anyway rather than swallowed. |
 | `resource.*`, `resource_template.*`, `prompt.*` | `added`, `removed`, `changed`. Resources are keyed by `uri` and templates by `uriTemplate`, so a changed URI is reported as an add plus a remove, the URI *is* the capability, and pretending otherwise would hide a widened template. |
 
 **Every kind fails `check`.** The labels rank output and feed SARIF severity; they never
@@ -235,7 +235,7 @@ collapsing it would hide the capability change inside a cosmetic one.
   the placeholder named, and the run counts as incomplete.
 - **`lockfileVersion` is refused, not guessed.** An unknown version exits 2 with a message
   to upgrade, rather than reading the file optimistically. Version 1 is the exception: it is
-  upgraded on read, for the reason in the next section.
+  upgraded on read, for the reason in [Version 2](#version-2-the-root-stopped-naming-a-protocol).
 
 ## 9. Provenance: what actually ran
 
@@ -509,6 +509,24 @@ A profile is not a server a client starts, so it is left out of `policy export`,
 the configured server already covers it. `push` sends configured servers only: the control plane
 keys its inventory by how a server is reached, and two readings of one URL would contradict each
 other there until it can hold both.
+
+## 14. Fields not covered above
+
+- **`generatedBy`**: the tool and version that last wrote the file, such as `nulladrift@0.19.0`.
+  Diagnostic only: it is never used to decide whether the file is valid.
+- **`protocol.supportedVersions`**: every protocol revision a server advertised through
+  `server/discover`. Modern servers only.
+- **`tools[].execution`**: how a tool may be run; `taskSupport` is `forbidden`, `optional` or
+  `required`. A tool that starts requiring to be run as a task behaves differently for every
+  client, so a change is reported, as `tool.changed`.
+- **`policy.allowUnreachable`**: the lock's default for `--allow-unreachable`. Unless it is
+  `true`, a server that cannot be reached leaves the audit incomplete, and `check` exits 2.
+  `policy.allowPartial` makes the same choice about a surface read in part (section 11).
+- **`policy.deniedCapabilities`**: capability kinds no server in the project may have:
+  `process-exec`, `code-eval`, `credential-access`, `file-write`, `network-egress`, `database`,
+  `privilege`, `agent-control`, `env-access` and `file-read`. Checked against each server's
+  surface on every run, not against the diff, so accepting a change into the lock cannot make a
+  denied capability allowed.
 
 ## Version 2: the root stopped naming a protocol
 
