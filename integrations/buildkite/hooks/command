@@ -1,6 +1,11 @@
 #!/bin/bash
-# The Buildkite plugin's command hook: runs nulladrift check, uploads a JUnit report when asked,
-# annotates the build when something changed, and exits with check's code.
+# The Buildkite plugin's command hook: installs nulladrift, runs check, uploads a JUnit report when
+# asked, annotates the build when something changed, and exits with check's code.
+#
+# nulladrift is installed outside the checkout, from registry.npmjs.org, with npm's user config
+# replaced by an empty file and no install scripts, as the GitHub Action does. `npx nulladrift`
+# in the checkout would run a copy the pull request commits to node_modules, or fetch one from a
+# registry its .npmrc names.
 set -uo pipefail
 version="${BUILDKITE_PLUGIN_NULLADRIFT_VERSION:-0.19.0}"
 args="${BUILDKITE_PLUGIN_NULLADRIFT_ARGS:-}"
@@ -9,14 +14,27 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "nulladrift: version must be an exact release, got ${version}" >&2
   exit 2
 fi
+tool="$(mktemp -d)"
+: > "$tool/npmrc"
+if ! (cd "$tool" && npm install "nulladrift@${version}" --prefix "$tool" --registry=https://registry.npmjs.org/ \
+  --userconfig="$tool/npmrc" --cache="$tool/cache" --no-save --no-package-lock --ignore-scripts --no-audit \
+  --no-fund --no-update-notifier) >&2; then
+  echo "nulladrift: could not install nulladrift@${version} from registry.npmjs.org" >&2
+  exit 2
+fi
+nulladrift="$tool/node_modules/.bin/nulladrift"
+if [[ "$("$nulladrift" --version)" != "$version" ]]; then
+  echo "nulladrift: the installed package is not nulladrift@${version}" >&2
+  exit 2
+fi
 status=0
 if [[ "$junit" == "true" ]]; then
   # shellcheck disable=SC2086
-  npx -y "nulladrift@${version}" check --junit ${args} > nulladrift.xml || status=$?
+  "$nulladrift" check --junit ${args} > nulladrift.xml || status=$?
   buildkite-agent artifact upload nulladrift.xml || true
 else
   # shellcheck disable=SC2086
-  npx -y "nulladrift@${version}" check ${args} || status=$?
+  "$nulladrift" check ${args} || status=$?
 fi
 if [[ "$status" == "1" ]]; then
   buildkite-agent annotate --style error --context nulladrift "An MCP server changed since mcp.lock was approved. See the nulladrift step's log, then review with \`nulladrift review\`." || true
