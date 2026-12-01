@@ -12,6 +12,17 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Added
 
+- **CI integrations** in `integrations/`, each a thin wrapper around `npx nulladrift@<version>
+  check` that puts the findings where its CI shows results:
+  - a GitLab CI/CD component;
+  - a CircleCI orb;
+  - a Bitbucket pipe;
+  - an Azure Pipelines task;
+  - a Buildkite plugin.
+
+  Each needs 0.19.0 or later, and is published separately on its platform; `integrations/README.md`
+  says how.
+
 - **Signed readings from Buildkite, CircleCI and Bitbucket Pipelines.** `push` asks
   `buildkite-agent oidc request-token` or `circleci run oidc get` for a token, and on both also for
   one minted for the reading's sha256, as on GitHub Actions, so the provider signs the contents as

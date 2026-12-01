@@ -1,0 +1,26 @@
+#!/bin/bash
+# The Buildkite plugin's command hook: runs nulladrift check, uploads a JUnit report when asked,
+# annotates the build when something changed, and exits with check's code.
+set -uo pipefail
+version="${BUILDKITE_PLUGIN_NULLADRIFT_VERSION:-0.19.0}"
+args="${BUILDKITE_PLUGIN_NULLADRIFT_ARGS:-}"
+junit="${BUILDKITE_PLUGIN_NULLADRIFT_JUNIT:-false}"
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "nulladrift: version must be an exact release, got ${version}" >&2
+  exit 2
+fi
+status=0
+if [[ "$junit" == "true" ]]; then
+  # shellcheck disable=SC2086
+  npx -y "nulladrift@${version}" check --junit ${args} > nulladrift.xml || status=$?
+  buildkite-agent artifact upload nulladrift.xml || true
+else
+  # shellcheck disable=SC2086
+  npx -y "nulladrift@${version}" check ${args} || status=$?
+fi
+if [[ "$status" == "1" ]]; then
+  buildkite-agent annotate --style error --context nulladrift "An MCP server changed since mcp.lock was approved. See the nulladrift step's log, then review with \`nulladrift review\`." || true
+elif [[ "$status" != "0" ]]; then
+  buildkite-agent annotate --style warning --context nulladrift "nulladrift could not complete the audit (exit ${status}). See the step's log." || true
+fi
+exit "$status"
