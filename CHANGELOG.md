@@ -10,7 +10,14 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- **`push` no longer calls a passing build blocked.** From control plane 0.6.0, a reading for a
+  project past the plan's project limit is recorded and nothing is enforced on it: the answer
+  says `outside_plan` and exits 0. `push` printed every reason under "blocked", so the build that
+  passed read as one that stopped. It now prints the verdict as "not enforced", the plan line as
+  a note, and what policy would have stopped as "would block". A project inside the plan prints
+  as before.
 
 ## [0.19.0] - 2026-12-01
 
