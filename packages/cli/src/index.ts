@@ -8,6 +8,7 @@ import { runLogin, runLogout } from "./commands/login";
 import { runPolicy } from "./commands/policy";
 import { runPush } from "./commands/push";
 import { runReview } from "./commands/review";
+import { runComment } from "./commands/comment";
 import { runRun } from "./commands/run";
 import { runScan } from "./commands/scan";
 import { runTelemetry } from "./commands/telemetry";
@@ -30,6 +31,8 @@ ${bold("Usage")}
   nulladrift policy export        write each MCP client's allowlist of the servers mcp.lock approves
   nulladrift policy check         compare a deployed allowlist with what mcp.lock approves
   nulladrift scan                 check this machine's MCP configs, user files included, against mcp.lock
+  nulladrift comment --report <file>
+                                  post a check --json report on the pull request, starting no server
   nulladrift run --server <name> -- <command...>
                                   start a server, and compare what started with mcp.lock (observe only)
   nulladrift telemetry <on|off|status>
@@ -126,6 +129,7 @@ async function main(): Promise<ExitCode> {
       wrapper: { type: "string" },
       server: { type: "string" },
       log: { type: "string" },
+      report: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },
     },
@@ -209,6 +213,8 @@ async function main(): Promise<ExitCode> {
         provenance: options.provenance !== false,
         timeoutMs,
       })) as ExitCode;
+    case "comment":
+      return runComment({ report: values.report === undefined ? undefined : resolve(projectRoot, values.report) });
     case "scan":
       if (options.format === "junit" || options.format === "code-quality") {
         process.stderr.write(`${red(`--${options.format} is for check; scan writes human-readable output, --json or --sarif.`)}\n`);

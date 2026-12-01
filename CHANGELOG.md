@@ -12,22 +12,35 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Added
 
-- **CI integrations** in `integrations/`, each a thin wrapper around `npx nulladrift@<version>
-  check` that puts the findings where its CI shows results:
+- **`nulladrift comment --report <file>`** posts a `check --json` report on the pull request and
+  starts no server. Audit with no write token in the step, then post from a step that has one: a
+  stdio server can read its parent process's environment, so the token never shares a process with
+  the pull request's servers. The report is read strictly; anything `check --json` would not write
+  is refused.
+- **CI integrations** in `integrations/`, each running `nulladrift check` and putting the findings
+  where its CI shows results:
   - a GitLab CI/CD component;
   - a CircleCI orb;
   - a Bitbucket pipe;
   - an Azure Pipelines task;
   - a Buildkite plugin.
 
-  Each needs 0.19.0 or later, and is published separately on its platform; `integrations/README.md`
-  says how.
+  Each installs the exact release it names outside the checkout, from registry.npmjs.org, with
+  npm's user config replaced by an empty file and no install scripts, as the GitHub Action does;
+  the Bitbucket pipe installs it when its image is built. `npx nulladrift` in the checkout would
+  run a copy the pull request commits to `node_modules`, or fetch one from a registry its `.npmrc`
+  names. The Azure task also keeps the secrets the agent hands it (`SECRET_*`, `ENDPOINT_AUTH_*`
+  and the rest) out of the environment of nulladrift and every server it starts, and runs
+  nothing through a shell. Each needs 0.19.0 or later, and is published separately on its
+  platform; `integrations/README.md` says how.
 
 - **Signed readings from Buildkite, CircleCI and Bitbucket Pipelines.** `push` asks
   `buildkite-agent oidc request-token` or `circleci run oidc get` for a token, and on both also for
   one minted for the reading's sha256, as on GitHub Actions, so the provider signs the contents as
-  well as the build. On Bitbucket it sends the step's token (`oidc: true`), which proves the build
-  only. Each needs a control plane that knows the provider (nulladrift-app, next release).
+  well as the build. Bitbucket's step token is never sent unasked, because its default audience is
+  the workspace, which other relying parties such as an AWS role trust: add this control plane's
+  audience in the step (`oidc: audiences:`) and hand it over in `NULLADRIFT_ID_TOKEN`. Each needs a
+  control plane that knows the provider (nulladrift-app, next release).
 
 - **`check --comment` on GitLab, Bitbucket and Azure Repos**, and from CircleCI, Buildkite and
   Jenkins on whichever host the pull request lives. One comment per pull request, updated in
@@ -46,6 +59,18 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 - **`check --code-quality`**: the audit in GitLab's Code Quality format, which GitLab shows in the
   merge request on every tier. Each finding points at its server's line in `mcp.lock`, and keeps
   the fingerprint SARIF gives it.
+
+### Security
+
+- Server configs can no longer name Azure Pipelines' secret variables (`SECRET_*`,
+  `ENDPOINT_AUTH_*`, `SECUREFILE_TICKET_*`, `VSTS_TASKVARIABLE_*`); like other run credentials,
+  they are refused before a server is contacted.
+- Server text that would start an Azure Pipelines logging command (`##vso[`, `##[`) is escaped
+  wherever it is printed, as `::` already was for GitHub Actions.
+- `--comment`: Buildkite comments on the pipeline's repository, never a fork's; a GitLab token goes
+  only to gitlab.com or an address the job names; a token containing a line break is refused
+  rather than quoted in an error.
+
 
 ## [0.18.0] - 2026-12-01
 

@@ -135,9 +135,11 @@ describe("build tokens from more CI providers", () => {
     expect(await acquireBuildToken({ env: { CIRCLECI: "true" }, run: run("Error: OIDC is not enabled for this project") })).toEqual({ hint: "CircleCI returned no identity token" });
   });
 
-  it("takes Bitbucket's step token, and cannot sign a reading's bytes with it", async () => {
-    expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_STEP_OIDC_TOKEN: JWT } })).toEqual({ token: JWT, source: "bitbucket" });
-    expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9" } })).toEqual({ hint: expect.stringMatching(/oidc: true/) });
+  it("never sends Bitbucket's step token unasked: its workspace audience is the one AWS and others trust", async () => {
+    expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_STEP_OIDC_TOKEN: JWT } })).toEqual({ hint: expect.stringMatching(/NULLADRIFT_ID_TOKEN/) });
+    expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9" } })).toBeUndefined();
+    // Handed over on purpose, with this control plane's audience added in the step, it is sent.
+    expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_STEP_OIDC_TOKEN: JWT, NULLADRIFT_ID_TOKEN: JWT } })).toEqual({ token: JWT, source: "environment" });
     expect(await acquireReadingToken("https://api.example#sha256:ab", { env: { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_STEP_OIDC_TOKEN: JWT } })).toBeUndefined();
   });
 

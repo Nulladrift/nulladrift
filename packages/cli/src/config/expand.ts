@@ -52,14 +52,18 @@ const RUN_CREDENTIALS = new Set([
   "BUILDKITE_AGENT_ACCESS_TOKEN", "BITBUCKET_STEP_OIDC_TOKEN", "SYSTEM_ACCESSTOKEN",
 ]);
 
+/*
+ * Azure Pipelines hands a Node task every secret variable as SECRET_<NAME>, each service
+ * connection's credentials as ENDPOINT_AUTH_*, the job's own OAuth token among them, and secure
+ * files' tickets as SECUREFILE_TICKET_*. The task library deletes them on load; a task without it
+ * passes them on, and a config naming one would hand it to a server.
+ */
+const RUN_CREDENTIAL_PREFIXES = ["NULLADRIFT_", "ACTIONS_", "CI_JOB_JWT", "CIRCLE_OIDC_TOKEN", "SECRET_", "ENDPOINT_AUTH_", "SECUREFILE_TICKET_", "VSTS_TASKVARIABLE_"];
+
 export function isRunCredential(name: string): boolean {
   const upper = name.toUpperCase();
   return (
-    RUN_CREDENTIALS.has(upper) ||
-    upper.startsWith("NULLADRIFT_") ||
-    upper.startsWith("ACTIONS_") ||
-    upper.startsWith("CI_JOB_JWT") ||
-    upper.startsWith("CIRCLE_OIDC_TOKEN")
+    RUN_CREDENTIALS.has(upper) || RUN_CREDENTIAL_PREFIXES.some((prefix) => upper.startsWith(prefix))
   );
 }
 

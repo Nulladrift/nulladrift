@@ -1,9 +1,33 @@
 # CI integrations
 
 Packaged ways to run `nulladrift check` in each CI, beside the GitHub Action at the repository's
-root (`action.yml`, on the GitHub Marketplace). Each one is a thin wrapper around
-`npx nulladrift@<version> check`, pinned to an exact release, and each needs **nulladrift 0.19.0
-or later**, the first release with `--junit` and `--code-quality`.
+root (`action.yml`, on the GitHub Marketplace). Each runs an exact release, and each needs
+**nulladrift 0.19.0 or later**, the first release with `--junit` and `--code-quality`.
+
+## Nothing in the checkout chooses the auditor
+
+`npx nulladrift@<version>` in the checkout runs a copy of nulladrift the pull request commits to
+`node_modules`, and fetches from whatever registry the pull request's `.npmrc` names. So none of
+these use it. Each installs nulladrift as the GitHub Action does:
+
+- into a fresh directory outside the checkout;
+- from `registry.npmjs.org`, named on the command line, with npm's user config replaced by an empty
+  file, so no `.npmrc` has a say;
+- with a private cache and no install scripts;
+- then checks that what it installed reports the version it asked for, and runs that by its path.
+
+The Bitbucket pipe does this when its image is built, so the pipe fetches nothing at run time and
+a pipe tag is one release. The GitLab component checks `version` against `x.y.z` when it is
+included; the others refuse anything else before installing.
+
+The Azure task also drops what the agent hands every task (`SECRET_*`, `ENDPOINT_AUTH_*`, which
+holds the pipeline's access token, `SECUREFILE_TICKET_*`, `VSTS_TASKVARIABLE_*` and `INPUT_*`) from
+the environment of nulladrift and the servers it starts, since a stdio server can read its parent
+process's environment. It runs node and npm directly, with no shell.
+
+A token for `--comment` is still in the process that starts the pull request's servers. On pull
+requests from forks, post from a separate step with `nulladrift comment --report` (see the main
+README).
 
 | Folder | What it is | Shows findings in | Published as |
 |---|---|---|---|
@@ -15,15 +39,22 @@ or later**, the first release with `--junit` and `--code-quality`.
 
 ## What was checked here
 
-- Both shell scripts pass shellcheck, every YAML file parses, and both JSON files parse.
-- Each one was run against a project whose `mcp.lock` pins `server-memory@2.1.0` while its config
-  asks for 2.2.2, with the platform's environment simulated and a build carrying `--junit`. Each
-  exited 1 and put the JUnit report where its platform reads it:
-  - the Azure task printed `##vso[results.publish type=JUnit;...]` and `task.complete result=Failed`;
-  - the Buildkite hook uploaded the artifact and annotated the build as an error;
-  - the CircleCI steps stored the results before the step that fails the job.
-- The Bitbucket pipe's image was built and run with the project copied in. It fetched nulladrift
-  from npm and exited 1.
+- Both shell scripts, and the shell the GitLab component and the orb run, pass shellcheck. Every
+  YAML file parses, both JSON files parse, and `index.js` passes `node --check`.
+- Each was run against a project whose `mcp.lock` pins a server's surface while its config now
+  asks for a drifted one. The checkout was hostile: a planted `node_modules/nulladrift`, which
+  records that it ran, a `.npmrc` and a user `.npmrc` naming a dead registry, and secrets in the
+  environment under the names the Azure agent uses. nulladrift came from a stand-in registry
+  serving this branch's build, with the scripts' registry address swapped for it. Each exited 1,
+  never ran the planted copy, and put its report where its platform reads it:
+  - GitLab: `gl-code-quality.json`, and `nulladrift-junit.xml` with `junit: true`;
+  - CircleCI: the step failed with check's code, leaving the JUnit report for
+    `store_test_results`, which runs after a failed step;
+  - Buildkite: the artifact uploaded and the build annotated as an error;
+  - Azure: `##vso[results.publish type=JUnit;...]` and `task.complete result=Failed`. A server
+    reading its parent's environment saw none of the secrets; with the previous task, it saw every one;
+  - Bitbucket: the image built against the same registry, and run with the checkout copied in. A
+    `VERSION` other than the image's exits 2 and names the tag to use.
 - **Not yet run on the platforms themselves.** Each is to be run once on its real CI before it is
   published.
 
@@ -33,8 +64,10 @@ or later**, the first release with `--junit` and `--code-quality`.
   README. Mark it as a CI/CD Catalog resource, and create a release tagged `0.19.0`.
 - **CircleCI:** `circleci namespace create nulladrift`, `circleci orb create nulladrift/nulladrift`,
   then `circleci orb publish orb.yml nulladrift/nulladrift@0.19.0`.
-- **Bitbucket:** `docker build -t nulladrift/nulladrift-pipe:0.19.0 bitbucket/`, then push it to
-  Docker Hub. Pipelines use it as `pipe: docker://nulladrift/nulladrift-pipe:0.19.0`.
+- **Bitbucket:** `docker build --build-arg VERSION=0.19.0 -t nulladrift/nulladrift-pipe:0.19.0
+  bitbucket/`, then push it to Docker Hub. Pipelines use it as
+  `pipe: docker://nulladrift/nulladrift-pipe:0.19.0`. The base image is pinned by digest, and
+  Dependabot proposes new ones.
 - **Azure Pipelines:** create a Marketplace publisher `nulladrift`, then
   `npx tfx-cli extension create --manifest-globs vss-extension.json` in `azure/` and upload it.
 - **Buildkite:** push `buildkite/` as the root of a repository named `nulladrift-buildkite-plugin`

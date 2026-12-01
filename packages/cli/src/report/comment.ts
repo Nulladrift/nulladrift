@@ -132,10 +132,16 @@ function fromRepository(env: NodeJS.ProcessEnv, repository: string, number: numb
     if (!token || !workspace || !repo || rest.length > 0) return null;
     return { host: "bitbucket", api: "https://api.bitbucket.org/2.0", workspace, repo, pr: number, token };
   }
-  // GitLab, hosted or self-managed: anything else with a GitLab token for it.
+  /*
+   * GitLab: gitlab.com, or a self-managed instance the job names in NULLADRIFT_GITLAB_API_URL. Never
+   * an address made from the repository URL's host, which sent a GitLab token to whatever served a
+   * Bitbucket Data Center or any other remote.
+   */
   const token = env["NULLADRIFT_GITLAB_TOKEN"];
   if (!token) return null;
-  const api = trimmed(env["NULLADRIFT_GITLAB_API_URL"] ?? `https://${host}/api/v4`);
+  const named = env["NULLADRIFT_GITLAB_API_URL"];
+  if (!named && host !== "gitlab.com") return null;
+  const api = trimmed(named ?? "https://gitlab.com/api/v4");
   return { host: "gitlab", api, project: encodeURIComponent(path), mr: number, token };
 }
 
@@ -147,6 +153,15 @@ const positive = (value: string | undefined): number => (value && /^\d+$/.test(v
  * is not an error.
  */
 export function targetFromEnvironment(env: NodeJS.ProcessEnv = process.env): CommentTarget | null {
+  const target = targetFrom(env);
+  /*
+   * A token with a line break, NUL or space in it is not one a host issued, and fetch refuses it in
+   * an error that quotes it whole, which the job log then printed. Refused here instead, unread.
+   */
+  return target && /[\s\0]/.test(target.token) ? null : target;
+}
+
+function targetFrom(env: NodeJS.ProcessEnv): CommentTarget | null {
   // GitHub Actions: `refs/pull/123/merge` on a pull_request event, and something else on every other event.
   if (env["GITHUB_ACTIONS"] === "true" || env["GITHUB_REF"] !== undefined) {
     const token = env["GITHUB_TOKEN"];
@@ -202,7 +217,8 @@ export function targetFromEnvironment(env: NodeJS.ProcessEnv = process.env): Com
   // Buildkite: the number, and the repository it belongs to.
   if (env["BUILDKITE"] === "true") {
     const number = positive(env["BUILDKITE_PULL_REQUEST"]);
-    const repository = env["BUILDKITE_PULL_REQUEST_REPO"] || env["BUILDKITE_REPO"];
+    // The pipeline's repository. BUILDKITE_PULL_REQUEST_REPO is the fork's, so the comment went to the attacker's copy.
+    const repository = env["BUILDKITE_REPO"];
     return repository ? fromRepository(env, repository, number) : null;
   }
 
@@ -288,6 +304,11 @@ function gitlab(target: GitlabTarget): Adapter {
   };
 }
 
+/** Bitbucket shows `<details>` as text, so each collapsed section becomes a bold heading over its contents. */
+export function bitbucketMarkdown(body: string): string {
+  return body.replace(/<details><summary>(.*?)<\/summary>/g, "**$1**\n").replace(/<\/details>/g, "");
+}
+
 function bitbucket(target: BitbucketTarget): Adapter {
   const call = (path: string, init: RequestInit = {}) =>
     fetch(path.startsWith("https://") || path.startsWith("http://") ? path : `${target.api}${path}`, {
@@ -309,8 +330,8 @@ function bitbucket(target: BitbucketTarget): Adapter {
       const body = response?.ok ? await read<{ uuid?: unknown }>(response) : undefined;
       return typeof body?.uuid === "string" ? body.uuid : undefined;
     },
-    update: async (id, body) => (await call(`${comments}/${id}`, { method: "PUT", ...json({ content: { raw: body } }) })).status,
-    create: async (body) => (await call(comments, { method: "POST", ...json({ content: { raw: body } }) })).status,
+    update: async (id, body) => (await call(`${comments}/${id}`, { method: "PUT", ...json({ content: { raw: bitbucketMarkdown(body) } }) })).status,
+    create: async (body) => (await call(comments, { method: "POST", ...json({ content: { raw: bitbucketMarkdown(body) } }) })).status,
   };
 }
 

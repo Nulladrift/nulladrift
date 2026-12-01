@@ -44,6 +44,12 @@ export function visibleControls(text: string, options: { multiline?: boolean } =
        * start a line has its first colon escaped as well.
        */
       .replace(/^(\s*):(?=:)/gm, "$1\\u003a")
+      /*
+       * Azure Pipelines reads `##vso[...]` in a step's output as a logging command (setting a
+       * variable, prepending to PATH, completing the task) and `##[...]` as formatting, wherever
+       * the agent finds it in a line. A server's text carrying either has its first `#` escaped.
+       */
+      .replace(/#(?=#(?:vso)?\[)/gi, "\\u0023")
   );
 }
 
