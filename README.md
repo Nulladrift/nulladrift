@@ -687,14 +687,18 @@ permissions:
   id-token: write
 ```
 
-GitLab CI mints the token into a variable you name:
+GitLab CI mints the token into a variable you name. Install nulladrift outside the checkout, as
+under [Other CI systems](#other-ci-systems):
 
 ```yaml
 nulladrift:
   id_tokens:
     NULLADRIFT_ID_TOKEN:
       aud: nulladrift
-  script: npx nulladrift push
+  script:
+    - tool="$(mktemp -d)" && touch "$tool/npmrc"
+    - (cd "$tool" && npm install nulladrift@0.19.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - '"$tool/node_modules/.bin/nulladrift" push'
 ```
 
 Buildkite, CircleCI and Bitbucket Pipelines are asked directly:
