@@ -10,7 +10,18 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **CI integrations** in `integrations/`, each a thin wrapper around `npx nulladrift@<version>
+  check` that puts the findings where its CI shows results:
+  - a GitLab CI/CD component;
+  - a CircleCI orb;
+  - a Bitbucket pipe;
+  - an Azure Pipelines task;
+  - a Buildkite plugin.
+
+  Each needs 0.19.0 or later, and is published separately on its platform; `integrations/README.md`
+  says how.
 
 ## [0.18.0] - 2026-12-01
 

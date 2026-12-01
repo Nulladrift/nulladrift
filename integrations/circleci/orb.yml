@@ -1,0 +1,65 @@
+version: 2.1
+description: >
+  Pin what your MCP servers declare in mcp.lock, and fail the build when it changes. Findings are
+  stored as test results, so they appear in the job's Tests tab.
+display:
+  home_url: https://nulladrift.com
+  source_url: https://github.com/Nulladrift/nulladrift
+executors:
+  node:
+    parameters:
+      tag:
+        type: string
+        default: "22.11"
+    docker:
+      - image: cimg/node:<< parameters.tag >>
+commands:
+  check:
+    description: Run nulladrift check, store the findings as test results, and fail on drift.
+    parameters:
+      version:
+        type: string
+        default: "0.19.0"
+        description: The nulladrift release to run.
+      args:
+        type: string
+        default: ""
+        description: More arguments for check, such as --allow-unreachable or --comment.
+    steps:
+      - run:
+          name: nulladrift check
+          command: |
+            mkdir -p /tmp/nulladrift-results
+            npx -y nulladrift@<< parameters.version >> check --junit << parameters.args >> > /tmp/nulladrift-results/nulladrift.xml || echo $? > /tmp/nulladrift-exit
+      - store_test_results:
+          path: /tmp/nulladrift-results
+      - run:
+          name: Fail on drift
+          command: if [ -f /tmp/nulladrift-exit ]; then exit "$(cat /tmp/nulladrift-exit)"; fi
+jobs:
+  check:
+    description: Check out the project and run nulladrift check.
+    executor: node
+    parameters:
+      version:
+        type: string
+        default: "0.19.0"
+      args:
+        type: string
+        default: ""
+    steps:
+      - checkout
+      - check:
+          version: << parameters.version >>
+          args: << parameters.args >>
+examples:
+  check:
+    description: Audit the MCP servers this project configures on every push.
+    usage:
+      version: 2.1
+      orbs:
+        nulladrift: nulladrift/nulladrift@0.19.0
+      workflows:
+        audit:
+          jobs:
+            - nulladrift/check
