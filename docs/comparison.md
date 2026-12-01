@@ -465,7 +465,9 @@ recorded with the product documentation, which is not in this repository.
 
 - **Already on the Vercel AI SDK and only want tool drift:** use `fingerprintTools`. It is on the
   default path and costs nothing to adopt. You will need to store the baseline and decide what to
-  do yourself.
+  do yourself. To compare against the `mcp.lock` your repository already reviewed instead, and on
+  every field `check` pins, `observeTools` from `@nulladrift/core` (since 0.17.0) goes between
+  `listTools()` and `toolsFromDefinitions()`.
 - **Want enforcement at call time:** MCPTrust, heldfast's guard and gateway, RugSnare's enforce
   mode, `mcp-warden`'s guard, or legion-lock's Claude Code hook. This project observes and records
   by design and will not block a call; that is a standing decision, not an unbuilt feature. The
@@ -484,11 +486,12 @@ recorded with the product documentation, which is not in this repository.
 
 ## What follows from this
 
-Two options worth weighing, neither taken.
+Two options worth weighing. The first was taken in 0.17.0.
 
 - **Interoperate with the AI SDK** rather than compete. It is on the default path and has no
-  baseline store; an importer between `fingerprintTools` maps and `mcp.lock` would turn the
-  incumbent into an entry point.
+  baseline store. Taken, though not as an importer between `fingerprintTools` maps and `mcp.lock`:
+  `observeTools` in `@nulladrift/core` compares an AI SDK client's listing with the lock directly,
+  and `lockToolFilter` does the same for the OpenAI Agents SDK.
 - **Compete on the control plane, not on field coverage.** heldfast already had `instructions`
   and `2026-07-28` in September, before this page said nobody else did. The coverage lead is the
   most copyable thing here and the least of what a customer pays for.

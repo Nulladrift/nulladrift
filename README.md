@@ -180,7 +180,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.17.0
+      - uses: Nulladrift/nulladrift@v0.18.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -194,7 +194,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.17.0
+      - uses: Nulladrift/nulladrift@v0.18.0
         with:
           args: --comment
         env:
@@ -205,7 +205,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.17.0
+      - uses: Nulladrift/nulladrift@v0.18.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -249,7 +249,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.17.0
+      - uses: Nulladrift/nulladrift@v0.18.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif
@@ -362,7 +362,7 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "nulladrift@0.17.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+  "args": ["-y", "nulladrift@0.18.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
@@ -494,6 +494,35 @@ server's URL path or query) is replaced with `REDACTED`, and `init`, `check` and
 server it was. Write it as `${VAR}` instead; the lock keeps the placeholder. If an
 earlier `mcp.lock` was committed with the key in it, rotate the key: taking it out of the file
 does not take it out of git history.
+
+### A server that shows different tools to different credentials
+
+A server may list different tools to different credentials, and some do: GitHub's MCP server
+listed 25 tools to a classic token with no scopes and 46 to one with `repo` and `read:org`, read on
+1 December 2026. A lock pinned with CI's token says nothing about the 21 a developer's token
+unlocks, write tools among them. Name the other credentials in the lock's `policy`:
+
+```json
+"policy": {
+  "credentials": {
+    "github": { "repo": { "GITHUB_TOKEN": "GH_TOKEN_REPO" } }
+  }
+}
+```
+
+`check` and `review` then read `github` a second time with every `${GITHUB_TOKEN}` in its config
+filled from `GH_TOKEN_REPO`, and pin that reading on its own as `github#repo`:
+
+```
+github#repo
+  ● new server with 46 tools  server.added
+  after accepting, this server can: credential-access, file-write, network-egress, file-read
+```
+
+From then on a change only that credential can see fails the build like any other. The lock holds
+variable names, never a value; one shaped like a token is refused. A profile whose variable is not
+set where `check` runs leaves the audit incomplete (exit 2), the same as an unset `${VAR}`. Profiles
+stay out of `policy export`, which already names the server, and out of `push` for now.
 
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:

@@ -123,7 +123,10 @@ export function policyInput(approved: PolicySource[], refused: PolicySource[] = 
  */
 export function policyInputFromLock(lock: Lockfile, deny: Array<{ name: string; transport: LockedTransport }> = []): PolicyInput {
   const approved: PolicySource[] = [
-    ...Object.entries(lock.subjects).map(([name, subject]) => ({ name, transport: subject.transport })),
+    // A credential profile is the same server read with another credential; its configured entry already names it.
+    ...Object.entries(lock.subjects)
+      .filter(([, subject]) => subject.credential === undefined)
+      .map(([name, subject]) => ({ name, transport: subject.transport })),
     ...Object.entries(lock.unaudited ?? {}).map(([name, agreed]) => ({ name, transport: agreed.transport })),
   ];
   const input = policyInput(approved, deny);

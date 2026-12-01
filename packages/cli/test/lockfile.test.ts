@@ -60,6 +60,23 @@ describe("conformance to the published JSON Schema", () => {
     expect(validate(JSON.parse(serializeLockfile(RICH))), errorsOf()).toBe(true);
   });
 
+  // The published schema refused this until 0.18.0: the key sat beside a $ref whose definition forbade extra keys.
+  it("validates a lockfile that denies capabilities", () => {
+    expect(validate(JSON.parse(serializeLockfile({ ...RICH, policy: { ...RICH.policy, deniedCapabilities: ["process-exec"] } }))), errorsOf()).toBe(true);
+  });
+
+  it("validates a lockfile with a credential profile, and refuses a profile that holds a value", () => {
+    const [name, subject] = Object.entries(RICH.subjects)[0]!;
+    const profiled = {
+      ...RICH,
+      policy: { ...RICH.policy, credentials: { [name]: { admin: { API_TOKEN: "ADMIN_TOKEN" } } } },
+      subjects: { ...RICH.subjects, [`${name}#admin`]: { ...subject, credential: { server: name, profile: "admin" } } },
+    };
+    expect(validate(JSON.parse(serializeLockfile(profiled))), errorsOf()).toBe(true);
+    const holdingAValue = { ...profiled, policy: { credentials: { [name]: { admin: { API_TOKEN: "Bearer abc123" } } } } };
+    expect(validate(JSON.parse(serializeLockfile(holdingAValue)))).toBe(false);
+  });
+
   /*
    * Both halves, because they are two schemas and either can lose a field. The published one
    * rejects unknown properties outright; the runtime parser is worse -- it strips them without a

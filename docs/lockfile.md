@@ -215,7 +215,8 @@ collapsing it would hide the capability change inside a cosmetic one.
 - **The lock is scoped to the credentials that captured it.** The spec permits `tools/list`
   to vary with the authorization presented. A server may legitimately show your laptop more
   tools than it shows CI. When tools go missing, `check` names this as a likely cause before it
-  names an attack. Pin from the same credential context CI will use, `nulladrift login` for an
+  names an attack. To pin what other credentials see as well, name them as credential profiles
+  (§13). Pin from the same credential context CI will use, `nulladrift login` for an
   interactive grant, or `oauth.clientId` / `oauth.clientSecret` with `oauth.issuer` for an
   unattended one. A server
   that refuses the client is reported as needing credentials, not as drift and not as an
@@ -478,6 +479,36 @@ absence has to keep meaning something else:
 
 `--no-provenance` skips registry lookups; `launch` is read from the configuration and the
 project and is recorded either way.
+
+## 13. Credential profiles
+
+`policy.credentials` reads a configured server again with other credentials and pins each
+reading as its own subject:
+
+```json
+"policy": { "credentials": { "github": { "repo": { "GITHUB_TOKEN": "GH_TOKEN_REPO" } } } }
+```
+
+To read `github` as `repo`, every `${GITHUB_TOKEN}` in its config (a header, a stdio `env` value,
+an argument) is filled from the environment variable `GH_TOKEN_REPO`, and the reading is pinned
+under `github#repo` with `"credential": { "server": "github", "profile": "repo" }`. The field is
+outside the digest, like `source`: it says how the surface was read, not what it is. Everything
+else about the subject is an ordinary server, so the diff, severity and policy apply unchanged.
+
+The config is filled again from the entry its file writes, through the same checks a configured
+server gets: a run's own credential (`NULLADRIFT_*`, `ACTIONS_*`, ...) is refused, and so is an
+unresolved placeholder. A profile is also refused, and the audit left incomplete, when the server
+is not configured, when a config already uses its name, when the config never uses the variable it
+maps (it would read the same credential again), and when the variable it reads is not set.
+
+The lock holds variable names and nothing else. A value is refused when parsing, and so is a name
+shaped like a credential (`ghp_` and 36 letters is also a valid variable name), using the same
+detection that keeps a literal credential out of a pinned command.
+
+A profile is not a server a client starts, so it is left out of `policy export`, whose entry for
+the configured server already covers it. `push` sends configured servers only: the control plane
+keys its inventory by how a server is reached, and two readings of one URL would contradict each
+other there until it can hold both.
 
 ## Version 2: the root stopped naming a protocol
 

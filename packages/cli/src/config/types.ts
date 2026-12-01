@@ -60,6 +60,8 @@ export interface ConfiguredServer {
   name: string;
   source: LockedSource;
   transport: ConfiguredTransport;
+  /** A credential profile's reading of the configured server `server` (see `config/profiles.ts`). */
+  profile?: { server: string; name: string };
 }
 
 export interface ConfigFile {

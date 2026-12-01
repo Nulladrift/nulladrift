@@ -12,6 +12,25 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 Nothing yet.
 
+## [0.18.0] - 2026-12-01
+
+### Added
+
+- **Credential profiles: pin what each credential sees.** A server may list different tools to
+  different credentials. GitHub's MCP server listed 25 tools to a classic token with no scopes and
+  46 to one with `repo` and `read:org`, read on 1 December 2026. `policy.credentials` in
+  `mcp.lock` names the others, as `server -> profile -> { VARIABLE: FROM }`. `check` and `review`
+  read the server again with each `${VARIABLE}` filled from `FROM`, and pin that reading as
+  `server#profile`, so a change only one credential can see fails the build.
+  - The lock holds variable names only; a value, or a name shaped like a token, is refused.
+  - A profile whose variable is not set leaves the audit incomplete (exit 2).
+  - Profiles are left out of `policy export` and `push`.
+
+### Fixed
+
+- The published JSON Schema refused a lock that used `policy.deniedCapabilities`: the key sat
+  beside a `$ref` whose definition forbids extra keys. It is now part of that definition, with
+  `credentials`.
 ## [0.17.0] - 2026-12-01
 
 ### Added

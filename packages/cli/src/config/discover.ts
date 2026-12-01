@@ -11,7 +11,7 @@ import { homedir, platform } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ConfigFile, ConfiguredServer } from "./types";
 import type { ParsedConfig, UnsupportedServerError } from "./parsers";
-import { CLIENT_MAP_KEY, detectMapKey, parseClaudeJson, parseServerMap } from "./parsers";
+import { carryWritten, CLIENT_MAP_KEY, detectMapKey, parseClaudeJson, parseServerMap } from "./parsers";
 import type { ExpandContext } from "./expand";
 
 function claudeDesktopPath(): string {
@@ -125,7 +125,7 @@ async function readJsonIfPresent(path: string): Promise<ReadResult> {
  * to find there. Apache SkyWalking BanyanDB configures `"cwd": "."`, and every client that reads
  * that file resolves it against the file, so this matches them rather than inventing a meaning.
  */
-function anchorCwd(server: ConfiguredServer, projectRoot: string): ConfiguredServer {
+export function anchorCwd(server: ConfiguredServer, projectRoot: string): ConfiguredServer {
   const { transport } = server;
   if (transport.type !== "stdio") return server;
   /*
@@ -134,9 +134,9 @@ function anchorCwd(server: ConfiguredServer, projectRoot: string): ConfiguredSer
    * root ran `<root>/server.mjs` and hashed `proj/server.mjs`, so the pinned file was not the one
    * that ran. The lock still records `cwd` only as the config writes it.
    */
-  if (transport.cwd === undefined) return { ...server, transport: { ...transport, cwd: projectRoot } };
+  if (transport.cwd === undefined) return carryWritten(server, { ...server, transport: { ...transport, cwd: projectRoot } });
   if (isAbsolute(transport.cwd)) return server;
-  return { ...server, transport: { ...transport, cwd: resolve(projectRoot, transport.cwd) } };
+  return carryWritten(server, { ...server, transport: { ...transport, cwd: resolve(projectRoot, transport.cwd) } });
 }
 
 /**
