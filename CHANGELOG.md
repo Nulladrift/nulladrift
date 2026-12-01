@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.19.0] - 2026-12-01
+
 ### Added
 
 - **`nulladrift comment --report <file>`** posts a `check --json` report on the pull request and
@@ -115,8 +119,6 @@ clients compare every argument.
   Datadog, Shopify after `shpat_`) and base32 seeds.
 - Server configs can no longer name `INPUT_TOKEN`, the GitHub Action's copy of the collector token
   (0.13.0).
-
-
 ## [0.18.0] - 2026-12-01
 
 ### Added
