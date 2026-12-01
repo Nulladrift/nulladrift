@@ -12,6 +12,17 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Added
 
+- **`check --comment` on GitLab, Bitbucket and Azure Repos**, and from CircleCI, Buildkite and
+  Jenkins on whichever host the pull request lives. One comment per pull request, updated in
+  place, and only ever a comment this token wrote, as on GitHub.
+  - GitLab: `NULLADRIFT_GITLAB_TOKEN` (`CI_JOB_TOKEN` cannot write notes).
+  - Bitbucket: `NULLADRIFT_BITBUCKET_TOKEN`.
+  - Azure Repos: `SYSTEM_ACCESSTOKEN`.
+  - GitHub from another CI: `NULLADRIFT_GITHUB_TOKEN`.
+
+  Tokens are read only from names a server config can never use, so a pull request cannot route
+  one to a server of its choosing.
+
 - **`check --junit`**: the audit as JUnit XML, one test case per server, failed on drift or a
   forbidden capability and errored when it could not be read. GitLab, CircleCI, Azure Pipelines,
   Jenkins and Buildkite all show it in their test-results view.

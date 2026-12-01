@@ -153,7 +153,7 @@ describe("where to comment", () => {
       GITHUB_API_URL: "https://github.acme.example/api/v3/",
     } as NodeJS.ProcessEnv);
 
-    expect(target?.api).toBe("https://github.acme.example/api/v3");
+    expect(target && "api" in target ? target.api : undefined).toBe("https://github.acme.example/api/v3");
   });
 
   it("is null on a branch push, which has nowhere to comment", () => {
