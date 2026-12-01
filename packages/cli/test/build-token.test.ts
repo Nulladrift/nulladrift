@@ -99,3 +99,49 @@ describe("getting a token for one reading's bytes", () => {
     expect(asked).toEqual([]);
   });
 });
+
+/*
+ * Buildkite and CircleCI mint inside the job through their agents' own commands, so a test stands
+ * in for the command; Bitbucket hands the step a token it minted before the step ran.
+ */
+describe("build tokens from more CI providers", () => {
+  const JWT = "eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ4In0.c2ln";
+  const calls: Array<[string, string[]]> = [];
+  const run = (output: string | Error) => async (command: string, args: string[]) => {
+    calls.push([command, args]);
+    if (output instanceof Error) throw output;
+    return `${output}\n`;
+  };
+
+  it("asks the Buildkite agent, for the audience, and can sign a reading's bytes", async () => {
+    calls.length = 0;
+    expect(await acquireBuildToken({ env: { BUILDKITE: "true" }, run: run(JWT) })).toEqual({ token: JWT, source: "buildkite" });
+    expect(await acquireReadingToken("https://api.example#sha256:ab", { env: { BUILDKITE: "true" }, run: run(JWT) })).toEqual({ token: JWT, source: "buildkite" });
+    expect(calls).toEqual([
+      ["buildkite-agent", ["oidc", "request-token", "--audience", DEFAULT_AUDIENCE]],
+      ["buildkite-agent", ["oidc", "request-token", "--audience", "https://api.example#sha256:ab"]],
+    ]);
+  });
+
+  it("asks CircleCI with the audience as a claim", async () => {
+    calls.length = 0;
+    expect(await acquireBuildToken({ env: { CIRCLECI: "true", NULLADRIFT_BUILD_AUDIENCE: "https://np.example" }, run: run(JWT) })).toEqual({ token: JWT, source: "circleci" });
+    expect(calls).toEqual([["circleci", ["run", "oidc", "get", "--claims", '{"aud":"https://np.example"}']]]);
+  });
+
+  it("says why when the agent's command is missing, or prints something that is not a token", async () => {
+    const missing = Object.assign(new Error("spawn buildkite-agent ENOENT"), { code: "ENOENT" });
+    expect(await acquireBuildToken({ env: { BUILDKITE: "true" }, run: run(missing) })).toEqual({ hint: expect.stringMatching(/not on this job's PATH/) });
+    expect(await acquireBuildToken({ env: { CIRCLECI: "true" }, run: run("Error: OIDC is not enabled for this project") })).toEqual({ hint: "CircleCI returned no identity token" });
+  });
+
+  it("takes Bitbucket's step token, and cannot sign a reading's bytes with it", async () => {
+    expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_STEP_OIDC_TOKEN: JWT } })).toEqual({ token: JWT, source: "bitbucket" });
+    expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9" } })).toEqual({ hint: expect.stringMatching(/oidc: true/) });
+    expect(await acquireReadingToken("https://api.example#sha256:ab", { env: { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_STEP_OIDC_TOKEN: JWT } })).toBeUndefined();
+  });
+
+  it("still prefers a token somebody set on purpose", async () => {
+    expect(await acquireBuildToken({ env: { BUILDKITE: "true", NULLADRIFT_ID_TOKEN: "set" }, run: run(JWT) })).toEqual({ token: "set", source: "environment" });
+  });
+});
