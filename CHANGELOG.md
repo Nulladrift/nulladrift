@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.17.0] - 2026-12-01
+
 ### Added
 
 - **`nulladrift run --server <name> -- <command...>`, an observe-only launch wrapper.** A client
@@ -46,7 +50,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 - The builder that turns a listed tool, resource, template or prompt into its lock entry moved
   from the CLI into `@nulladrift/core` (`lock/members`). Digests are unchanged.
-
 ## [0.16.0] - 2026-11-30
 
 ### Added
