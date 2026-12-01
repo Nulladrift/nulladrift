@@ -264,6 +264,41 @@ The log then lists one line per finding in place of the readable report. On a pr
 code scanning needs GitHub Code Security. With 0.13.0, write the report yourself:
 `npx nulladrift@0.13.0 check --sarif > nulladrift.sarif`.
 
+### Other CI systems
+
+`check` runs in any CI that has Node 22, and exits 0 clean, 1 drift, 2 incomplete. Two formats put
+the findings where each CI shows results, with nothing to install:
+
+- **`--junit`**: one test case per server, failed on drift or a forbidden capability, errored when
+  it could not be read. Every CI has a test-results view that reads it.
+- **`--code-quality`**: GitLab's Code Quality format, shown in the merge request on every tier,
+  with each finding pointing at its server's line in `mcp.lock`.
+
+```yaml
+# GitLab CI
+nulladrift:
+  script:
+    - npx nulladrift@0.18.0 check --code-quality > gl-code-quality.json || status=$?
+    - npx nulladrift@0.18.0 check --junit > nulladrift.xml || true
+    - exit ${status:-0}
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality.json
+      junit: nulladrift.xml
+```
+
+| CI | Where `--junit` goes |
+|---|---|
+| GitLab | `artifacts: reports: junit:` (above) |
+| CircleCI | `store_test_results: { path: nulladrift.xml }` |
+| Azure Pipelines | `PublishTestResults@2` with `testResultsFormat: JUnit` |
+| Jenkins | `junit 'nulladrift.xml'`; the Warnings NG plugin also reads `--sarif` |
+| Buildkite | the `junit-annotate` plugin, or a Test Engine upload |
+
+Azure Pipelines with GitHub Advanced Security also takes `--sarif` through its
+`AdvancedSecurity-Publish` task.
+
 ### Show that a repository is pinned
 
 [![MCP pinned by nulladrift][pinned]](https://nulladrift.com)
@@ -775,6 +810,10 @@ where a flag does the same job the flag wins.
 | `NULLADRIFT_ID_TOKEN` | `push` | A CI identity token the pipeline minted for this job, which proves which build sent the reading. GitLab mints one into it with `id_tokens` (above); any CI that can mint an OpenID Connect token can set it. GitHub Actions needs nothing here: `push` asks for one itself when the job has `id-token: write`. |
 | `NULLADRIFT_BUILD_AUDIENCE` | `push` | The audience `push` asks GitHub to mint that token for. Defaults to `nulladrift`; change it only together with the control plane's setting of the same name. When set, it also takes the place of the control plane's address in the reading token's audience, which the control plane accepts because it is configured with the same value. Empty counts as unset, so `${{ vars.X }}` for an unset variable falls back to the default. |
 | `GITHUB_TOKEN` | `check --comment` | Lets `check` post its findings on the pull request under review. In GitHub Actions pass `${{ secrets.GITHUB_TOKEN }}` to the step, with `pull-requests: write`. Without it, `--comment` posts nothing and says so. |
+| `NULLADRIFT_GITLAB_TOKEN` | `check --comment` | A GitLab token with the `api` scope (a project access token, Reporter or above), for merge request comments from GitLab CI, or from CircleCI, Buildkite or Jenkins building a GitLab merge request. GitLab's own `CI_JOB_TOKEN` cannot write notes. `NULLADRIFT_GITLAB_API_URL` points at a self-managed instance when CI does not say. |
+| `NULLADRIFT_BITBUCKET_TOKEN` | `check --comment` | A Bitbucket access token with `pullrequest:write`, for pull request comments from Bitbucket Pipelines, CircleCI, Buildkite or Jenkins. |
+| `SYSTEM_ACCESSTOKEN` | `check --comment` | Azure Pipelines' own token, for comments on an Azure Repos pull request. Map it into the step (`env: { SYSTEM_ACCESSTOKEN: $(System.AccessToken) }`) and give the build service Contribute to pull requests. |
+| `NULLADRIFT_GITHUB_TOKEN` | `check --comment` | A GitHub token for pull request comments from a CI other than GitHub Actions (CircleCI, Buildkite, Jenkins, Azure Pipelines on a GitHub repository). `NULLADRIFT_GITHUB_API_URL` for GitHub Enterprise Server. |
 | `NULLADRIFT_PYPI_URL` | `init`, `check` | The PyPI JSON API used to record what a Python server runs. Defaults to `https://pypi.org/pypi`; point it at a mirror or an internal proxy. |
 | `NULLADRIFT_DOCS_URL` | `check --sarif` | Where each finding's "learn more" link points. Unset in this build, so SARIF findings carry no link rather than one that 404s. |
 | `NULLADRIFT_TELEMETRY_ENDPOINT` | `telemetry` | Where opt-in drift counts are sent. No collector is configured in this build; see above. |
