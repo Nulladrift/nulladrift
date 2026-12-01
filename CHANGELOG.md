@@ -35,8 +35,8 @@ Nothing yet.
   run a copy the pull request commits to `node_modules`, or fetch one from a registry its `.npmrc`
   names. The Azure task also keeps the secrets the agent hands it (`SECRET_*`, `ENDPOINT_AUTH_*`
   and the rest) out of the environment of nulladrift and every server it starts, and runs
-  nothing through a shell. Each needs 0.19.0 or later, and is published separately on its
-  platform; `integrations/README.md` says how.
+  nothing through a shell. Each needs 0.19.0 or later. None is published on its platform
+  yet; `integrations/README.md` says how each will be.
 
 - **Signed readings from Buildkite, CircleCI and Bitbucket Pipelines.** `push` asks
   `buildkite-agent oidc request-token` or `circleci run oidc get` for a token, and on both also for
@@ -44,7 +44,7 @@ Nothing yet.
   well as the build. Bitbucket's step token is never sent unasked, because its default audience is
   the workspace, which other relying parties such as an AWS role trust: add this control plane's
   audience in the step (`oidc: audiences:`) and hand it over in `NULLADRIFT_ID_TOKEN`. Each needs a
-  control plane that knows the provider (nulladrift-app, next release).
+  control plane that knows the provider: control plane 0.5.0, released the same day.
 
 - **`check --comment` on GitLab, Bitbucket and Azure Repos**, and from CircleCI, Buildkite and
   Jenkins on whichever host the pull request lives. One comment per pull request, updated in
@@ -69,6 +69,8 @@ Nothing yet.
 - Server configs can no longer name Azure Pipelines' secret variables (`SECRET_*`,
   `ENDPOINT_AUTH_*`, `SECUREFILE_TICKET_*`, `VSTS_TASKVARIABLE_*`); like other run credentials,
   they are refused before a server is contacted.
+- Server configs can no longer name `INPUT_TOKEN`, the GitHub Action's copy of the collector token
+  (from 0.13.0).
 - Server text that would start an Azure Pipelines logging command (`##vso[`, `##[`) is escaped
   wherever it is printed, as `::` already was for GitHub Actions.
 - `--comment`: Buildkite comments on the pipeline's repository, never a fork's; a GitLab token goes
@@ -117,8 +119,7 @@ clients compare every argument.
   their warnings; and remember a bounded number of hashes of what they reported.
 - `policy.credentials` refuses more pasted secrets as variable names: long hex runs (Twilio,
   Datadog, Shopify after `shpat_`) and base32 seeds.
-- Server configs can no longer name `INPUT_TOKEN`, the GitHub Action's copy of the collector token
-  (0.13.0).
+
 ## [0.18.0] - 2026-12-01
 
 ### Added
