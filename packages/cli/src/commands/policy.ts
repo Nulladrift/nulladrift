@@ -8,8 +8,9 @@
  * in the path. `check` compares a deployed copy with what the lock approves, for the repository
  * the policies are kept in.
  */
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { randomBytes } from "node:crypto";
+import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   comparePolicy,
   generatePolicies,
@@ -175,6 +176,39 @@ function printNotes(title: string, notes: PolicyNote[]): void {
   }
 }
 
+/** A path `policy export` would write through, which a checkout can commit as a symbolic link. */
+class LinkRefused extends Error {}
+
+/**
+ * Writes `target`, refusing a symbolic link at it or at any directory between `base` and it.
+ *
+ * The output folder sits in the checkout by default, and a pull request can commit any part of it
+ * as a link: `nulladrift-policy/cursor/dashboard-allowlist.txt` pointing at `.git/config` turned an
+ * export into a write of the lock's text there, run by the next `git status`. Directories are
+ * checked with `lstat` and created one at a time; the file is written new, beside the target with
+ * `wx`, then renamed over it, which replaces a link at the target rather than following it.
+ */
+async function writeUnlinked(base: string, target: string, content: string): Promise<void> {
+  let current = base;
+  const parts = relative(base, target).split(sep);
+  for (const [index, part] of parts.entries()) {
+    current = join(current, part);
+    const info = await lstat(current).catch(() => undefined);
+    if (info?.isSymbolicLink()) throw new LinkRefused(current);
+    const last = index === parts.length - 1;
+    if (!last && info === undefined) await mkdir(current);
+    else if (!last && !info!.isDirectory()) throw new Error(`${current} exists and is not a directory`);
+  }
+  const temporary = join(dirname(target), `.${basename(target)}.${randomBytes(6).toString("hex")}.tmp`);
+  await writeFile(temporary, content, { encoding: "utf8", flag: "wx" });
+  try {
+    await rename(temporary, target);
+  } catch (error) {
+    await unlink(temporary).catch(() => undefined);
+    throw error;
+  }
+}
+
 async function runExport(options: PolicyOptions): Promise<ExitCode> {
   const clients = clientsFrom(options.client, "export");
   if (typeof clients === "string") {
@@ -195,18 +229,30 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
   const digest = policyDigest(input);
 
   const outDir = resolve(options.projectRoot, options.out ?? DEFAULT_POLICY_DIR);
-  const existing = await stat(outDir).catch(() => undefined);
-  if (existing !== undefined && !existing.isDirectory()) {
-    process.stderr.write(`${red(`${outDir} exists and is not a directory.`)}\n`);
-    return EXIT_INCOMPLETE;
-  }
+  /*
+   * Inside the project, every directory from its root down is checked: the checkout is the pull
+   * request's. A folder named outside it is the person's own choice, made on their machine, and is
+   * created as given; only what is below it is checked.
+   */
+  const fromRoot = relative(options.projectRoot, outDir);
+  const inProject = fromRoot === "" || (!fromRoot.startsWith("..") && !isAbsolute(fromRoot));
+  const base = inProject ? resolve(options.projectRoot) : outDir;
+  if (!inProject) await mkdir(outDir, { recursive: true });
   const written: string[] = [];
-  // Every path is a fixed one per client (see PolicyFile), so nothing here is named by the lock.
-  for (const file of [...output.files, { client: clients[0]!, path: "README.md", content: README(digest, clients, options.wrap) }]) {
-    const target = join(outDir, file.path);
-    await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, file.content, "utf8");
-    written.push(target);
+  try {
+    // Every path is a fixed one per client (see PolicyFile), so nothing here is named by the lock.
+    for (const file of [...output.files, { client: clients[0]!, path: "README.md", content: README(digest, clients, options.wrap) }]) {
+      const target = join(outDir, file.path);
+      await writeUnlinked(base, target, file.content);
+      written.push(target);
+    }
+  } catch (error) {
+    const message =
+      error instanceof LinkRefused
+        ? `${relative(options.projectRoot, error.message) || error.message} is a symbolic link, and policy export does not write through one: a checkout can commit a link there to send the files anywhere. Remove it, or pass --out.`
+        : (error as Error).message;
+    process.stderr.write(`${red(visibleControls(message))}\n`);
+    return EXIT_INCOMPLETE;
   }
 
   const failing = options.strict && (input.skipped.length > 0 || output.notes.some((note) => note.partial !== true) || floating.length > 0);

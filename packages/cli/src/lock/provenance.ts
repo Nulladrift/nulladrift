@@ -369,6 +369,8 @@ export function floatingRequest(reference: ArtifactReference, provenance: Locked
 // ----------------------------------------------------------------------------------- resolving
 
 export const NPM_PUBLIC = "https://registry.npmjs.org";
+/** PyPI's JSON API, which the resolver reads a release from. */
+export const PYPI_JSON_API = "https://pypi.org/pypi";
 
 /** An environment variable as npm reads it: `npm_config_registry` in any case. */
 export function npmEnv(env: Record<string, string | undefined>, name: string): string | undefined {
@@ -384,6 +386,12 @@ export function resolverNpmRegistry(env: Record<string, string | undefined> = pr
 
 export interface ResolveOptions {
   timeoutMs?: number;
+  /**
+   * The npm registry and PyPI index to ask, in place of the auditor's environment. `run` sets both:
+   * its environment is the server's, which the server's config chooses.
+   */
+  npmRegistry?: string;
+  pypiIndex?: string;
   /** Swappable for tests, which must not depend on a public registry being up. */
   fetch?: typeof fetch;
 }
@@ -415,7 +423,7 @@ async function resolveNpm(reference: ArtifactReference, options: ResolveOptions)
    * The registry the person running the audit configured, which a mirror or an air-gapped site
    * needs. One the configuration under audit picks is not asked: see `fetchedElsewhere`.
    */
-  const registry = resolverNpmRegistry();
+  const registry = (options.npmRegistry ?? resolverNpmRegistry()).replace(/\/+$/, "");
   const body = (await getJson(`${registry}/${reference.name.replace("/", "%2F")}/${encodeURIComponent(asked)}`, options)) as
     | { version?: unknown; dist?: { integrity?: unknown; shasum?: unknown } }
     | undefined;
@@ -437,7 +445,7 @@ async function resolveNpm(reference: ArtifactReference, options: ResolveOptions)
 async function resolvePypi(reference: ArtifactReference, options: ResolveOptions): Promise<LockedProvenance | undefined> {
   if (reference.requested !== undefined && !PYPI_EXACT.test(reference.requested)) return undefined;
 
-  const base = (process.env["NULLADRIFT_PYPI_URL"] ?? "https://pypi.org/pypi").replace(/\/+$/, "");
+  const base = (options.pypiIndex ?? process.env["NULLADRIFT_PYPI_URL"] ?? PYPI_JSON_API).replace(/\/+$/, "");
   const url = reference.requested ? `${base}/${reference.name}/${encodeURIComponent(reference.requested)}/json` : `${base}/${reference.name}/json`;
   const body = (await getJson(url, options)) as
     | { info?: { version?: unknown }; urls?: Array<{ filename?: unknown; packagetype?: unknown; digests?: { sha256?: unknown } }> }

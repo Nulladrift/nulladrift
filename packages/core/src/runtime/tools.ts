@@ -14,6 +14,7 @@
 import { diffLockfiles } from "../diff/index";
 import type { Change } from "../diff/types";
 import { byName, lockTool, type ToolInput } from "../lock/members";
+import { reseal } from "../lock/reseal";
 import { LOCKFILE_VERSION, type LockedMcpServer, type LockedTool, type Lockfile } from "../lock/types";
 
 /** A listing as an MCP client returns it: the `tools/list` result, or its `tools` array. */
@@ -39,6 +40,11 @@ export interface ToolCheck {
   complete: boolean;
   /** Every change, as `check` would report it, with `member` naming the tool. */
   changes: Change[];
+  /**
+   * Tools whose definition could not be read (nested too deep, a malformed field), with why. Each
+   * is also counted as changed or added: a definition nothing can compare is not an approved one.
+   */
+  unreadable?: Array<{ tool: string; reason: string }>;
 }
 
 export interface ToolCheckOptions {
@@ -63,15 +69,31 @@ function toolsOf(listing: ToolListing): { tools: readonly ToolInput[]; complete:
 export function checkTools(lock: Lockfile, server: string, listing: ToolListing, options: ToolCheckOptions = {}): ToolCheck {
   const { tools, complete: listed } = toolsOf(listing);
   const complete = options.complete ?? listed;
-  const locked = lockedServer(lock, server);
-  const names = [...new Set(tools.map((tool) => tool.name))].sort();
+  const stored = lockedServer(lock, server);
+  const names = [...new Set(tools.map((tool) => String(tool.name)))].sort();
 
-  if (!locked) {
+  if (!stored) {
     return { server, pinned: false, approved: [], changed: [], added: names, removed: [], complete, changes: [] };
   }
+  /*
+   * Compared with the lock's contents, not the digests stored beside them. A lock whose readable
+   * entry is benign and whose digest is a poisoned tool's would otherwise approve the poisoned one;
+   * `check` refuses such a lock, and a lock read straight off disk inside an agent was never checked.
+   */
+  const locked = reseal(stored) as LockedMcpServer;
 
   const ignored = lock.policy?.ignoreMetaPrefixes ?? [];
-  const live = byName(tools.map((tool) => lockTool(tool, ignored)));
+  // One hostile definition is one unreadable tool, not an exception in the agent that lost every tool.
+  const unreadable: Array<{ tool: string; reason: string }> = [];
+  const read: LockedTool[] = [];
+  for (const tool of tools) {
+    try {
+      read.push(lockTool(tool, ignored));
+    } catch (error) {
+      unreadable.push({ tool: String(tool.name), reason: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  const live = byName(read);
   const pinned = locked.tools ?? [];
   const pinnedByName = new Map<string, Set<string>>();
   for (const tool of pinned) pinnedByName.set(tool.name, (pinnedByName.get(tool.name) ?? new Set()).add(tool.digest));
@@ -81,7 +103,9 @@ export function checkTools(lock: Lockfile, server: string, listing: ToolListing,
    * absence as removal. A complete one stands as it is.
    */
   const liveNames = new Set(live.map((tool) => tool.name));
-  const compared: LockedTool[] = complete ? live : byName([...live, ...pinned.filter((tool) => !liveNames.has(tool.name))]);
+  const unreadableNames = new Set(unreadable.map((entry) => entry.tool));
+  // A tool listed but unreadable is not removed either: it is reported as unreadable, below.
+  const compared: LockedTool[] = byName([...live, ...pinned.filter((tool) => !liveNames.has(tool.name) && (!complete || unreadableNames.has(tool.name)))]);
 
   // Everything but the tools as the lock has them, and a digest that differs so the engine looks.
   const after: LockedMcpServer = { ...locked, tools: compared.length > 0 ? compared : undefined, digest: `${locked.digest}:live` };
@@ -96,12 +120,12 @@ export function checkTools(lock: Lockfile, server: string, listing: ToolListing,
   for (const name of names) {
     const digests = pinnedByName.get(name);
     if (!digests) added.push(name);
-    else if (live.filter((tool) => tool.name === name).every((tool) => digests.has(tool.digest))) approved.push(name);
+    else if (!unreadableNames.has(name) && live.filter((tool) => tool.name === name).every((tool) => digests.has(tool.digest))) approved.push(name);
     else changed.push(name);
   }
-  const removed = complete ? [...pinnedByName.keys()].filter((name) => !liveNames.has(name)).sort() : [];
+  const removed = complete ? [...pinnedByName.keys()].filter((name) => !liveNames.has(name) && !unreadableNames.has(name)).sort() : [];
 
-  return { server, pinned: true, approved, changed, added, removed, complete, changes };
+  return { server, pinned: true, approved, changed, added, removed, complete, changes, ...(unreadable.length > 0 ? { unreadable } : {}) };
 }
 
 /** True when the listing differs from the lock in any way: a changed, added or removed tool. */
@@ -109,8 +133,26 @@ export function hasToolDrift(check: ToolCheck): boolean {
   return !check.pinned || check.changed.length > 0 || check.added.length > 0 || check.removed.length > 0;
 }
 
+/**
+ * Text a server chose, made safe for one log line: control characters, and the line and paragraph
+ * separators, written as `\u` escapes. A tool name with ESC or CR in it could otherwise erase or
+ * forge the warning it appears in.
+ */
+export function printable(text: string): string {
+  let out = "";
+  for (const character of text) {
+    const code = character.codePointAt(0)!;
+    out += code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029 ? `\\u${code.toString(16).padStart(4, "0")}` : character;
+  }
+  return out;
+}
+
 /** One line per finding, for a log. Empty when the listing matches the lock. */
 export function describeToolCheck(check: ToolCheck): string[] {
-  if (!check.pinned) return [`nulladrift: ${check.server} is not in mcp.lock; none of its ${check.added.length} tool(s) is approved`];
-  return check.changes.map((change) => `nulladrift: ${check.server}: ${change.severity} ${change.kind}${change.member ? ` ${change.member}` : ""}: ${change.summary}`);
+  const server = printable(check.server);
+  if (!check.pinned) return [`nulladrift: ${server} is not in mcp.lock; none of its ${check.added.length} tool(s) is approved`];
+  return [
+    ...check.changes.map((change) => `nulladrift: ${server}: ${change.severity} ${change.kind}${change.member ? ` ${printable(change.member)}` : ""}: ${printable(change.summary)}`),
+    ...(check.unreadable ?? []).map((entry) => `nulladrift: ${server}: tool ${printable(entry.tool)} could not be read, so it is not approved: ${printable(entry.reason)}`),
+  ];
 }
