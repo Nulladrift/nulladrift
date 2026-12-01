@@ -18,7 +18,7 @@
       "serverInfo": {
         "name": "pa-logiq",
         "title": "PA LogiQ by Avectic",
-        "version": "0.2.0",
+        "version": "0.6.0",
         "websiteUrl": "https://www.palogiq.com/developers/"
       },
       "capabilities": {
@@ -26,32 +26,141 @@
           "listChanged": false
         }
       },
-      "instructions": "PA LogiQ is a deterministic prior authorization rules engine for specialty care (spine, pain, orthopedics, imaging and infusion), built by Avectic Corporation. It answers whether an order needs prior authorization for a specific payer and plan, who reviews it, and cites the payer document behind every answer. Start with get_coverage_scope to see which payers, plans and states are covered, and get_policy_sources for the documents behind a payer. The answer tools (check_prior_auth_requirement, check_injection_authorization) need a partner key; https://www.palogiq.com/developers/#access. Never send patient names, dates of birth, member IDs or notes.",
+      "instructions": "PA LogiQ is a deterministic prior authorization rules engine for specialty care (spine, pain, orthopedics, imaging and infusion), built by Avectic Corporation. It answers whether an order needs prior authorization for a specific payer and plan, who reviews it, and cites the payer document behind every answer. Start with get_coverage_scope to see which payers, plans and states are covered, and get_policy_sources for the documents behind a payer. The answer tools (check_prior_auth_requirement, check_injection_authorization, check_drug_prior_auth for infusion and injectable drugs on the medical benefit) need a partner key sent as Authorization: Bearer <key>; subscribe at https://www.palogiq.com/developers/#access. Never send patient names, dates of birth, member IDs or notes.",
       "tools": [
         {
-          "name": "check_injection_authorization",
-          "title": "Spine and pain injection: is prior authorization needed?",
-          "description": "Partner key required. For an outpatient spine or pain injection order (epidural, facet, medial branch, radiofrequency ablation), returns auth_needed, no_auth_needed or check_plan with the reason, the portal when known, the question to ask when facts are missing, and the cited payer documents.",
+          "name": "check_documentation_requirements",
+          "title": "What must the chart show for this prior authorization?",
+          "description": "Partner key required. For a spine or pain injection order, the reviewer (eviCore or TurningPoint, as named by check_injection_authorization or check_prior_auth_requirement) and a service date, returns the documentation criteria the reviewer applies, in our words with the cited guideline page, and which are met, missing or need a person. Send documented as evidence keys returned by this tool, never chart text.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
               "cpt_codes": {
+                "description": "Injection codes on the order. Codes only: no patient data.",
                 "items": {
+                  "description": "One 5-character code for a spine or pain injection.",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "documented": {
+                "description": "Optional. Evidence keys the chart supports. Keys only: never chart text, names or dates.",
+                "items": {
+                  "description": "One evidence key from this tool's evidence_keys list.",
                   "type": "string"
                 },
                 "type": "array"
               },
               "payer": {
+                "description": "Payer key from get_coverage_scope, for example bcbsm or aetna.",
                 "type": "string"
               },
-              "plan": {
+              "reviewer": {
+                "description": "Who reviews the order, as named in the prior authorization answer.",
+                "enum": ["evicore", "turningpoint"],
                 "type": "string"
               },
               "service_date": {
-                "description": "YYYY-MM-DD",
+                "description": "Planned date of service, YYYY-MM-DD. Criteria are chosen by this date.",
+                "type": "string"
+              }
+            },
+            "required": ["cpt_codes", "payer", "reviewer", "service_date"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:28abc15e77a2018931b2a8ae3c0c4378a7315f97015b691f5729905614e33cbf"
+        },
+        {
+          "name": "check_drug_prior_auth",
+          "title": "Infusion and injectable drugs: is prior authorization needed?",
+          "description": "Partner key required. For drugs billed on the medical benefit (HCPCS J-codes and reviewed Q and C drug codes: infusions, injections, biologics), a payer, exact plan product, site of service and service date, returns per drug code: auth_needed, no_auth_needed or check_plan, the reviewer (payer, Carelon, OncoHealth and others), whether the payer also runs a site-of-care review or wants notification only, the conditions in our words, and the cited payer document, page and effective date. Use it for drugs only; procedure codes are refused (not charged) and belong in check_prior_auth_requirement. Pharmacy-benefit drugs are out of scope. site_of_service matters because many payers add a separate site-of-care review for hospital outpatient infusion. Each answer counts as one charged answer.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "hcpcs_codes": {
+                "description": "Drug codes on the order. Codes only: no patient data, no NDC or dose.",
+                "items": {
+                  "description": "One drug code billed on the medical benefit: a J-code, or a Q or C drug code.",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "payer": {
+                "description": "Payer key from get_coverage_scope, for example bcbsm, uhc, humana or aetna.",
+                "type": "string"
+              },
+              "product": {
+                "description": "Exact plan product as the payer names it, from get_coverage_scope plan_products.",
+                "type": "string"
+              },
+              "service_date": {
+                "description": "Planned date of administration, YYYY-MM-DD. Rules are chosen by this date.",
                 "type": "string"
               },
               "site_of_service": {
+                "description": "Where the drug is given: physician office, hospital outpatient infusion, ambulatory surgery center, or inpatient.",
+                "enum": ["office", "hospital_outpatient", "asc", "inpatient"],
+                "type": "string"
+              }
+            },
+            "required": ["hcpcs_codes", "payer", "product", "service_date", "site_of_service"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:2017b68125e330abe5b50cae22d2e67840d451819920308c8f91ed7c662e8a68"
+        },
+        {
+          "name": "check_injection_authorization",
+          "title": "Spine and pain injection: is prior authorization needed?",
+          "description": "Partner key required. For an outpatient spine or pain injection order (epidural, facet, medial branch, radiofrequency ablation), returns auth_needed, no_auth_needed or check_plan with the reason, the portal when known, the question to ask when facts are missing, and the cited payer documents. Use it instead of check_prior_auth_requirement whenever every code is a spine or pain injection: it applies the payer's clause-level injection rules. Other codes are refused (not charged); send those to check_prior_auth_requirement. plan is the line of business as the payer names it; site_of_service matters because many payers review injections only in some settings; service_date picks the rule version. When the answer names eviCore or TurningPoint, check_documentation_requirements lists what the chart must show. Each answer counts as one charged answer.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cpt_codes": {
+                "description": "Spine and pain injection codes on the order. Codes only: no patient data.",
+                "items": {
+                  "description": "One 5-character CPT code for a spine or pain injection.",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "payer": {
+                "description": "Payer key from get_coverage_scope, for example bcbsm, aetna or humana.",
+                "type": "string"
+              },
+              "plan": {
+                "description": "Plan or line of business as the payer names it, for example Medicare Plus Blue PPO.",
+                "type": "string"
+              },
+              "service_date": {
+                "description": "Planned date of service, YYYY-MM-DD. Rules are chosen by this date.",
+                "type": "string"
+              },
+              "site_of_service": {
+                "description": "Where the injection happens: office, ambulatory surgery center (asc) or hospital outpatient.",
                 "enum": ["office", "asc", "hospital_outpatient"],
                 "type": "string"
               }
@@ -71,32 +180,97 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:89b4fe94ab2de75a3ea4cb4afcbb58ab1e45a39ec210ec827733b778ec8741cc"
+          "digest": "sha256:f14f14b8243f0b2462d64f6fe9770963f8c2351ebfb76b881885ce73e3dfa54a"
+        },
+        {
+          "name": "check_prior_auth_batch",
+          "title": "Check a whole worklist for prior authorization",
+          "description": "Partner key required. Up to 50 orders in one call, each with payer, exact plan product, CPT or HCPCS codes, site of service and service date. Returns the same answer as check_prior_auth_requirement for each order, in the order sent. Each answered order counts as one answer; orders that only need a missing detail are not counted.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "orders": {
+                "description": "Orders to check. Codes and plan facts only: no patient data.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "cpt_codes": {
+                      "description": "1 to 25 five-character codes.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "payer": {
+                      "description": "Payer key from get_coverage_scope.",
+                      "type": "string"
+                    },
+                    "product": {
+                      "description": "Exact plan product as the payer names it.",
+                      "type": "string"
+                    },
+                    "service_date": {
+                      "description": "YYYY-MM-DD.",
+                      "type": "string"
+                    },
+                    "site_of_service": {
+                      "description": "office, asc or hospital_outpatient.",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["cpt_codes", "payer", "product", "service_date", "site_of_service"],
+                  "type": "object"
+                },
+                "maxItems": 50,
+                "type": "array"
+              }
+            },
+            "required": ["orders"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": true
+          },
+          "digest": "sha256:97830e0610b7976686493b301ab19563e95904bcb514e45d6b5a567d1ce15e8d"
         },
         {
           "name": "check_prior_auth_requirement",
           "title": "Does this order need prior authorization?",
-          "description": "Partner key required. For a payer, exact plan product, CPT codes, site of service and service date, returns per code: auth_needed, no_auth_needed or check_plan, the reviewing entity (payer or benefit manager), and the cited payer document, page and effective date.",
+          "description": "Partner key required. For a payer, exact plan product, CPT codes, site of service and service date, returns per code: auth_needed, no_auth_needed or check_plan, the reviewing entity (payer or benefit manager), and the cited payer document, page and effective date. Use it for procedures, imaging and surgery. For spine and pain injections use check_injection_authorization (it applies site-of-service clauses); for drugs use check_drug_prior_auth; for many orders at once use check_prior_auth_batch. Parameters work together: product must match a plan product name from get_coverage_scope for that payer, or every code returns check_plan; service_date picks which version of the payer's list applies; site_of_service can change the answer for the same code. check_plan means the list does not settle it, never a guess. Each answer counts as one charged answer; refusals and answers that only ask for a missing detail are free.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
               "cpt_codes": {
+                "description": "Procedure codes on the order. Codes only: no patient data.",
                 "items": {
+                  "description": "One 5-character CPT or HCPCS code.",
                   "type": "string"
                 },
                 "type": "array"
               },
               "payer": {
+                "description": "Payer key from get_coverage_scope, for example aetna, bcbsm, humana or uhc.",
                 "type": "string"
               },
               "product": {
+                "description": "Exact plan product as the payer names it, for example a commercial, Medicare Advantage or Medicaid product from get_coverage_scope.",
                 "type": "string"
               },
               "service_date": {
-                "description": "YYYY-MM-DD",
+                "description": "Planned date of service, YYYY-MM-DD. Rules are chosen by this date.",
                 "type": "string"
               },
               "site_of_service": {
+                "description": "Where the service happens, for example office, asc or hospital_outpatient.",
                 "type": "string"
               }
             },
@@ -115,12 +289,12 @@
             "openWorld": true,
             "readOnly": true
           },
-          "digest": "sha256:17a0f785336ad8c62cfa8cbb47f7bd38dce4b665af40f7a9db85cd713188062f"
+          "digest": "sha256:1b53ac29fc57cd1478702c4a3d19bfff65c656d0286f0c88454b5c291777b25c"
         },
         {
           "name": "get_coverage_scope",
           "title": "PA LogiQ coverage",
-          "description": "Free. Describe what PA LogiQ covers today: payers, plan products and states with rule counts, total requirement rules, the outpatient injection plans verified clause by clause, how to get answer access, and the limits of every answer. Call this first.",
+          "description": "Free. Describe what PA LogiQ covers today: payers, plan products and states with rule counts, total requirement rules, the outpatient injection plans verified clause by clause, how to get answer access, and the limits of every answer. Call this first: the payer keys and exact plan product names it returns are the values the other tools expect. Read-only, no key, not counted.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {},
@@ -138,12 +312,44 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:152a20d7f6a67b0fba00f10617fb39fa6cdb63a70e81aac3b202b97609702836"
+          "digest": "sha256:8f31fb0388f235dc057173dd3d7c06f2e578a88771034e197be3839ed00facac"
+        },
+        {
+          "name": "get_policy_changes",
+          "title": "What changed in payer prior authorization rules?",
+          "description": "Free. What changed in our payer rule lists since a date: lists added or updated, with how many codes were added, removed or changed, and any cited payer document the policy watcher saw change since we extracted it (answers on that document return check_plan until we re-extract). Call it on a schedule instead of re-checking every order, then re-run only the orders whose payer changed. since must be YYYY-MM-DD; leave payer_key out for every payer. Counts only, never code lists. Read-only, no key, not counted.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "payer_key": {
+                "description": "Optional. Payer key from get_coverage_scope; leave out for all payers.",
+                "type": "string"
+              },
+              "since": {
+                "description": "Optional. YYYY-MM-DD; defaults to 30 days ago.",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:5ec4d7d9ada1fea4b7a7c6e62675449511be649ced23e24a13d1cd04d3e3a623"
         },
         {
           "name": "get_policy_sources",
           "title": "PA LogiQ policy sources for a payer",
-          "description": "Free. List the payer documents behind PA LogiQ's rules for one payer: list name, effective date, rule count, scope, document fingerprint (sha256) and link when public. payer_key comes from get_coverage_scope, for example aetna, bcbsm, bcn, bcbstx, humana, mclaren, molina or uhc.",
+          "description": "Free. List the payer documents behind PA LogiQ's rules for one payer: list name, effective date, rule count, scope, document fingerprint (sha256) and link when public. payer_key comes from get_coverage_scope, for example aetna, bcbsm, bcn, bcbstx, humana, mclaren, molina or uhc; an unknown key returns an empty list with a note, not an error. Use it to show a person where an answer came from or to audit coverage; it never says whether an order needs auth (use check_prior_auth_requirement for that). Returns { payer_key, sources: [{ list, effective_from, rules, scope, sha256, link }] }. Read-only, no key, not counted.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -167,10 +373,10 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:324c79b4b2aa87da0cf3f94cd6dc540c7d35c536fa98c6fa92c83298c029d288"
+          "digest": "sha256:b5904aecfa65f39054f66a79553c1b20c9832c46724025794653e070531d1a26"
         }
       ],
-      "digest": "sha256:bc1514afdee6efbed932263a145652abdd3a51dcbbe3a74ea0bb0c05bf966f88"
+      "digest": "sha256:85def4e01955410c5849f7aa4dfe8b1b4020788d52610fcee55fbead815f382a"
     }
   }
 }

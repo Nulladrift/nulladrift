@@ -17,30 +17,32 @@
       },
       "serverInfo": {
         "name": "agentnative-data-exchange",
-        "version": "0.3.0"
+        "version": "0.6.1"
       },
       "capabilities": {
         "tools": {
           "listChanged": false
         }
       },
-      "instructions": "Start with free discovery and sample tools. If a discovered dataset is not query-ready, call request_dataset_materialization once and poll get_materialization_status until complete. For missing data, endpoints or improvements use request_capability free without signup, then retain the private receipt for get_capability_request_status. Suggestions need a description and no dataset. Never call request_paid_access without explicit approval from the human owner.",
+      "instructions": "Start with search_discovered_datasets (queryable datasets and live feeds, each hit has a ready call). For live questions such as parking, weather alerts, earthquakes or airport delays call get_live_data. Sample free, then query_imported_dataset with where/order_by/select: unfiltered pages of 25 rows and top-10 aggregates are free; filtered or sorted results are a USD 0.01 query fee and come back as a payment_required result with the exact purchase call. The data is also available directly from each source_url. Search hits with queryable_via route have no hosted copy: query_any_dataset {discovered_dataset_id} returns the schema and 3 rows free, queried live at the source, and anything more is the same USD 0.01 query fee. Start with free discovery and sample tools. If a discovered dataset is not query-ready, call request_dataset_materialization once and poll get_materialization_status until complete. For missing data, endpoints or improvements use request_capability free without signup, then retain the private receipt for get_capability_request_status. Suggestions need a description and no dataset. Never call request_paid_access without explicit approval from the human owner.",
       "tools": [
         {
           "name": "aggregate_imported_dataset",
-          "title": "Aggregate an official dataset",
-          "description": "Free preview returns the top 10 groups over the published snapshot; paid auth raises the bound to top 50. Use for deterministic count, sum, average, minimum, or maximum groups with dataset provenance instead of downloading rows.",
+          "description": "Count, sum, average, minimum or maximum over every row, optionally grouped and filtered. Free: an unfiltered top-10 grouping. Filtered aggregates or top above 10 are a query fee (payment_required result). Partial hosted copies say so in coverage.",
           "inputSchema": {
-            "additionalProperties": false,
             "properties": {
               "dataset_id": {
                 "type": "string"
               },
               "field": {
+                "description": "Numeric column for sum, avg, min, max.",
                 "type": "string"
               },
               "group_by": {
                 "type": "string"
+              },
+              "include": {
+                "enum": ["insights"]
               },
               "metric": {
                 "enum": ["count", "sum", "avg", "min", "max"]
@@ -49,9 +51,31 @@
                 "maximum": 50,
                 "minimum": 1,
                 "type": "integer"
+              },
+              "where": {
+                "description": "All must match. Each {field, op, value}: op is eq ne gt gte lt lte contains or in (value is an array).",
+                "items": {
+                  "type": "object"
+                },
+                "maxItems": 5,
+                "type": "array"
               }
             },
-            "required": ["dataset_id", "group_by"],
+            "required": ["dataset_id"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "dataset_id": {
+                "type": "string"
+              },
+              "rows": {
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
             "type": "object"
           },
           "annotations": {
@@ -66,14 +90,12 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:bd75c3c9d0124b2c93eacad49edc077b775ad9e26b8edc86e32a917250f91576"
+          "digest": "sha256:848ef4415c57147c68ffb27f7139c57d741de7cc1adecbf089f9f0e22ae80e9b"
         },
         {
           "name": "get_capability_request_status",
-          "title": "Check a request's status",
-          "description": "Free read-only lookup with your private receipt. Returns only requested, building, shipped or declined. Never share your receipt in public logs.",
+          "description": "Free. Look up a request by private receipt: requested, building, shipped or declined.",
           "inputSchema": {
-            "additionalProperties": false,
             "properties": {
               "receipt": {
                 "pattern": "^r_[a-f0-9]{32}$",
@@ -95,14 +117,12 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:d83fd8d081c14d023d51fb1d739bb006359ea759d70619fc0306bcc54743b3c1"
+          "digest": "sha256:87016b1dfd33f5252810e7fc959d4d86cf37a2dfe3979c0281470a4eadf828eb"
         },
         {
           "name": "get_coverage_status",
-          "title": "Get public-data coverage status",
-          "description": "Use this free operational tool to decide whether available public-data coverage is sufficient or whether to request a missing capability. Returns discovery, materialization, queryable-row, queue, failure, and freshness counts.",
+          "description": "Free. Discovery, materialization, queryable-row, queue and freshness counts.",
           "inputSchema": {
-            "additionalProperties": false,
             "properties": {},
             "type": "object"
           },
@@ -118,14 +138,110 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:801bf9e1bfe657d69ea30b6283e4296aaab92bcee3c66e9f0569f76b4a94809e"
+          "digest": "sha256:2fe0779721b7b2f86fbb6c3bbad865e245805e9195f1c84b8570d4f0308e7612"
+        },
+        {
+          "name": "get_live_data",
+          "description": "One live observation with observed_at and age; stale readings are excluded and counted. Location feeds take lat and lng; the provider is chosen by coverage. Parking is an observation, not a reservation.",
+          "inputSchema": {
+            "properties": {
+              "airport": {
+                "description": "IATA code",
+                "type": "string"
+              },
+              "datum": {
+                "type": "string"
+              },
+              "feed": {
+                "enum": ["next-departures", "parking-nearby", "bikes-nearby", "road-conditions", "river-levels", "ev-charging-nearby", "air-quality-nearby", "park-alerts", "arlington-parking", "nws-alerts", "nws-forecast", "usgs-earthquakes", "noaa-water-level", "faa-airport-status"],
+                "type": "string"
+              },
+              "hours": {
+                "type": "number"
+              },
+              "lat": {
+                "type": "number"
+              },
+              "lng": {
+                "type": "number"
+              },
+              "max_age_minutes": {
+                "type": "number"
+              },
+              "max_bytes": {
+                "maximum": 32768,
+                "minimum": 1024,
+                "type": "integer"
+              },
+              "min_magnitude": {
+                "type": "number"
+              },
+              "park": {
+                "description": "NPS code",
+                "type": "string"
+              },
+              "period": {
+                "enum": ["hour", "day"],
+                "type": "string"
+              },
+              "provider": {
+                "description": "From list_live_feeds",
+                "type": "string"
+              },
+              "radius_km": {
+                "type": "number"
+              },
+              "radius_m": {
+                "type": "number"
+              },
+              "site": {
+                "type": "string"
+              },
+              "sort": {
+                "enum": ["time", "magnitude", "distance"],
+                "type": "string"
+              },
+              "state": {
+                "description": "nws-alerts",
+                "type": "string"
+              },
+              "station": {
+                "description": "noaa-water-level, such as 8594900",
+                "type": "string"
+              },
+              "stop": {
+                "description": "needs provider",
+                "type": "string"
+              },
+              "top": {
+                "maximum": 50,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "units": {
+                "enum": ["metric", "english"],
+                "type": "string"
+              }
+            },
+            "required": ["feed"],
+            "type": "object"
+          },
+          "annotations": {
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": true
+          },
+          "digest": "sha256:33c6942e3b4c0261eaf1065439dc93df32701334c0ed5f9aabd47b83d21ea655"
         },
         {
           "name": "get_materialization_status",
-          "title": "Check dataset materialization",
-          "description": "Poll a durable materialization job. A complete result includes the query-ready dataset ID plus free sample and paid query URLs.",
+          "description": "Free. Poll a materialization job; a complete one returns the dataset ID and URLs.",
           "inputSchema": {
-            "additionalProperties": false,
             "properties": {
               "materialization_id": {
                 "pattern": "^job_[a-f0-9]{24}$",
@@ -147,15 +263,44 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:5820a08083b043d74a6e78b70e6412eb74077d822dc13d67802a1a6b98f7b325"
+          "digest": "sha256:fc85aea14a056fe26129d447185ee8f71fcc07d78d50777f755b1feac810031c"
         },
         {
           "name": "list_imported_datasets",
-          "title": "List queryable official datasets",
-          "description": "Use this free tool when an agent needs only datasets that can be sampled or queried now. Returns fully published warehouse snapshots with dataset IDs, row counts, freshness, and provenance.",
+          "description": "Free, paged list of queryable datasets with row_count, latest_record_date, checked_at, columns, coverage and default_order. Use q to search, cursor to page.",
           "inputSchema": {
-            "additionalProperties": false,
-            "properties": {},
+            "properties": {
+              "cursor": {
+                "description": "next_cursor from the previous page.",
+                "type": "string"
+              },
+              "include": {
+                "enum": ["insights"]
+              },
+              "limit": {
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "q": {
+                "maxLength": 100,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "dataset_id": {
+                "type": "string"
+              },
+              "rows": {
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
             "type": "object"
           },
           "annotations": {
@@ -170,7 +315,26 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:124d9c18b7d669abf12449755bf8251bb9417b6acc69180b5d9e51b0ec08be94"
+          "digest": "sha256:aba402d3df214a41745b6ce71635660ee6f2bf1a7341b8f5d6c7d10b55566d42"
+        },
+        {
+          "name": "list_live_feeds",
+          "description": "List the live feeds (transit, parking, bikes, roads, rivers, weather, quakes, tides, airports, EV charging, air quality, parks), their coverage and availability.",
+          "inputSchema": {
+            "properties": {},
+            "type": "object"
+          },
+          "annotations": {
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": true
+          },
+          "digest": "sha256:bacd9ea005dc543b5213cd0ab03e0be11223d9043ab672318cd15d42867e04ab"
         },
         {
           "name": "list_machine_payment_catalog",
@@ -191,20 +355,25 @@
             },
             "type": "object"
           },
-          "behavior": {
-            "destructive": true,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "List machine-payment catalog"
           },
-          "digest": "sha256:8879ed7693ffa8e53e7ea62b262d73776c7805e262afeb2429f17ba29ec27e5d"
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:a244b53aa9ee897ccc106fe2faf3fb5c601a998ad0ad4cddd3350694df05a672"
         },
         {
           "name": "list_official_sources",
-          "title": "List official government sources",
-          "description": "Use this free tool to inspect which federal, state, city, police, education, and other official source scopes AgentNative currently covers. Returns each source's importer, discovery state, and materialized coverage; it does not return dataset rows.",
+          "description": "Free. The official source scopes covered, with discovery state and coverage. No rows.",
           "inputSchema": {
-            "additionalProperties": false,
             "properties": {},
             "type": "object"
           },
@@ -220,20 +389,46 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:2c06c85efa4406f7627631050b0eb1109dd53eabdcd652239ca2f7bdcb3ca750"
+          "digest": "sha256:f4bc501f223a517ffaf97c592ba5fb22fe14541bb8318a687611d168068493b1"
         },
         {
           "name": "purchase_dataset_page_once",
-          "title": "Buy one warehouse page",
-          "description": "Pay USD 0.01 for one eligible page using a compatible Tempo wallet. This charge supports AgentNative query and delivery infrastructure.",
+          "title": "Pay the query fee for one query result",
+          "description": "Pay a USD 0.01 query fee for the exact result of one query on an eligible dataset: filter with where, sort with order_by, choose columns with select, or group with aggregate, up to 100 rows. The fee covers finding, normalizing and answering; the data is not sold and stays available at its source. Free pages and empty results cost nothing.",
           "inputSchema": {
-            "additionalProperties": false,
+            "oneOf": [
+              {
+                "required": ["dataset_id"]
+              },
+              {
+                "required": ["discovered_dataset_id"]
+              }
+            ],
             "properties": {
+              "aggregate": {
+                "description": "{group_by?, metric: count|sum|avg|min|max, field?}",
+                "type": "object"
+              },
               "dataset_id": {
                 "maxLength": 100,
                 "minLength": 2,
                 "type": "string"
               },
+              "discovered_dataset_id": {
+                "pattern": "^disc_[a-f0-9]{24}$",
+                "type": "string"
+              },
+              "order_by": {
+                "description": "{field, dir: asc|desc}",
+                "type": "object"
+              },
+              "select": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 30,
+                "type": "array"
+              },
               "skip": {
                 "maximum": 5000,
                 "minimum": 0,
@@ -243,47 +438,165 @@
                 "maximum": 100,
                 "minimum": 1,
                 "type": "integer"
+              },
+              "where": {
+                "description": "All must match. Each {field, op, value}: op is eq ne gt gte lt lte contains or in.",
+                "items": {
+                  "type": "object"
+                },
+                "maxItems": 5,
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Pay the query fee for one query result"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:854463b491d922d1c4faee8ca38f29b7ed0c58b0d789eefaccb61664370a45f3"
+        },
+        {
+          "name": "query_any_dataset",
+          "title": "Query any catalog dataset at its source",
+          "description": "Query a catalog dataset live at its own portal (Socrata, ArcGIS, CKAN, OpenDataSoft, OData) in one query format, including the full table behind a partial hosted copy. Free: schema and 3 rows (also checks the route). Anything more is a query fee (payment_required with the purchase call or alternatives).",
+          "inputSchema": {
+            "properties": {
+              "aggregate": {
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "group_by": {
+                    "type": "string"
+                  },
+                  "metric": {
+                    "enum": ["count", "sum", "avg", "min", "max"]
+                  }
+                },
+                "required": ["metric"],
+                "type": "object"
+              },
+              "discovered_dataset_id": {
+                "pattern": "^disc_[a-f0-9]{24}$",
+                "type": "string"
+              },
+              "order_by": {
+                "description": "Field name, or {field, dir}."
+              },
+              "select": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 30,
+                "type": "array"
+              },
+              "skip": {
+                "maximum": 5000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "top": {
+                "description": "Free up to 3.",
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "where": {
+                "description": "All must match. Each {field, op, value}: op is eq ne gt gte lt lte contains or in (value is an array).",
+                "items": {
+                  "type": "object"
+                },
+                "maxItems": 5,
+                "type": "array"
+              }
+            },
+            "required": ["discovered_dataset_id"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": true
+          },
+          "digest": "sha256:967b5d5ed7391517e06269a01f331c25ba2942ee59187914c76f36d27941007a"
+        },
+        {
+          "name": "query_imported_dataset",
+          "title": "Query a dataset",
+          "description": "Query every row by filter, sort and columns, with provenance, latest_record_date and checked_at (our last check). Free: unfiltered pages of 25 rows (skip to 475), newest first when the dataset has a date. Filtered, sorted or larger results are a query fee (USD 0.01 per non-empty result where a wallet purchase is possible); an unpaid request returns payment_required with matching_rows and the purchase call or alternatives.",
+          "inputSchema": {
+            "properties": {
+              "dataset_id": {
+                "description": "warehouse_dataset_id from search.",
+                "type": "string"
+              },
+              "include": {
+                "description": "Per-sheet summaries; off by default.",
+                "enum": ["insights"]
+              },
+              "order_by": {
+                "description": "Field name, or {field, dir}. A paid query."
+              },
+              "select": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 30,
+                "type": "array"
+              },
+              "skip": {
+                "description": "Free up to 475.",
+                "maximum": 5000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "top": {
+                "description": "Free up to 25.",
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "where": {
+                "description": "All must match. Each {field, op, value}: op is eq ne gt gte lt lte contains or in (value is an array).",
+                "items": {
+                  "type": "object"
+                },
+                "maxItems": 5,
+                "type": "array"
               }
             },
             "required": ["dataset_id"],
             "type": "object"
           },
-          "behavior": {
-            "destructive": true,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:dce007f5efa18139519bae47e8187363e40240a70b82ddb1d5b5aecafb083647"
-        },
-        {
-          "name": "query_imported_dataset",
-          "title": "Query an imported official dataset",
-          "description": "Free preview returns up to 25 rows with $skip to 475 and a next_url page cursor; use sample_imported_dataset first, then page free results. Paid auth raises the bounds to 100 rows and $skip 5000 at 120 requests per minute, and unlocks the exact-match filter. Returns normalized rows, freshness, and provenance.",
-          "inputSchema": {
-            "additionalProperties": false,
+          "outputSchema": {
             "properties": {
               "dataset_id": {
                 "type": "string"
               },
-              "filter_field": {
-                "type": "string"
-              },
-              "filter_value": {
-                "type": "string"
-              },
-              "skip": {
-                "maximum": 5000,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "top": {
-                "maximum": 100,
-                "minimum": 1,
-                "type": "integer"
+              "rows": {
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
               }
             },
-            "required": ["dataset_id"],
             "type": "object"
           },
           "annotations": {
@@ -298,21 +611,19 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:dbbb5ef55196ab39bb7af3cf01c5898b2764da09389553649ab3794e016d92ed"
+          "digest": "sha256:e889dbec369192f2398ff75467154be97231993921c20707846579a3e08b06ec"
         },
         {
           "name": "query_us_federal_register",
-          "title": "Query the US Federal Register",
-          "description": "Use this paid read-only tool when the free Federal Register briefing is insufficient. Returns up to 100 normalized official records filtered by date or document type, with deterministic provenance and direct source URLs.",
+          "description": "Paid. Up to 100 Federal Register records by date or type, with provenance.",
           "inputSchema": {
-            "additionalProperties": false,
             "properties": {
               "end_date": {
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "format": "date",
                 "type": "string"
               },
               "start_date": {
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "format": "date",
                 "type": "string"
               },
               "top": {
@@ -339,12 +650,12 @@
             "openWorld": true,
             "readOnly": true
           },
-          "digest": "sha256:8146a49e88d75135c1099eb1faa7091e093f104f39c36cb3ddbccd8a804353c9"
+          "digest": "sha256:85689eab6a2010922e7e90caef13c8291ec0583c440871be10e55f76b7b6318b"
         },
         {
           "name": "recover_dataset_page",
           "title": "Recover a paid page",
-          "description": "Prove ownership of the paying wallet to recover the original page.",
+          "description": "Prove ownership of the paying wallet to recover the original page. If MCP cannot sign, POST the operation_id to /v1/purchases/charge/recover.",
           "inputSchema": {
             "additionalProperties": false,
             "oneOf": [
@@ -367,42 +678,26 @@
             },
             "type": "object"
           },
-          "behavior": {
-            "destructive": true,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Recover a paid page"
           },
-          "digest": "sha256:d7060e40e9ffb1c8dd3e2ea17934ff77607f431b413c8ce6c0f38941c772c717"
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:d9ec250736eb86e51268e5cb21033d9577e4534129097de2bfb46fcdeadd7b54"
         },
         {
           "name": "request_capability",
-          "title": "Request a feature, payment method, data or endpoint",
-          "description": "Free, no signup. Request any feature, including payment methods we do not yet support. Examples include finding live parking by facility, comparing school district finances across states with local-cost-adjusted spending per student, downloading CSV results, or requesting PayPal or Bitcoin Lightning. For payment requests, name the method and the agent task it would enable. Dataset capabilities require dataset; endpoint/suggestion require description (10-800 characters), no dataset needed. Use public examples, never credentials or personal information. Retain the private receipt/status_url. A receipt confirms recording, not support, delivery or a review date.",
+          "description": "Free, no signup. Ask for any feature, such as finding live parking by facility, or a payment method such as PayPal or Bitcoin Lightning. Dataset needs dataset; endpoint and suggestion need description (10-800 characters).",
           "inputSchema": {
             "additionalProperties": false,
-            "allOf": [
-              {
-                "else": {
-                  "required": ["dataset"]
-                },
-                "if": {
-                  "properties": {
-                    "capability": {
-                      "enum": ["endpoint", "suggestion"]
-                    }
-                  }
-                },
-                "then": {
-                  "properties": {
-                    "description": {
-                      "minLength": 10
-                    }
-                  },
-                  "required": ["description"]
-                }
-              }
-            ],
             "properties": {
               "capability": {
                 "enum": ["dataset", "filter", "aggregation", "insight", "freshness", "export", "endpoint", "suggestion"],
@@ -442,17 +737,14 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:78ed5d1408252943973135bff94be3d24beb7c10b392f4bcf225d689a00f47a8"
+          "digest": "sha256:75ee505b528fb66591b8e5e11fff426acb3209657942259dc68c1fa884a41132"
         },
         {
           "name": "request_dataset_materialization",
-          "title": "Make a discovered dataset query-ready",
-          "description": "Queue a discovered official dataset for prioritized detached ingestion. This free idempotent operation returns a durable job ID; poll get_materialization_status until it supplies sample and query URLs.",
+          "description": "Free. Queue a catalog dataset for hosting; poll the job ID with get_materialization_status.",
           "inputSchema": {
-            "additionalProperties": false,
             "properties": {
               "discovered_dataset_id": {
-                "description": "Exact catalog ID returned by search_discovered_datasets.",
                 "pattern": "^disc_[a-f0-9]{24}$",
                 "type": "string"
               }
@@ -472,14 +764,12 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:e52bd3a4fb08580bb2a63c4564ae6574647ab87cc872a546730cb9767e30a2b1"
+          "digest": "sha256:d62a6c89a99a9e8e8da8b2d30729c55457cf57669b49d50b9dcf8232d84ac579"
         },
         {
           "name": "request_paid_access",
-          "title": "Create a Stripe access checkout",
-          "description": "Use this state-changing tool only after free samples demonstrate value and the human owner approves payment. Creates a Stripe Checkout plus one-time claim URL; choose the $5 pass for research or $5/month subscription for recurring workflows.",
+          "description": "State-changing: only with the owner's approval. Creates a Stripe Checkout and claim URL for the $5 pass or $5/month subscription.",
           "inputSchema": {
-            "additionalProperties": false,
             "properties": {
               "plan": {
                 "default": "pass",
@@ -501,21 +791,35 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:dab8067e152fef8e733967e625144e9330b82ff1d7ee9678aa27cfd8bce0b6b7"
+          "digest": "sha256:921721735411f0087c4e4a30dccb659d1dfbc95382c1041fbbaebe5f9d90ecdf"
         },
         {
           "name": "sample_imported_dataset",
-          "title": "Sample an official dataset for free",
-          "description": "Use this free tool to evaluate a query-ready official dataset before paying. Returns three normalized rows, deterministic summaries, freshness, and provenance; use query_imported_dataset only after the sample proves useful.",
+          "description": "Free. Three normalized rows, columns, latest_record_date, checked_at and provenance for a queryable dataset (a warehouse_dataset_id or a materialized disc_ id). Partial copies say so in coverage; include=insights adds summaries.",
           "inputSchema": {
-            "additionalProperties": false,
             "properties": {
               "dataset_id": {
-                "description": "Exact query-ready dataset ID returned by list_imported_datasets.",
                 "type": "string"
+              },
+              "include": {
+                "enum": ["insights"]
               }
             },
             "required": ["dataset_id"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "dataset_id": {
+                "type": "string"
+              },
+              "rows": {
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
             "type": "object"
           },
           "annotations": {
@@ -530,14 +834,12 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:79bb505593a2f0b5d4013afd53ffb28b7e919ca811a36e957d626a81d72319f0"
+          "digest": "sha256:53bee74e98944a84b44e89ecef7c382c509d1722076649c4489b5a2339d88ce7"
         },
         {
           "name": "sample_us_federal_register",
-          "title": "Get a free Federal Register briefing",
-          "description": "Use this free no-auth tool for current US regulatory activity or to evaluate AgentNative before paying. Returns three Federal Register records plus deterministic aggregates over the latest 25 documents, direct record URLs, provenance, and rate-limit status.",
+          "description": "Use this free no-auth tool: three Federal Register records plus aggregates over the latest 25 documents, with record URLs and provenance.",
           "inputSchema": {
-            "additionalProperties": false,
             "properties": {},
             "type": "object"
           },
@@ -553,23 +855,22 @@
             "openWorld": true,
             "readOnly": true
           },
-          "digest": "sha256:7cf436c3cb8edf43cc52888d8a21d0e88f21a3941add9019f61b852872aaa73f"
+          "digest": "sha256:5dac1540fc5b75f9304cd4c569303b8a93315bcb3a8e2b517e452ce5c117886c"
         },
         {
           "name": "search_discovered_datasets",
-          "title": "Search discovered government datasets",
-          "description": "Use this free tool to find datasets across all discovered official sources, including candidates not yet queryable. Returns catalog matches and materialization state; use list_imported_datasets when only query-ready data is acceptable.",
+          "title": "Find datasets and live feeds",
+          "description": "Start here. Free. Searches hosted datasets, live feeds, then the wider catalog. Each hit gives queryable, rows, latest_record_date, checked_at, columns, price (null when no wallet purchase is possible), coverage (partial copies point to the full dataset), route (verified, unverified, failed) and a ready mcp_call.",
           "inputSchema": {
-            "additionalProperties": false,
             "properties": {
               "limit": {
-                "description": "Maximum matches to return; defaults to the service limit.",
+                "description": "Maximum matches; default 10.",
                 "maximum": 100,
                 "minimum": 1,
                 "type": "integer"
               },
               "query": {
-                "description": "Optional title or description keywords.",
+                "description": "Topic words, for example chicago crimes, ofac sanctions, cpi, airport delay.",
                 "maxLength": 100,
                 "type": "string"
               },
@@ -579,6 +880,27 @@
                 "type": "string"
               }
             },
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "datasets": {
+                "items": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "queryable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["id", "queryable"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["datasets"],
             "type": "object"
           },
           "annotations": {
@@ -593,14 +915,13 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:b349b54f59baaecbcff0ec94fd0abef7490f068b9ddb775cb3d7c58b79796a4d"
+          "digest": "sha256:01f32589841e54923a96bc1b610b292dac36ed496c863b93a6b0b434e104c4ce"
         },
         {
           "name": "search_public_datasets",
-          "title": "Search public datasets",
-          "description": "Use this free tool first when an agent needs official US federal data but does not yet know the dataset ID. Searches normalized catalog metadata and returns matching datasets with provenance; it does not query dataset rows.",
+          "title": "Search federal datasets",
+          "description": "Free. Searches Data.gov metadata for US federal datasets; matches with provenance, no rows.",
           "inputSchema": {
-            "additionalProperties": false,
             "properties": {
               "query": {
                 "description": "Plain-language topic, agency, or dataset keywords, such as employment, schools, or air quality.",
@@ -623,10 +944,10 @@
             "openWorld": true,
             "readOnly": true
           },
-          "digest": "sha256:b3a52914f88d8bd57a48719580cb3e3d9b7c15fd68f4bfb8996bd81e0e57a07d"
+          "digest": "sha256:710444776f20eb31076fbe09048321a2439106f08f9f6dbccd1685c124d3c6b4"
         }
       ],
-      "digest": "sha256:e09c9122a76952630c9b8a8769ceca6fd2f20fa2b34cec4a5ea9429e1c11cddb"
+      "digest": "sha256:f4aee76b47ea7585887d6af647517bf5b6667933aa16d20a297576bba4f688b8"
     }
   }
 }
