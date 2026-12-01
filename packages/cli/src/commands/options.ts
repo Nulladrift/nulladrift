@@ -10,7 +10,7 @@ export interface CommonOptions {
    * a check that passes over a surface it only partly saw is asserting something it does not know.
    */
   allowPartial?: boolean;
-  format: "human" | "json" | "sarif";
+  format: "human" | "json" | "sarif" | "junit" | "code-quality";
   /**
    * Whether steering passages appear in SARIF. Off by default and deliberately a flag: a SARIF
    * result becomes a code-scanning alert, and an alert is a gate wherever a team requires zero

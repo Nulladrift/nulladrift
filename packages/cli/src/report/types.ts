@@ -81,4 +81,8 @@ export interface AuditReport {
    * no file attached to it.
    */
   projectRoot?: string;
+  /** Every server read on this run, by name: the test cases a JUnit report lists, passed or not. */
+  servers?: string[];
+  /** Where each server's entry starts in mcp.lock, 1-based, for reports that point at a line. */
+  lockLines?: Record<string, number>;
 }

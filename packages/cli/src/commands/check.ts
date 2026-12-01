@@ -1,4 +1,7 @@
 /** `nulladrift check` -- re-capture, diff against the lock, fail on drift. */
+import { readFile } from "node:fs/promises";
+import { lockLinesOf, renderCodeQualityReport } from "../report/code-quality";
+import { renderJunitReport } from "../report/junit";
 import { capabilityViolations, newSteering } from "@nulladrift/core";
 import { dim, visibleControls, yellow } from "../lib/ui";
 import { captureAll, compareWithLock, unrecordedLaunch } from "../audit";
@@ -7,7 +10,7 @@ import { resolveExitCode, type ExitCode } from "../lib/exit";
 import { renderHumanReport } from "../report/human";
 import { redactedNotes } from "../report/redacted";
 import { renderJsonReport } from "../report/json";
-import { renderSarifReport } from "../report/sarif";
+import { renderSarifReport, sarifUri } from "../report/sarif";
 import { renderMarkdownReport, renderResolvedReport } from "../report/markdown";
 import { targetFromEnvironment, upsertComment } from "../report/comment";
 import type { AuditReport } from "../report/types";
@@ -60,6 +63,7 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
     // Beside the verdict: what they serve is pinned and compared, so a change to it is drift already.
     undeclared: undeclaredServers(result.lock),
     serversChecked: Object.keys(result.lock.subjects).length,
+    servers: [...new Set([...Object.keys(result.lock.subjects), ...result.unreachable.map((failure) => failure.server)])],
     lockPath: options.lockPath,
     projectRoot: options.projectRoot,
   };
@@ -99,7 +103,12 @@ export async function runCheck(options: CommonOptions): Promise<ExitCode> {
 
   if (options.format === "json") process.stdout.write(renderJsonReport(report, exitCode));
   else if (options.format === "sarif") process.stdout.write(renderSarifReport(report, { steering: options.sarifSteering }));
-  else process.stdout.write(renderHumanReport(report));
+  else if (options.format === "junit") process.stdout.write(renderJunitReport(report, sarifUri(report)));
+  else if (options.format === "code-quality") {
+    // The committed lock's own lines, so each finding points at its server's entry.
+    const text = await readFile(options.lockPath, "utf8").catch(() => "");
+    process.stdout.write(renderCodeQualityReport({ ...report, lockLines: lockLinesOf(text, report.servers ?? []) }));
+  } else process.stdout.write(renderHumanReport(report));
 
   // Opt-in, and only when the picture has changed since the last delivered report.
   await reportIfChanged(report, report.changes);

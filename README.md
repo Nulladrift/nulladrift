@@ -264,6 +264,41 @@ The log then lists one line per finding in place of the readable report. On a pr
 code scanning needs GitHub Code Security. With 0.13.0, write the report yourself:
 `npx nulladrift@0.13.0 check --sarif > nulladrift.sarif`.
 
+### Other CI systems
+
+`check` runs in any CI that has Node 22, and exits 0 clean, 1 drift, 2 incomplete. Two formats put
+the findings where each CI shows results, with nothing to install:
+
+- **`--junit`**: one test case per server, failed on drift or a forbidden capability, errored when
+  it could not be read. Every CI has a test-results view that reads it.
+- **`--code-quality`**: GitLab's Code Quality format, shown in the merge request on every tier,
+  with each finding pointing at its server's line in `mcp.lock`.
+
+```yaml
+# GitLab CI
+nulladrift:
+  script:
+    - npx nulladrift@0.18.0 check --code-quality > gl-code-quality.json || status=$?
+    - npx nulladrift@0.18.0 check --junit > nulladrift.xml || true
+    - exit ${status:-0}
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality.json
+      junit: nulladrift.xml
+```
+
+| CI | Where `--junit` goes |
+|---|---|
+| GitLab | `artifacts: reports: junit:` (above) |
+| CircleCI | `store_test_results: { path: nulladrift.xml }` |
+| Azure Pipelines | `PublishTestResults@2` with `testResultsFormat: JUnit` |
+| Jenkins | `junit 'nulladrift.xml'`; the Warnings NG plugin also reads `--sarif` |
+| Buildkite | the `junit-annotate` plugin, or a Test Engine upload |
+
+Azure Pipelines with GitHub Advanced Security also takes `--sarif` through its
+`AdvancedSecurity-Publish` task.
+
 ### Show that a repository is pinned
 
 [![MCP pinned by nulladrift][pinned]](https://nulladrift.com)
