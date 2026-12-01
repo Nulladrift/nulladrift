@@ -294,14 +294,22 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
 
   const verdict = (await response.json()) as IngestResponseBody;
   const lines: string[] = [""];
-  const mark = verdict.verdict === "clean" ? green("✓") : verdict.verdict === "drift" ? yellow("!") : red("✗");
+  /*
+   * A project past its plan's limit: from control plane 0.6.0 the reading is recorded in full and
+   * nothing is enforced, which an `outside_plan` reason says and exit 0 carries. Its other reasons
+   * are what policy would have stopped, not what it stopped, so they are not printed as blocked.
+   */
+  const notEnforced = verdict.decision.reasons.some((reason) => reason.code === "outside_plan");
+  const mark =
+    verdict.verdict === "clean" ? green("✓") : verdict.verdict === "drift" || notEnforced ? yellow("!") : red("✗");
   /*
    * Everything below is the control plane's answer, and most of it quotes the audited server:
    * tool names, summaries. Escaped the way the local report escapes them, whatever the control
    * plane did or did not do first.
    */
   const shown = (text: unknown) => visibleControls(String(text ?? ""));
-  lines.push(`${mark} ${bold(shown(verdict.verdict))} ${dim(`· ${shown(origin.project)} · ${servers.length} server(s) · reading ${shown(verdict.readingId).slice(0, 8)}`)}`);
+  const heading = notEnforced && verdict.verdict !== "clean" ? `${bold(shown(verdict.verdict))}${dim(", not enforced")}` : bold(shown(verdict.verdict));
+  lines.push(`${mark} ${heading} ${dim(`· ${shown(origin.project)} · ${servers.length} server(s) · reading ${shown(verdict.readingId).slice(0, 8)}`)}`);
   // Where the record says this came from, so a reading with neither is noticed here and not in an audit.
   if (origin.ref || origin.commit) lines.push(`  ${dim(`at ${shown(origin.ref ?? "a detached commit")}${origin.commit ? ` @ ${shown(origin.commit).slice(0, 7)}` : ""}`)}`);
   const identity = describeIdentity(verdict.identity, build && "hint" in build ? build.hint : undefined);
@@ -311,7 +319,8 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     lines.push(`  ${change.severity === "high" ? red("●") : change.severity === "medium" ? yellow("●") : dim("●")} ${bold(shown(change.server))}${change.member ? dim(`/${shown(change.member)}`) : ""}  ${shown(change.summary)}`);
   }
   for (const reason of verdict.decision.reasons) {
-    lines.push(`  ${red("blocked")} ${dim(shown(reason.code))}  ${shown(reason.message)}`);
+    const label = reason.code === "outside_plan" ? yellow("note") : notEnforced ? yellow("would block") : red("blocked");
+    lines.push(`  ${label} ${dim(shown(reason.code))}  ${shown(reason.message)}`);
   }
   if (verdict.verdict !== "clean") lines.push("", dim(`Review it at ${shown(verdict.url)}`));
   lines.push("");
