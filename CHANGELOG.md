@@ -23,6 +23,13 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   Tokens are read only from names a server config can never use, so a pull request cannot route
   one to a server of its choosing.
 
+- **`check --junit`**: the audit as JUnit XML, one test case per server, failed on drift or a
+  forbidden capability and errored when it could not be read. GitLab, CircleCI, Azure Pipelines,
+  Jenkins and Buildkite all show it in their test-results view.
+- **`check --code-quality`**: the audit in GitLab's Code Quality format, which GitLab shows in the
+  merge request on every tier. Each finding points at its server's line in `mcp.lock`, and keeps
+  the fingerprint SARIF gives it.
+
 ## [0.18.0] - 2026-12-01
 
 ### Added
