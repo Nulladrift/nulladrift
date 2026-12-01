@@ -623,7 +623,18 @@ nulladrift:
   script: npx nulladrift push
 ```
 
-Any other CI that can mint an OpenID Connect token for a job can put it in `NULLADRIFT_ID_TOKEN`.
+Buildkite, CircleCI and Bitbucket Pipelines are asked directly:
+
+| CI | How `push` gets the token | Signs the reading's contents too | Trusted build written as |
+|---|---|---|---|
+| Buildkite | `buildkite-agent oidc request-token`, for the audience it needs | Yes | `organization/pipeline` |
+| CircleCI | `circleci run oidc get`, for the audience it needs; a job re-run with SSH is refused | Yes | `owner/repository` |
+| Bitbucket Pipelines | the step's own token: add `oidc: true` to the step | No: Bitbucket mints for the workspace only | `bitbucket/<repository UUID>` |
+
+A control plane accepts Buildkite's issuer by default. A CircleCI organization's issuer
+(`https://oidc.circleci.com/org/ORG_ID`) and a Bitbucket workspace's are named in its
+`NULLADRIFT_BUILD_ISSUERS`. Any other CI that can mint an OpenID Connect token for a job can put
+it in `NULLADRIFT_ID_TOKEN`.
 
 `push` sends its tokens only over `https` (plain `http` only to `localhost`), refuses an API address
 with credentials in it, and does not follow redirects, so the reading and the identity token reach

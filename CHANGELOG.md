@@ -10,7 +10,13 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Signed readings from Buildkite, CircleCI and Bitbucket Pipelines.** `push` asks
+  `buildkite-agent oidc request-token` or `circleci run oidc get` for a token, and on both also for
+  one minted for the reading's sha256, as on GitHub Actions, so the provider signs the contents as
+  well as the build. On Bitbucket it sends the step's token (`oidc: true`), which proves the build
+  only. Each needs a control plane that knows the provider (nulladrift-app, next release).
 
 ## [0.18.0] - 2026-12-01
 

@@ -11,6 +11,7 @@
  * which is what every reading was before this existed; whether that blocks is the organization's
  * policy, decided on the control plane.
  */
+import { execFile } from "node:child_process";
 
 /** The header the control plane reads it from. Kept in step with the server by hand: two repos. */
 export const BUILD_TOKEN_HEADER = "nulladrift-build-token";
@@ -44,7 +45,7 @@ export function readingAudienceBase(apiUrl: string, env: NodeJS.ProcessEnv = pro
   return env["NULLADRIFT_BUILD_AUDIENCE"] || new URL(apiUrl).origin;
 }
 
-export type BuildToken = { token: string; source: "github-actions" | "environment" };
+export type BuildToken = { token: string; source: "github-actions" | "buildkite" | "circleci" | "bitbucket" | "environment" };
 
 /** Said once, in the push output, when a token could have been sent and was not. */
 export type BuildTokenHint = { hint: string };
@@ -53,6 +54,39 @@ export interface AcquireOptions {
   env?: NodeJS.ProcessEnv;
   fetch?: typeof fetch;
   timeoutMs?: number;
+  /** Runs a CI agent's command and returns its stdout. Swappable for tests, which have no agent. */
+  run?: (command: string, args: string[], timeoutMs: number) => Promise<string>;
+}
+
+/** A command run without a shell, its output read, its time bounded. */
+function runCommand(command: string, args: string[], timeoutMs: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(command, args, { timeout: timeoutMs, maxBuffer: 64 * 1024, windowsHide: true }, (error, stdout) => (error ? reject(error) : resolve(String(stdout))));
+  });
+}
+
+/** Three base64url parts: the shape of a JWT, and nothing a command's error message would have. */
+const JWT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
+/**
+ * A token from a CI agent's own command, for an audience of this tool's choosing.
+ *
+ * Buildkite (`buildkite-agent oidc request-token`) and CircleCI (`circleci run oidc get`) both mint
+ * on request inside the job, so, like GitHub Actions, they can mint for a reading's sha256 and
+ * sign its contents as well as its build.
+ */
+async function fromAgent(source: "buildkite" | "circleci", audience: string, options: AcquireOptions): Promise<BuildToken | BuildTokenHint> {
+  const command = source === "buildkite" ? "buildkite-agent" : "circleci";
+  const args = source === "buildkite" ? ["oidc", "request-token", "--audience", audience] : ["run", "oidc", "get", "--claims", JSON.stringify({ aud: audience })];
+  const name = source === "buildkite" ? "Buildkite" : "CircleCI";
+  try {
+    const token = (await (options.run ?? runCommand)(command, args, options.timeoutMs ?? 10_000)).trim();
+    if (!JWT.test(token)) return { hint: `${name} returned no identity token` };
+    return { token, source };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return { hint: code === "ENOENT" ? `\`${command}\` is not on this job's PATH, so ${name} could not mint an identity token` : `${name} would not mint an identity token: ${(error as Error).message}` };
+  }
 }
 
 /**
@@ -68,6 +102,17 @@ export async function acquireBuildToken(options: AcquireOptions = {}): Promise<B
   const env = options.env ?? process.env;
   const explicit = env["NULLADRIFT_ID_TOKEN"];
   if (explicit) return { token: explicit, source: "environment" };
+  const audience = env["NULLADRIFT_BUILD_AUDIENCE"] || DEFAULT_AUDIENCE;
+  if (env["BUILDKITE"] === "true") return fromAgent("buildkite", audience, options);
+  if (env["CIRCLECI"] === "true") return fromAgent("circleci", audience, options);
+  /*
+   * Bitbucket mints a step's token before it runs, for its workspace, and only when the step says
+   * `oidc: true`. It proves the build; it cannot be asked for an audience, so it signs no contents.
+   */
+  if (env["BITBUCKET_BUILD_NUMBER"] !== undefined) {
+    const token = env["BITBUCKET_STEP_OIDC_TOKEN"];
+    return token ? { token, source: "bitbucket" } : { hint: "add `oidc: true` to this step so the reading can prove which build sent it" };
+  }
 
   if (env["GITHUB_ACTIONS"] !== "true") return undefined;
   /*
@@ -79,13 +124,15 @@ export async function acquireBuildToken(options: AcquireOptions = {}): Promise<B
 }
 
 /**
- * A token minted for this reading's bytes, on GitHub Actions, which mints one for any audience
- * the job asks. Nothing elsewhere: GitLab's `id_tokens:`, and any token handed over in
- * `NULLADRIFT_ID_TOKEN`, are minted before the job runs, for an audience fixed in the pipeline
- * file, so they cannot carry a hash of what the job went on to find.
+ * A token minted for this reading's bytes, where the CI mints one for any audience the job asks:
+ * GitHub Actions, Buildkite and CircleCI. Nothing elsewhere: GitLab's `id_tokens:`, Bitbucket's
+ * step token, and any token handed over in `NULLADRIFT_ID_TOKEN`, are minted before the job runs,
+ * for an audience fixed outside it, so they cannot carry a hash of what the job went on to find.
  */
 export async function acquireReadingToken(audience: string, options: AcquireOptions = {}): Promise<BuildToken | BuildTokenHint | undefined> {
   const env = options.env ?? process.env;
+  if (env["BUILDKITE"] === "true") return fromAgent("buildkite", audience, options);
+  if (env["CIRCLECI"] === "true") return fromAgent("circleci", audience, options);
   if (env["GITHUB_ACTIONS"] !== "true") return undefined;
   return fromGithubActions(audience, env, options);
 }
