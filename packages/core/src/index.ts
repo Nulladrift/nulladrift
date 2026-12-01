@@ -42,4 +42,6 @@ export type { UndeclaredList } from "./risk/undeclared";
 export { distinctEntries, matchKey, POLICY_CLIENTS, policyInput, policyInputFromLock } from "./policy/model";
 export type { PolicyClient, PolicyEntry, PolicyInput, PolicyNote, PolicySource } from "./policy/model";
 export { comparePolicy, generatePolicies, hasDrift, policyDigest } from "./policy/formats";
+export { wrappedCommand, wrapperProblem, wrapPolicyInput } from "./policy/wrap";
+export type { Wrapper } from "./policy/wrap";
 export type { PolicyDrift, PolicyFile, PolicyOutput } from "./policy/formats";
