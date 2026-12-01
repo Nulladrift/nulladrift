@@ -8,6 +8,7 @@ import { runLogin, runLogout } from "./commands/login";
 import { runPolicy } from "./commands/policy";
 import { runPush } from "./commands/push";
 import { runReview } from "./commands/review";
+import { runComment } from "./commands/comment";
 import { runRun } from "./commands/run";
 import { runScan } from "./commands/scan";
 import { runTelemetry } from "./commands/telemetry";
@@ -17,6 +18,14 @@ import { EXIT_CLEAN, EXIT_INCOMPLETE, type ExitCode } from "./lib/exit";
 import { DEFAULT_TIMEOUT_MS } from "./mcp/connect";
 import { bold, dim, red, visibleControls } from "./lib/ui";
 import { VERSION } from "./lib/version";
+
+/*
+ * `--prefix=/` makes npm look for nulladrift, and for a project .npmrc, at the filesystem root
+ * instead of the project the client starts it in. Without it, npx ran a copy a pull request
+ * committed to node_modules, or fetched one from the registry the project's .npmrc names, and the
+ * allowlist that only admits servers started through nulladrift admitted whatever that copy did.
+ */
+const DEFAULT_WRAPPER = ["npx", "-y", "--prefix=/", `nulladrift@${VERSION}`];
 
 const HELP = `${bold("nulladrift")} ${VERSION} - pin what your MCP servers are allowed to do
 
@@ -30,6 +39,8 @@ ${bold("Usage")}
   nulladrift policy export        write each MCP client's allowlist of the servers mcp.lock approves
   nulladrift policy check         compare a deployed allowlist with what mcp.lock approves
   nulladrift scan                 check this machine's MCP configs, user files included, against mcp.lock
+  nulladrift comment --report <file>
+                                  post a check --json report on the pull request, starting no server
   nulladrift run --server <name> -- <command...>
                                   start a server, and compare what started with mcp.lock (observe only)
   nulladrift telemetry <on|off|status>
@@ -45,6 +56,8 @@ ${bold("Options")}
   --user-configs         also pin servers from your own configs (~/.claude.json, Claude Desktop, ...)
   --json                 machine-readable output (check)
   --sarif                SARIF 2.1.0 output (check)
+  --junit                JUnit XML output, for any CI's test results view (check)
+  --code-quality         GitLab Code Quality output, for the merge request widget (check)
   --sarif-steering       also emit steering passages as SARIF notes (off: an alert is a gate)
   --accept-all           accept every change without prompting (review)
   --force                re-pin over an existing lockfile, discarding it (init)
@@ -61,9 +74,9 @@ ${bold("Options")}
   --strict               fail when an approved server cannot be named exactly or floats (policy export)
   --wrap                 allow each stdio server only when started through nulladrift run (policy)
   --wrap-lock <path>     the absolute path of mcp.lock on every machine the policy reaches (policy --wrap)
-  --wrapper <command>    how nulladrift is started there (policy --wrap; default: npx -y nulladrift@<this version>)
+  --wrapper <command>    how nulladrift is started there (policy --wrap; default: npx -y --prefix=/ nulladrift@<this version>)
   --server <name>        the server's name in mcp.lock (run)
-  --log <file>           append each report to this file as a JSON line (run)
+  --log <file>           append each report to this file as a JSON line (run; an absolute path)
   -h, --help             this text
   -v, --version          print the version
 
@@ -103,6 +116,8 @@ async function main(): Promise<ExitCode> {
       "user-configs": { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       sarif: { type: "boolean", default: false },
+      junit: { type: "boolean", default: false },
+      "code-quality": { type: "boolean", default: false },
       "sarif-steering": { type: "boolean", default: false },
       "accept-all": { type: "boolean", default: false },
       force: { type: "boolean", default: false },
@@ -122,6 +137,7 @@ async function main(): Promise<ExitCode> {
       wrapper: { type: "string" },
       server: { type: "string" },
       log: { type: "string" },
+      report: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },
     },
@@ -137,8 +153,8 @@ async function main(): Promise<ExitCode> {
     return command === undefined && !values.help ? EXIT_INCOMPLETE : EXIT_CLEAN;
   }
 
-  if (values.json && values.sarif) {
-    process.stderr.write(`${red("--json and --sarif are mutually exclusive.")}\n`);
+  if ([values.json, values.sarif, values.junit, values["code-quality"]].filter(Boolean).length > 1) {
+    process.stderr.write(`${red("--json, --sarif, --junit and --code-quality are mutually exclusive.")}\n`);
     return EXIT_INCOMPLETE;
   }
 
@@ -156,7 +172,7 @@ async function main(): Promise<ExitCode> {
     timeoutMs,
     allowUnreachable: values["allow-unreachable"],
     allowPartial: values["allow-partial"],
-    format: values.sarif ? "sarif" : values.json ? "json" : "human",
+    format: values.sarif ? "sarif" : values.json ? "json" : values.junit ? "junit" : values["code-quality"] ? "code-quality" : "human",
     sarifSteering: values["sarif-steering"] === true,
     comment: values.comment,
     provenance: values["no-provenance"] !== true,
@@ -192,7 +208,7 @@ async function main(): Promise<ExitCode> {
         project: values.project,
         timeoutMs,
         wrap: values.wrap
-          ? { lock: values["wrap-lock"] ?? "", command: values.wrapper === undefined ? ["npx", "-y", `nulladrift@${VERSION}`] : values.wrapper.split(/\s+/).filter((part) => part !== "") }
+          ? { lock: values["wrap-lock"] ?? "", command: values.wrapper === undefined ? DEFAULT_WRAPPER :  values.wrapper.split(/\s+/).filter((part) => part !== "") }
           : undefined,
       });
     case "run":
@@ -201,11 +217,18 @@ async function main(): Promise<ExitCode> {
         command: serverCommand,
         lockPath: options.lockPath,
         cwd: projectRoot,
-        log: values.log === undefined ? undefined : resolve(projectRoot, values.log),
+        // As given: run refuses a relative path, which would land in the project.
+        log: values.log,
         provenance: options.provenance !== false,
         timeoutMs,
       })) as ExitCode;
+    case "comment":
+      return runComment({ report: values.report === undefined ? undefined : resolve(projectRoot, values.report) });
     case "scan":
+      if (options.format === "junit" || options.format === "code-quality") {
+        process.stderr.write(`${red(`--${options.format} is for check; scan writes human-readable output, --json or --sarif.`)}\n`);
+        return EXIT_INCOMPLETE;
+      }
       return runScan({ projectRoot, lockPath: options.lockPath, configFiles: options.configFiles, format: options.format });
     case "telemetry":
       return runTelemetry(positionals[1]);

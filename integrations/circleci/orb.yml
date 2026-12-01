@@ -1,0 +1,80 @@
+version: 2.1
+description: >
+  Pin what your MCP servers declare in mcp.lock, and fail the build when it changes. Findings are
+  stored as test results, so they appear in the job's Tests tab.
+display:
+  home_url: https://nulladrift.com
+  source_url: https://github.com/Nulladrift/nulladrift
+executors:
+  node:
+    parameters:
+      tag:
+        type: string
+        default: "22.11"
+    docker:
+      - image: cimg/node:<< parameters.tag >>
+commands:
+  check:
+    description: >
+      Install nulladrift outside the checkout, run nulladrift check, and store the findings as test
+      results. The step fails with check's exit code; store_test_results runs after a failed step.
+    parameters:
+      version:
+        type: string
+        default: "0.19.0"
+        description: The nulladrift release to run, as an exact version (x.y.z).
+      args:
+        type: string
+        default: ""
+        description: More arguments for check, such as --allow-unreachable or --comment.
+    steps:
+      - run:
+          name: nulladrift check
+          # From registry.npmjs.org into a fresh directory, with npm's user config replaced by an
+          # empty file and no install scripts, as the GitHub Action does. `npx nulladrift` in the
+          # checkout would run a copy the pull request commits to node_modules, or fetch one from a
+          # registry its .npmrc names.
+          command: |
+            version="<< parameters.version >>"
+            case "$version" in
+              *[!0-9.]* | *.*.*.* | .* | *. | *..*) version_ok=no ;;
+              *.*.*) version_ok=yes ;;
+              *) version_ok=no ;;
+            esac
+            if [ "$version_ok" != yes ]; then echo "nulladrift: version must be an exact release (x.y.z), got $version" >&2; exit 2; fi
+            tool="$(mktemp -d)"
+            : > "$tool/npmrc"
+            (cd "$tool" && npm install "nulladrift@$version" --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --cache="$tool/cache" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund --no-update-notifier) >&2 || { echo "nulladrift: could not install nulladrift@$version from registry.npmjs.org" >&2; exit 2; }
+            nulladrift="$tool/node_modules/.bin/nulladrift"
+            [ "$("$nulladrift" --version)" = "$version" ] || { echo "nulladrift: the installed package is not nulladrift@$version" >&2; exit 2; }
+            mkdir -p /tmp/nulladrift-results
+            "$nulladrift" check --junit << parameters.args >> > /tmp/nulladrift-results/nulladrift.xml
+      - store_test_results:
+          path: /tmp/nulladrift-results
+jobs:
+  check:
+    description: Check out the project and run nulladrift check.
+    executor: node
+    parameters:
+      version:
+        type: string
+        default: "0.19.0"
+      args:
+        type: string
+        default: ""
+    steps:
+      - checkout
+      - check:
+          version: << parameters.version >>
+          args: << parameters.args >>
+examples:
+  check:
+    description: Audit the MCP servers this project configures on every push.
+    usage:
+      version: 2.1
+      orbs:
+        nulladrift: nulladrift/nulladrift@0.19.0
+      workflows:
+        audit:
+          jobs:
+            - nulladrift/check

@@ -188,11 +188,25 @@ const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
  * GitHub token sit in a committed lock. What the collector would leave out of an argument as a
  * credential (redactArgs: GitHub, AWS, Stripe and other known formats) is refused here.
  */
+/*
+ * And what no variable is called, between underscores: 24 or more hex digits with a number among
+ * them (a Twilio or Datadog key, a Shopify token after its `shpat_`), or 32 or more base32
+ * characters with at least three digits (a TOTP seed). `GITHUB_TOKEN_READ_ONLY_FOR_CI_JOBS` is
+ * words. Only a pasting slip is guarded against here: whoever writes the lock can write any name.
+ */
+function secretShaped(name: string): boolean {
+  return name.split("_").some(
+    (part) =>
+      (part.length >= 24 && /^[0-9a-f]+$/i.test(part) && /[0-9]/.test(part)) ||
+      (part.length >= 32 && /^[A-Z2-7]+$/.test(part) && (part.match(/[2-7]/g) ?? []).length >= 3),
+  );
+}
+
 const variableName = (what: string) =>
   z
     .string()
     .regex(VARIABLE_NAME, what)
-    .refine((name) => redactArgs([name])[0] === name, "this looks like a credential's value; write the name of the variable that holds it");
+    .refine((name) => redactArgs([name])[0] === name && !secretShaped(name), "this looks like a credential's value; write the name of the variable that holds it");
 
 export const lockfileSchema = z.object({
   /*

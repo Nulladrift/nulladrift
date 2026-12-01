@@ -127,6 +127,8 @@ function cursor(input: PolicyInput, notes: PolicyNote[]): PolicyFile[] {
 }
 
 /** A TOML basic string: quotes, backslashes and every control character escaped. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
 function tomlString(value: string): string {
   let out = '"';
   for (const character of value) {
@@ -156,6 +158,11 @@ function codex(input: PolicyInput, notes: PolicyNote[]): PolicyFile {
    */
   const named = new Set<string>();
   for (const entry of input.allow) {
+    // A lone surrogate is not a character TOML can hold, and written out it becomes U+FFFD, so two such names would be one key.
+    if (LONE_SURROGATE.test(entry.name)) {
+      notes.push({ server: entry.name, client: "codex", reason: "its name holds a lone surrogate, which a TOML key cannot hold" });
+      continue;
+    }
     if (named.has(entry.name)) {
       notes.push({ server: entry.name, client: "codex", reason: "it is approved in more than one form under this name, and Codex allows one per name; the first is listed" });
       continue;
@@ -245,7 +252,16 @@ export function comparePolicy(client: PolicyClient, expectedContent: string, dep
   const expected = JSON.parse(expectedContent) as Record<string, unknown>;
   const actual = deployed as Record<string, unknown>;
 
+  /*
+   * A key that is there but is not a list is not an allowlist a client can read: one ignores it and
+   * allows every server. Read as empty, it compared equal to a lock that approves nothing.
+   */
+  for (const key of client === "cursor" ? ["mcpAllowlist"] : ["allowedMcpServers", "deniedMcpServers"]) {
+    if (key in actual && !Array.isArray(actual[key])) drift.problems.push(`\`${key}\` is not a list, so a client may ignore it`);
+  }
+
   if (client === "cursor") {
+    if (!("mcpAllowlist" in actual)) drift.problems.push("`mcpAllowlist` is not set, so the file restricts no MCP server");
     const want = listOf(expected["mcpAllowlist"]);
     const have = listOf(actual["mcpAllowlist"]);
     const describe = (entries: unknown[], against: unknown[]) => {

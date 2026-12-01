@@ -96,7 +96,7 @@ const RULE_HELP: Partial<Record<ChangeKind, string>> = {
  * steering findings were the parts joined with `/`, unhashed, so a server `a/b` with a tool `c`
  * and a server `a` with a tool `b/c` were one alert, and dismissing one dismissed the other.
  */
-function fingerprintOf(parts: readonly string[]): string {
+export function fingerprintOf(parts: readonly string[]): string {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
 }
 
@@ -116,7 +116,7 @@ function contentOf(value: unknown): string {
  * the gate rather than the exit code. Found in a security review. The same change on the next run
  * has the same contents, so it is still recognised rather than reopened.
  */
-function fingerprint(change: Change): string {
+export function fingerprint(change: Change): string {
   return fingerprintOf([change.kind, change.server, change.member ?? "", contentOf(change.before), contentOf(change.after)]);
 }
 
@@ -128,7 +128,7 @@ function fingerprint(change: Change): string {
  * the alert arrived with nothing to click through to -- in a feature whose whole pitch is that
  * drift shows up in code scanning with no integration to write.
  */
-function sarifUri(report: AuditReport): string {
+export function sarifUri(report: AuditReport): string {
   if (report.projectRoot === undefined) return report.lockPath;
   const rel = relative(report.projectRoot, report.lockPath);
   // A lock outside the project has no repository-relative form; absolute is the honest fallback.

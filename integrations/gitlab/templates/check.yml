@@ -1,0 +1,55 @@
+# nulladrift as a GitLab CI/CD component.
+#
+#   include:
+#     - component: $CI_SERVER_FQDN/<group>/nulladrift/check@0.19.0
+#
+# Pins what your MCP servers declare in mcp.lock and fails the pipeline when it changes. The
+# findings appear in the merge request's Code Quality widget (every tier) and, with junit: true,
+# in its test summary. With NULLADRIFT_GITLAB_TOKEN set (api scope), --comment posts them on the
+# merge request too.
+#
+# nulladrift is installed outside the checkout, from registry.npmjs.org, with npm's user config
+# replaced by an empty file and no install scripts, as the GitHub Action does. `npx nulladrift`
+# in the checkout would run a copy the merge request commits to node_modules, or fetch one from
+# a registry its .npmrc names.
+spec:
+  inputs:
+    stage:
+      default: test
+      description: The stage the job runs in.
+    version:
+      default: "0.19.0"
+      regex: ^\d+\.\d+\.\d+$
+      description: The nulladrift release to run. An exact version, so the gate does not change under you.
+    args:
+      default: ""
+      description: More arguments for check, such as --allow-unreachable or --comment.
+    junit:
+      type: boolean
+      default: false
+      description: Also write a JUnit report for the merge request's test summary. Reads every server a second time.
+    image:
+      default: node:22
+      description: An image with Node 22 and npm.
+---
+nulladrift-check:
+  stage: $[[ inputs.stage ]]
+  image: $[[ inputs.image ]]
+  script:
+    - |
+      tool="$(mktemp -d)"
+      : > "$tool/npmrc"
+      (cd "$tool" && npm install "nulladrift@$[[ inputs.version ]]" --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --cache="$tool/cache" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund --no-update-notifier) >&2 || { echo "nulladrift: could not install nulladrift@$[[ inputs.version ]] from registry.npmjs.org" >&2; exit 2; }
+      nulladrift="$tool/node_modules/.bin/nulladrift"
+      [ "$("$nulladrift" --version)" = "$[[ inputs.version ]]" ] || { echo "nulladrift: the installed package is not nulladrift@$[[ inputs.version ]]" >&2; exit 2; }
+    - '"$nulladrift" check --code-quality $[[ inputs.args ]] > gl-code-quality.json || status=$?'
+    - |
+      if [ "$[[ inputs.junit ]]" = "true" ]; then
+        "$nulladrift" check --junit $[[ inputs.args ]] > nulladrift-junit.xml || true
+      fi
+    - exit "${status:-0}"
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality.json
+      junit: nulladrift-junit.xml

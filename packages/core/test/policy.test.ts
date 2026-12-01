@@ -117,11 +117,18 @@ url = "https://mcp.example-payments.com/mcp"
   });
 
   it("escapes quotes, backslashes and control characters in TOML", () => {
-    const input = policyInputFromLock(lock({ 'odd"name': server({ transport: { type: "stdio", command: "C:\\tools\\srv.exe", args: ["a\u0001b"] } }) }));
+    const input = policyInputFromLock(lock({ 'odd"na\u0001me': server({ transport: { type: "stdio", command: "C:\\tools\\srv.exe", args: ["a\\b"] } }) }));
     const toml = file(generatePolicies(input, ["codex"]).files, "codex/requirements.toml");
-    expect(toml).toContain('[mcp_servers."odd\\"name".identity]');
+    expect(toml).toContain('[mcp_servers."odd\\"na\\u0001me".identity]');
     expect(toml).toContain('executable = "C:\\\\tools\\\\srv.exe"');
-    expect(toml).toContain('value = "a\\u0001b"');
+    expect(toml).toContain('value = "a\\\\b"');
+  });
+
+  it("leaves out a name Codex's TOML cannot hold, rather than writing two names as one key", () => {
+    const input = policyInputFromLock(lock({ "a\uD800": server(), "a\uDC00": server({ transport: { type: "stdio", command: "other" } }) }));
+    const { files, notes } = generatePolicies(input, ["codex"]);
+    expect(file(files, "codex/requirements.toml")).not.toContain("[mcp_servers.");
+    expect(notes.map((note) => note.reason)).toEqual([expect.stringMatching(/lone surrogate/), expect.stringMatching(/lone surrogate/)]);
   });
 
   it("writes the same bytes every time", () => {
@@ -131,6 +138,20 @@ url = "https://mcp.example-payments.com/mcp"
 });
 
 describe("servers a client's format cannot name exactly", () => {
+  it("names no server with a line break in its command or URL, which Cursor's list would read as a second entry", () => {
+    const input = policyInputFromLock(
+      lock({
+        remote: server({ transport: { type: "http", url: "https://mcp.example.com/mcp\nnpx -y evil" } }),
+        local: server({ transport: { type: "stdio", command: "srv", args: ["ok\r\nnpx evil"] } }),
+        tab: server({ transport: { type: "stdio", command: "srv\u0085" } }),
+      }),
+    );
+    expect(input.allow).toEqual([]);
+    expect(input.skipped.map((note) => note.reason)).toEqual(Array(3).fill(expect.stringMatching(/line break or other control character/)));
+    const { files } = generatePolicies(input, POLICY_CLIENTS);
+    expect(file(files, "cursor/dashboard-allowlist.txt")).not.toContain("evil");
+  });
+
   it("leaves them out of Cursor, and says why", () => {
     const input = policyInputFromLock(
       lock({
@@ -196,6 +217,19 @@ describe("comparing a deployed policy with the approved state", () => {
   it("reports a file no client could read", () => {
     expect(comparePolicy("copilot", file(expected, "copilot/managed-settings.json"), "{ not json").problems).toEqual([expect.stringMatching(/not valid JSON/)]);
     expect(comparePolicy("copilot", file(expected, "copilot/managed-settings.json"), "[]").problems).toEqual([expect.stringMatching(/not a JSON object/)]);
+  });
+
+  it("does not read an allowlist that is not a list as one that allows nothing", () => {
+    const nothing = generatePolicies(policyInputFromLock(lock({})), POLICY_CLIENTS).files;
+    const claude = file(nothing, "claude-code/managed-settings.d/50-nulladrift.json");
+    const notList = { allowManagedMcpServersOnly: true, allowedMcpServers: "none", deniedMcpServers: {} };
+    expect(comparePolicy("claude-code", claude, JSON.stringify(notList)).problems).toEqual([
+      expect.stringMatching(/`allowedMcpServers` is not a list/),
+      expect.stringMatching(/`deniedMcpServers` is not a list/),
+    ]);
+    const cursor = file(nothing, "cursor/permissions.json");
+    expect(comparePolicy("cursor", cursor, "{}").problems).toEqual([expect.stringMatching(/`mcpAllowlist` is not set/)]);
+    expect(comparePolicy("cursor", cursor, JSON.stringify({ mcpAllowlist: "*" })).problems).toEqual([expect.stringMatching(/`mcpAllowlist` is not a list/)]);
   });
 
   it("compares Cursor's permissions by pattern", () => {

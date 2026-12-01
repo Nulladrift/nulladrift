@@ -180,7 +180,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.18.0
+      - uses: Nulladrift/nulladrift@v0.19.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -194,7 +194,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.18.0
+      - uses: Nulladrift/nulladrift@v0.19.0
         with:
           args: --comment
         env:
@@ -205,7 +205,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.18.0
+      - uses: Nulladrift/nulladrift@v0.19.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -249,7 +249,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.18.0
+      - uses: Nulladrift/nulladrift@v0.19.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif
@@ -263,6 +263,66 @@ jobs:
 The log then lists one line per finding in place of the readable report. On a private repository,
 code scanning needs GitHub Code Security. With 0.13.0, write the report yourself:
 `npx nulladrift@0.13.0 check --sarif > nulladrift.sarif`.
+
+### Comment from a step that starts no server
+
+`check --comment` needs a token that can write to the pull request, in the same process that
+starts every stdio server the pull request configures. A server cannot name the token in its
+config, but it can read its parent's environment as any process of the same user can. On a
+pull request from a fork, audit in one step and post in another:
+
+```sh
+"$nulladrift" check --json > nulladrift-report.json     # no write token in this step
+"$nulladrift" comment --report nulladrift-report.json   # the token, and no servers
+```
+
+`comment` (0.19.0 and later) reads the report strictly, refuses anything `check --json` would not
+write, and starts nothing. The verdict is still `check`'s exit code. `$nulladrift` is a copy
+installed outside the checkout, as below.
+
+### Other CI systems
+
+`check` runs in any CI that has Node 22, and exits 0 clean, 1 drift, 2 incomplete. Two formats put
+the findings where each CI shows results, with nothing to install:
+
+- **`--junit`**: one test case per server, failed on drift or a forbidden capability, errored when
+  it could not be read. Every CI has a test-results view that reads it.
+- **`--code-quality`**: GitLab's Code Quality format, shown in the merge request on every tier,
+  with each finding pointing at its server's line in `mcp.lock`.
+
+On a pull request, install nulladrift outside the checkout rather than running `npx nulladrift`
+in it: there npm runs a copy the pull request commits to `node_modules`, and fetches from whatever
+registry its `.npmrc` names. The GitHub Action and the packaged integrations in
+[`integrations/`](integrations/README.md) install it this way:
+
+```yaml
+# GitLab CI
+nulladrift:
+  script:
+    # From registry.npmjs.org into a fresh directory, with no .npmrc and no install scripts
+    - tool="$(mktemp -d)" && touch "$tool/npmrc"
+    - (cd "$tool" && npm install nulladrift@0.19.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - nulladrift="$tool/node_modules/.bin/nulladrift"
+    - '"$nulladrift" check --code-quality > gl-code-quality.json || status=$?'
+    - '"$nulladrift" check --junit > nulladrift.xml || true'
+    - exit "${status:-0}"
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality.json
+      junit: nulladrift.xml
+```
+
+| CI | Where `--junit` goes |
+|---|---|
+| GitLab | `artifacts: reports: junit:` (above) |
+| CircleCI | `store_test_results: { path: nulladrift.xml }` |
+| Azure Pipelines | `PublishTestResults@2` with `testResultsFormat: JUnit` |
+| Jenkins | `junit 'nulladrift.xml'`; the Warnings NG plugin also reads `--sarif` |
+| Buildkite | the `junit-annotate` plugin, or a Test Engine upload |
+
+Azure Pipelines with GitHub Advanced Security also takes `--sarif` through its
+`AdvancedSecurity-Publish` task.
 
 ### Show that a repository is pinned
 
@@ -362,16 +422,23 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "nulladrift@0.18.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+  "args": ["-y", "--prefix=/", "nulladrift@0.19.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
 
+`--prefix=/` makes npx look for nulladrift, and for a `.npmrc`, at the filesystem root rather than
+in the project the client starts it in, where a copy committed to `node_modules` or a registry the
+project's `.npmrc` names would otherwise run in nulladrift's place.
+
 It starts the server at once with the client's own stdin and stdout, so nothing of the protocol
-passes through it, and it exits with the server's code. While the server runs it compares the
-command, the artifact behind it and any code-loading variable (`NODE_OPTIONS`, `LD_PRELOAD`,
-`DYLD_*`, `PYTHONPATH`) with the lock, and writes what differs to stderr, which the client keeps in
-its MCP logs:
+passes through it, and it exits with the server's code. The server gets the client's environment,
+less what npm added to it: no `node_modules/.bin` on PATH, and none of npm's `npm_*` variables
+unless the lock records them. While the server runs it compares the command, the artifact behind it
+(against the registry your own `~/.npmrc` names, never one the server's environment or the project
+picks), and any variable that loads code (`NODE_OPTIONS`, `LD_PRELOAD`, `DYLD_*`, `PYTHONPATH`) or
+chooses a registry (`npm_config_registry`, `UV_INDEX_URL`, `PIP_INDEX_URL`) with the lock, and
+writes what differs to stderr, which the client keeps in its MCP logs:
 
 ```
 nulladrift run: memory differs from mcp.lock (observe only: it was started anyway)
@@ -380,6 +447,8 @@ nulladrift run: memory differs from mcp.lock (observe only: it was started anywa
 ```
 
 `--log <file>` appends each report as a JSON line, for whatever collects results from your fleet.
+The path must be absolute, and the log is never written through a link; one it creates is readable
+by you alone.
 It never refuses a server. To make it impossible to leave out, have the policy require it:
 
 ```sh
@@ -388,7 +457,9 @@ npx nulladrift policy export --wrap --wrap-lock /etc/nulladrift/mcp.lock
 
 Each stdio server is then allowed only in its wrapped form, so a client refuses the bare command.
 Deploy the lock to the `--wrap-lock` path on every machine, beside the policy. `--wrapper "<command>"`
-changes how nulladrift itself is started, for example where it is installed globally. On Windows,
+changes how nulladrift itself is started, for example where it is installed globally (the default is
+`npx -y --prefix=/ nulladrift@<version>`). `policy export` refuses to write through a symbolic
+link anywhere in its output folder: a checkout can commit one to send the files elsewhere. On Windows,
 give the server's command as the client would run it, for example `cmd /c npx ...`.
 
 ### Check an agent's tools as it receives them
@@ -414,7 +485,10 @@ Both adapters observe only: every tool goes through, and a changed or unpinned t
 an `onDrift` callback, or as a `console.warn` line per change, in `check`'s words
 (`tool.description.changed read_graph`). They see tools, not the server's instructions, resources
 or prompts. The Agents SDK calls its filter once per listed tool, so it cannot see a pinned tool
-that has gone. One page of a paginated listing is never read as the whole list.
+that has gone. One page of a paginated listing is never read as the whole list. The lock is compared
+by what it says, not by the digests stored beside it, so a lock read with `JSON.parse` cannot
+approve a tool its readable entry does not describe; a tool definition that cannot be read is
+reported as unapproved rather than thrown into the agent.
 
 ## What lands in the lock
 
@@ -623,7 +697,18 @@ nulladrift:
   script: npx nulladrift push
 ```
 
-Any other CI that can mint an OpenID Connect token for a job can put it in `NULLADRIFT_ID_TOKEN`.
+Buildkite, CircleCI and Bitbucket Pipelines are asked directly:
+
+| CI | How `push` gets the token | Signs the reading's contents too | Trusted build written as |
+|---|---|---|---|
+| Buildkite | `buildkite-agent oidc request-token`, for the audience it needs | Yes | `organization/pipeline` |
+| CircleCI | `circleci run oidc get`, for the audience it needs; a job re-run with SSH is refused | Yes | `owner/repository` |
+| Bitbucket Pipelines | only when handed over: add `oidc: audiences: [nulladrift]` to the step and set `NULLADRIFT_ID_TOKEN: $BITBUCKET_STEP_OIDC_TOKEN`. Never sent unasked: its default audience is the workspace, which an AWS role trusts | No | `bitbucket/<repository UUID>` |
+
+A control plane accepts Buildkite's issuer by default. A CircleCI organization's issuer
+(`https://oidc.circleci.com/org/ORG_ID`) and a Bitbucket workspace's are named in its
+`NULLADRIFT_BUILD_ISSUERS`. Any other CI that can mint an OpenID Connect token for a job can put
+it in `NULLADRIFT_ID_TOKEN`.
 
 `push` sends its tokens only over `https` (plain `http` only to `localhost`), refuses an API address
 with credentials in it, and does not follow redirects, so the reading and the identity token reach
@@ -764,6 +849,10 @@ where a flag does the same job the flag wins.
 | `NULLADRIFT_ID_TOKEN` | `push` | A CI identity token the pipeline minted for this job, which proves which build sent the reading. GitLab mints one into it with `id_tokens` (above); any CI that can mint an OpenID Connect token can set it. GitHub Actions needs nothing here: `push` asks for one itself when the job has `id-token: write`. |
 | `NULLADRIFT_BUILD_AUDIENCE` | `push` | The audience `push` asks GitHub to mint that token for. Defaults to `nulladrift`; change it only together with the control plane's setting of the same name. When set, it also takes the place of the control plane's address in the reading token's audience, which the control plane accepts because it is configured with the same value. Empty counts as unset, so `${{ vars.X }}` for an unset variable falls back to the default. |
 | `GITHUB_TOKEN` | `check --comment` | Lets `check` post its findings on the pull request under review. In GitHub Actions pass `${{ secrets.GITHUB_TOKEN }}` to the step, with `pull-requests: write`. Without it, `--comment` posts nothing and says so. |
+| `NULLADRIFT_GITLAB_TOKEN` | `comment`, `check --comment` | A GitLab token with the `api` scope (a project access token, Reporter or above), for merge request comments from GitLab CI, or from CircleCI, Buildkite or Jenkins building a GitLab merge request. GitLab's own `CI_JOB_TOKEN` cannot write notes. A self-managed instance is reached only when named in `NULLADRIFT_GITLAB_API_URL` (or by GitLab CI's own `CI_API_V4_URL`), never an address made from a repository URL. |
+| `NULLADRIFT_BITBUCKET_TOKEN` | `comment`, `check --comment` | A Bitbucket access token with `pullrequest:write`, for pull request comments from Bitbucket Pipelines, CircleCI, Buildkite or Jenkins. |
+| `SYSTEM_ACCESSTOKEN` | `check --comment` | Azure Pipelines' own token, for comments on an Azure Repos pull request. Map it into the step (`env: { SYSTEM_ACCESSTOKEN: $(System.AccessToken) }`) and give the build service Contribute to pull requests. |
+| `NULLADRIFT_GITHUB_TOKEN` | `comment`, `check --comment` | A GitHub token for pull request comments from a CI other than GitHub Actions (CircleCI, Buildkite, Jenkins, Azure Pipelines on a GitHub repository). `NULLADRIFT_GITHUB_API_URL` for GitHub Enterprise Server. |
 | `NULLADRIFT_PYPI_URL` | `init`, `check` | The PyPI JSON API used to record what a Python server runs. Defaults to `https://pypi.org/pypi`; point it at a mirror or an internal proxy. |
 | `NULLADRIFT_DOCS_URL` | `check --sarif` | Where each finding's "learn more" link points. Unset in this build, so SARIF findings carry no link rather than one that 404s. |
 | `NULLADRIFT_TELEMETRY_ENDPOINT` | `telemetry` | Where opt-in drift counts are sent. No collector is configured in this build; see above. |

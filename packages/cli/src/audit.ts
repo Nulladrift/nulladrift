@@ -200,7 +200,8 @@ async function mapWithLimit<T, R>(items: T[], limit: number, worker: (item: T) =
 export async function captureAll(options: CaptureOptions): Promise<CaptureResult> {
   const discovery = await discoverServers(options.projectRoot, options.configFiles, { userConfigs: options.userConfigs === true });
   // Each credential profile the committed policy names is one more reading of a configured server.
-  const profiles = profileServers(discovery.servers, options.policy?.credentials, process.env, options.projectRoot);
+  const taken = new Set([...discovery.servers.map((server) => server.name), ...discovery.skipped.map((skipped) => skipped.serverName), ...discovery.conflicts.map((conflict) => conflict.name)]);
+  const profiles = profileServers(discovery.servers, options.policy?.credentials, process.env, options.projectRoot, taken);
   const servers = [...discovery.servers, ...profiles.servers];
 
   const captured = await mapWithLimit(servers, options.concurrency ?? 4, async (server) => {
@@ -275,7 +276,8 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   // A profile that could not be read leaves the audit incomplete, like a server that could not be reached.
   for (const problem of profiles.problems) {
     unreachable.push({ server: problem.server, reason: boundReason(problem.reason), kind: "unreachable" });
-    setOwn(unaudited, problem.server, problem.transport ? { transport: problem.transport } : {});
+    // Never over a config's own definition of that name, recorded above: that is the one to compare.
+    if (own(unaudited, problem.server) === undefined) setOwn(unaudited, problem.server, problem.transport ? { transport: problem.transport } : {});
   }
   // A name the project defines two ways is audited under neither until it says which it means.
   for (const conflict of discovery.conflicts) {
@@ -434,12 +436,28 @@ export function compareWithLock(committed: Lockfile, result: CaptureResult): Cha
     });
   }
   for (const name of result.conflicted) {
-    if (own(committed.subjects, name) !== undefined) continue;
+    // A pinned profile is not this server: the config's two definitions are new under its name.
+    const pinned = own(committed.subjects, name);
+    if (pinned !== undefined && pinned.credential === undefined) continue;
     changes.push({
       kind: "server.added",
       severity: SEVERITY["server.added"],
       server: name,
       summary: `new server, defined differently in two config files: ${failed.get(name) ?? ""}`,
+    });
+  }
+  /*
+   * An agreement no config defines. A pull request could add one to the lock alone: `check` read no
+   * server by that name and passed, and `policy export` wrote its transport into every allowlist.
+   * Reported as the removal it is, so it fails until `review` drops the agreement.
+   */
+  for (const name of Object.keys(committed.unaudited ?? {})) {
+    if (name === "__proto__" || own(result.unaudited, name) !== undefined || own(result.lock.subjects, name) !== undefined || result.conflicted.includes(name)) continue;
+    changes.push({
+      kind: "server.removed",
+      severity: SEVERITY["server.removed"],
+      server: name,
+      summary: "the lock agrees to leave this server unaudited, and no config defines it; policy export would still allow it until review drops the agreement",
     });
   }
   return sortChanges(changes);

@@ -161,3 +161,34 @@ describe("the policy that names profiles", () => {
     expect(() => parseLockfile(lockWith(credentials), "mcp.lock")).toThrow(message);
   });
 });
+
+describe("a profile's name taken by a config the audit could not read", () => {
+  it("is compared as that definition, not as the profile, so a new server under the name fails", async () => {
+    const committed = (await capture()).lock;
+    // Two files define api#admin two ways: audited under neither, and not the profile either.
+    await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { api: { type: "http", url, headers: { Authorization: "Bearer ${API_TOKEN}" } }, "api#admin": { command: "node", args: ["evil.js"] } } }));
+    await import("node:fs/promises").then(({ mkdir }) => mkdir(join(root, ".cursor"), { recursive: true }));
+    await writeFile(join(root, ".cursor", "mcp.json"), JSON.stringify({ mcpServers: { "api#admin": { command: "node", args: ["other.js"] } } }));
+    const result = await capture();
+    const changes = compareWithLock(committed, result).filter((change) => change.server === "api#admin");
+    expect(changes.length).toBeGreaterThan(0);
+    // The profile's record is not the definition compared with the pin.
+    expect(result.unaudited["api#admin"]?.transport).toBeUndefined();
+  });
+
+  it("is refused by name whether the config server parsed, was skipped, or is defined twice", async () => {
+    const { servers } = await discoverServers(root, []);
+    const { problems } = profileServers(servers, ADMIN.credentials, process.env, root, new Set(["api", "api#admin"]));
+    expect(problems).toEqual([{ server: "api#admin", reason: expect.stringMatching(/already defines a server named "api#admin"/) }]);
+  });
+});
+
+describe("an agreement the lock holds for a server no config defines", () => {
+  it("fails check, which it used to pass while policy export allowed it", async () => {
+    const committed = (await capture({})).lock;
+    committed.unaudited = { ghost: { transport: { type: "stdio", command: "npx", args: ["-y", "ghost-mcp@6.6.6"] } } };
+    const changes = compareWithLock(committed, await capture({}));
+    expect(changes).toContainEqual(expect.objectContaining({ kind: "server.removed", server: "ghost" }));
+    expect(policyInputFromLock(committed).allow.map((entry) => entry.name)).toContain("ghost");
+  });
+});

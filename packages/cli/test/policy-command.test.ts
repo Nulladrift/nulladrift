@@ -5,7 +5,7 @@
  * the command adds: where files go, what it says about servers it could not name or that float,
  * `--strict`, `--json`, and comparing a deployed file.
  */
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -298,5 +298,45 @@ describe("policy --wrap", () => {
     const run = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "x.json", wrap, apiUrl: "https://api.example.com" })));
     expect(run.result).toBe(EXIT_INCOMPLETE);
     expect(run.stderr).toMatch(/--wrap and --api/);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("policy export and links a checkout commits", () => {
+  const files = { files: stdio("npx", ["-y", "@modelcontextprotocol/server-filesystem@2026.1.14", "./src"]) };
+
+  it("does not write through a link at a file it writes", async () => {
+    await writeLock(files);
+    await mkdir(join(root, ".git"));
+    await writeFile(join(root, ".git", "config"), "[core]\n");
+    await mkdir(join(root, "nulladrift-policy", "cursor"), { recursive: true });
+    await symlink(join(root, ".git", "config"), join(root, "nulladrift-policy", "cursor", "dashboard-allowlist.txt"));
+    const { result, stderr } = await captured(() => runPolicy(options({})));
+    expect(result).toBe(EXIT_INCOMPLETE);
+    expect(stderr).toMatch(/nulladrift-policy\/cursor\/dashboard-allowlist\.txt is a symbolic link/);
+    expect(await readFile(join(root, ".git", "config"), "utf8")).toBe("[core]\n");
+  });
+
+  it("does not write into a linked folder, whether the output folder or one inside it", async () => {
+    await writeLock(files);
+    const elsewhere = await mkdtemp(join(tmpdir(), "nulladrift-elsewhere-"));
+    try {
+      await symlink(elsewhere, join(root, "nulladrift-policy"));
+      expect((await captured(() => runPolicy(options({})))).result).toBe(EXIT_INCOMPLETE);
+      await rm(join(root, "nulladrift-policy"));
+      await mkdir(join(root, "nulladrift-policy"));
+      await symlink(elsewhere, join(root, "nulladrift-policy", "claude-code"));
+      expect((await captured(() => runPolicy(options({})))).result).toBe(EXIT_INCOMPLETE);
+      expect(await readdir(elsewhere)).toEqual([]);
+    } finally {
+      await rm(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it("replaces what it wrote before, and leaves nothing beside it", async () => {
+    await writeLock(files);
+    expect((await captured(() => runPolicy(options({})))).result).toBe(EXIT_CLEAN);
+    const first = await filesUnder(join(root, "nulladrift-policy"));
+    expect((await captured(() => runPolicy(options({})))).result).toBe(EXIT_CLEAN);
+    expect(await filesUnder(join(root, "nulladrift-policy"))).toEqual(first);
   });
 });
