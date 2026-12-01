@@ -9,7 +9,7 @@ import { defineConfig } from "tsup";
  * and the types are the contract that keeps both sides reaching the same answer.
  */
 export default defineConfig({
-  entry: ["src/index.ts", "src/changes.ts", "src/lock/*.ts", "src/diff/*.ts"],
+  entry: ["src/index.ts", "src/changes.ts", "src/lock/*.ts", "src/diff/*.ts", "src/runtime/*.ts", "src/adapters/*.ts"],
   format: ["esm"],
   platform: "node",
   target: "node22",

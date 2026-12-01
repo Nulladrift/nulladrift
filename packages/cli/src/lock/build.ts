@@ -1,42 +1,14 @@
 /** Turning a captured surface into the entry that goes in `mcp.lock`. */
-import type { Prompt, Resource, ResourceTemplateType as ResourceTemplate, Tool } from "@modelcontextprotocol/client";
+import { byName, lockPrompt, lockResource, lockResourceTemplate, lockTool } from "@nulladrift/core/lock/members";
 import type { ConfiguredServer } from "../config/types";
 import type { CapturedSurface } from "../mcp/types";
 import { digest, toJson } from "./canonical";
 import { redactArgs, redactCommand, redactCwd } from "./credentials";
-import { extractHeaderParams, normalizeSchema, resolveBehavior, sanitizeUrl, stripIgnoredMeta } from "./normalize";
-import type {
-  JsonObject,
-  LockedAnnotations,
-  LockedIcon,
-  LockedPrompt,
-  LockedResource,
-  LockedResourceTemplate,
-  LockedMcpServer,
-  LockedTool,
-  LockedTransport,
-  LockPolicy,
-} from "./types";
+import { sanitizeUrl } from "./normalize";
+import type { LockedMcpServer, LockedTransport, LockPolicy } from "./types";
 
-/** Members are stored sorted by name so that a server reordering its list is not a whole-file diff. */
-function byName<T extends { name: string }>(members: T[]): T[] {
-  return [...members].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-}
-
-export function lockIcons(icons: Tool["icons"]): LockedIcon[] | undefined {
-  if (!icons || icons.length === 0) return undefined;
-  return icons.map((icon) => ({
-    src: icon.src,
-    mimeType: icon.mimeType,
-    sizes: icon.sizes,
-    theme: icon.theme,
-  }));
-}
-
-/** Every member's digest covers its own locked fields; the digest itself is added afterwards. */
-function sealed<T extends object>(entry: T): T & { digest: string } {
-  return { ...entry, digest: digest(toJson(entry)) };
-}
+// Moved to @nulladrift/core, so an agent checking its live tools builds the digests the lock holds.
+export { lockIcons } from "@nulladrift/core/lock/members";
 
 /**
  * What a server is reached by, written down without the credentials used to reach it.
@@ -71,73 +43,6 @@ export function lockTransport(server: ConfiguredServer): LockedTransport {
     url: sanitizeUrl(transport.asWritten?.url ?? transport.url),
     headerKeys: headerKeys.length > 0 ? headerKeys.sort() : undefined,
   };
-}
-
-function lockTool(tool: Tool, ignoredMeta: readonly string[]): LockedTool {
-  const annotations = tool.annotations as LockedAnnotations | undefined;
-  const inputSchema = normalizeSchema(toJson(tool.inputSchema)) as JsonObject;
-  const headerParams = extractHeaderParams(inputSchema);
-
-  return sealed({
-    name: tool.name,
-    title: tool.title,
-    description: tool.description,
-    inputSchema,
-    outputSchema: tool.outputSchema ? (normalizeSchema(toJson(tool.outputSchema)) as JsonObject) : undefined,
-    annotations: annotations ? ({ ...annotations } as LockedAnnotations) : undefined,
-    behavior: resolveBehavior(annotations),
-    headerParams: headerParams.length > 0 ? headerParams : undefined,
-    icons: lockIcons(tool.icons),
-    execution: (tool as { execution?: unknown }).execution ? (toJson((tool as { execution?: unknown }).execution) as JsonObject) : undefined,
-    meta: stripIgnoredMeta(toJson(tool._meta), ignoredMeta),
-  });
-}
-
-function lockResource(resource: Resource, ignoredMeta: readonly string[]): LockedResource {
-  return sealed({
-    uri: resource.uri,
-    name: resource.name,
-    title: resource.title,
-    description: resource.description,
-    mimeType: resource.mimeType,
-    annotations: resource.annotations ? (toJson(resource.annotations) as JsonObject) : undefined,
-    icons: lockIcons(resource.icons),
-    meta: stripIgnoredMeta(toJson(resource._meta), ignoredMeta),
-  });
-}
-
-function lockResourceTemplate(template: ResourceTemplate, ignoredMeta: readonly string[]): LockedResourceTemplate {
-  return sealed({
-    uriTemplate: template.uriTemplate,
-    name: template.name,
-    title: template.title,
-    description: template.description,
-    mimeType: template.mimeType,
-    annotations: template.annotations ? (toJson(template.annotations) as JsonObject) : undefined,
-    icons: lockIcons(template.icons),
-    meta: stripIgnoredMeta(toJson(template._meta), ignoredMeta),
-  });
-}
-
-function lockPrompt(prompt: Prompt, ignoredMeta: readonly string[]): LockedPrompt {
-  return sealed({
-    name: prompt.name,
-    title: prompt.title,
-    description: prompt.description,
-    arguments:
-      prompt.arguments && prompt.arguments.length > 0
-        ? prompt.arguments.map((argument) => ({
-            name: argument.name,
-            // The spec gives PromptArgument a `title` (it extends BaseMetadata); the SDK's type
-            // has not caught up, so it is read off the wire rather than skipped.
-            title: (argument as { title?: string }).title,
-            description: argument.description,
-            required: argument.required,
-          }))
-        : undefined,
-    icons: lockIcons(prompt.icons),
-    meta: stripIgnoredMeta(toJson(prompt._meta), ignoredMeta),
-  });
 }
 
 export function buildLockedServer(server: ConfiguredServer, surface: CapturedSurface, policy?: LockPolicy): LockedMcpServer {

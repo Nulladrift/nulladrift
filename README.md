@@ -391,6 +391,31 @@ Deploy the lock to the `--wrap-lock` path on every machine, beside the policy. `
 changes how nulladrift itself is started, for example where it is installed globally. On Windows,
 give the server's command as the client would run it, for example `cmd /c npx ...`.
 
+### Check an agent's tools as it receives them
+
+An agent you build yourself connects to MCP servers without a client's allowlist in front of it,
+and is handed whatever each server lists at that moment. `@nulladrift/core` compares that listing
+with `mcp.lock`, with the same engine as `check`, from inside the agent:
+
+```ts
+// Vercel AI SDK, between listing the tools and building them
+import { observeTools } from "@nulladrift/core/adapters/ai-sdk";
+const tools = client.toolsFromDefinitions(observeTools(lock, "memory", await client.listTools()));
+
+// OpenAI Agents SDK, as the server's tool filter
+import { lockToolFilter } from "@nulladrift/core/adapters/openai-agents";
+const memory = new MCPServerStdio({ name: "memory", fullCommand: "...", toolFilter: lockToolFilter(lock) });
+```
+
+`lock` is the parsed `mcp.lock`. Anything else that holds a `tools/list` result can call
+`checkTools(lock, server, listing)` from `@nulladrift/core`.
+
+Both adapters observe only: every tool goes through, and a changed or unpinned tool is reported to
+an `onDrift` callback, or as a `console.warn` line per change, in `check`'s words
+(`tool.description.changed read_graph`). They see tools, not the server's instructions, resources
+or prompts. The Agents SDK calls its filter once per listed tool, so it cannot see a pinned tool
+that has gone. One page of a paginated listing is never read as the whole list.
+
 ## What lands in the lock
 
 For every server: its identity (`serverInfo`), its declared capabilities, and the
