@@ -29,6 +29,12 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   losing `prefixItems: [{enum: ["ls", "cat"]}]` was `tool.input_schema.narrowed`, low. It is now
   `widened`, high. Where an array allows nothing past its tuple, an entry still counts as a
   position the input may hold.
+- **`--code-quality` and `--junit` wrote bidi overrides and C1 controls as they were.** A tool name
+  carrying U+202E or the 8-bit CSI U+009B reached stdout, GitLab's merge request widget and CI test
+  views unescaped. Server text in both is now shown as `\u202e`, as the terminal and the pull
+  request comment show it; JUnit shows other controls that way too, instead of as U+FFFD. The line
+  and paragraph separators are now escaped in the terminal and the comment as well, as `--json`
+  already escaped them.
 
 ### Fixed
 
