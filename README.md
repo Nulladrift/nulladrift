@@ -1012,7 +1012,8 @@ its own version and capabilities, and servers must implement `server/discover`.
 Servers speaking earlier revisions (`2025-11-25` and before) still work. `nulladrift` probes
 with `server/discover` and falls back to the legacy `initialize` handshake, recording in the
 lock which era and version a server answered on, a server that silently changes protocol
-era between runs is itself drift worth seeing.
+era between runs is itself drift worth seeing. A stdio server that does not answer the probe
+has half of `--timeout` to do so, and the other half for the handshake.
 
 Transports: **stdio** and **Streamable HTTP**. The older HTTP+SSE transport is deprecated in the
 spec; a config that still declares it is audited over that transport anyway, and `init` says so

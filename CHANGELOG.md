@@ -18,6 +18,11 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   authorizationCode is required", exit 2, and no hint to log in again. A refused refresh, or no
   refresh token, now reports the server as needing credentials with the `nulladrift login` hint;
   nothing opens a browser or registers a client.
+- **A 2025 stdio server that ignores `server/discover` is no longer always unreachable.** The
+  version probe had the server's whole deadline, and the fallback to the `initialize` handshake
+  starts only when the probe times out, so such a server always failed with "did not finish
+  within Nms". The probe now has half the deadline on stdio, leaving the other half for the
+  fallback. Remote servers keep the whole deadline.
 
 ## [0.20.0] - 2026-12-02
 

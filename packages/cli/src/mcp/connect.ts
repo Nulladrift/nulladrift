@@ -380,6 +380,24 @@ export function stderrForReason(stderr: string): string[] {
   return diagnosticLines(stderr).map((line) => boundReason(visibleControls(redactLine(line)), STDERR_LINE_CHARS));
 }
 
+/**
+ * How long the version probe waits for a stdio server: half its deadline.
+ *
+ * The SDK falls back to the 2025 handshake on stdio when `server/discover` goes unanswered, and
+ * it knows it went unanswered only when the probe times out. The probe had the whole deadline, so
+ * a 2025 server that ignores a request it does not know, rather than answering it with an error,
+ * timed out the probe at the moment the audit gave up: "did not finish within 4000ms", and at
+ * 8000ms the same, its log showing one request, `server/discover`. Half leaves the other half for
+ * the fallback, which starts the server again; a modern server still has half its deadline to
+ * answer the probe, fifteen seconds at the default, before it would be taken for an old one.
+ *
+ * Over HTTP the probe keeps the whole deadline: there, a probe that times out is an outage rather
+ * than a fallback, and a shorter one would only fail a slow server sooner.
+ */
+export function probeTimeout(server: ConfiguredServer, timeoutMs: number): number {
+  return server.transport.type === "stdio" ? Math.max(1, Math.floor(timeoutMs / 2)) : timeoutMs;
+}
+
 export async function connect(
   server: ConfiguredServer,
   timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -402,7 +420,7 @@ export async function connect(
        * elicitation, sampling or roots -- a server that asks for them gets nothing to work with.
        */
       capabilities: {},
-      versionNegotiation: { mode: "auto", probe: { timeoutMs } },
+      versionNegotiation: { mode: "auto", probe: { timeoutMs: probeTimeout(server, timeoutMs) } },
     },
   );
 
