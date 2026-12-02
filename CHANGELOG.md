@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.20.0] - 2026-12-02
+
 ### Added
 
 - **`nulladrift issue --report <file>`** keeps one issue open while a branch's servers drift, for
@@ -27,7 +31,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   works in the Action: audit in one step, deliver from the next.
 - **README: "Require a named reviewer for `mcp.lock`".** CODEOWNERS on the lock, the workflows and
   the CODEOWNERS file itself, with the GitLab and Azure Repos equivalents.
-
 ## [0.19.1] - 2026-12-01
 
 ### Fixed
