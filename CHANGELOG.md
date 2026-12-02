@@ -35,6 +35,11 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   request comment show it; JUnit shows other controls that way too, instead of as U+FFFD. The line
   and paragraph separators are now escaped in the terminal and the comment as well, as `--json`
   already escaped them.
+- **Issue references in server text stayed live in pull request comments.** `#` was only
+  backslash-escaped, which GitHub and GitLab undo before they look for references, so a
+  description saying `fixes #12` or `org/repo#3` posted a cross-reference on that issue. `#12`,
+  GitLab's `!12` and `&12` (with or without a `group/project` in front) and `GH-12` now carry a
+  zero-width space after the sigil, as `@` mentions already did.
 
 ### Fixed
 
