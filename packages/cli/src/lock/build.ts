@@ -48,10 +48,11 @@ export function lockTransport(server: ConfiguredServer): LockedTransport {
 export function buildLockedServer(server: ConfiguredServer, surface: CapturedSurface, policy?: LockPolicy): LockedMcpServer {
   const ignoredMeta = policy?.ignoreMetaPrefixes ?? [];
 
-  const tools = byName(surface.tools).map((tool) => lockTool(tool, ignoredMeta));
-  const resources = byName(surface.resources).map((resource) => lockResource(resource, ignoredMeta));
-  const resourceTemplates = byName(surface.resourceTemplates).map((template) => lockResourceTemplate(template, ignoredMeta));
-  const prompts = byName(surface.prompts).map((prompt) => lockPrompt(prompt, ignoredMeta));
+  // Sorted once locked, so copies that share a name and a URI are ordered by what they lock: see byName.
+  const tools = byName(surface.tools.map((tool) => lockTool(tool, ignoredMeta)));
+  const resources = byName(surface.resources.map((resource) => lockResource(resource, ignoredMeta)));
+  const resourceTemplates = byName(surface.resourceTemplates.map((template) => lockResourceTemplate(template, ignoredMeta)));
+  const prompts = byName(surface.prompts.map((prompt) => lockPrompt(prompt, ignoredMeta)));
 
   const entry = {
     source: server.source,

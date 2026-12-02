@@ -582,9 +582,10 @@ function compareLaunch(name: string, before: LockedMcpServer, after: LockedMcpSe
 /**
  * What the server digest covers, with each member list taken as a set.
  *
- * Members are stored sorted by name, so copies that share a name keep the order the server sent
- * them in, and a server that swaps two of them moves its digest without changing anything. The
- * member comparison already reads that as clean; this is what lets the fallback below agree.
+ * Members are stored in one order (see `byName`), but a lock written before that order was total
+ * kept copies that share a name in the order the server sent them, so the same members in another
+ * order move the digest without changing anything. The member comparison already reads that as
+ * clean; this is what lets the fallback below agree.
  *
  * Everything but the fields the digest leaves out is taken as it is, rather than listed, so a
  * field the format gains later is covered here on the day it is added.

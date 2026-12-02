@@ -44,13 +44,15 @@ from a server produce byte-identical files:
 | ---- | ------ |
 | Structural keys in a declared order (`name`, `title`, `description`, `inputSchema`, … , `digest`) | The entry reads top-down: what the tool is called, what it claims to do, what it accepts, what it may do. Alphabetical order would put `digest` and `annotations` above the description. |
 | Free-form subtrees sorted lexicographically. JSON Schemas, `capabilities`, `annotations`, `behavior`, `_meta` | They have no meaningful order, so sorting is what stops a server's reserialization from showing up as a diff. |
-| `tools`, `resources`, `resourceTemplates`, `prompts` sorted by `name` | The spec only *recommends* deterministic ordering. A server that reorders would otherwise produce a whole-file diff that hides the one real change. |
+| `tools`, `resources`, `resourceTemplates`, `prompts` sorted by `name`, then by `uri` or `uriTemplate`, then by `digest` | The spec only *recommends* deterministic ordering. A server that reorders would otherwise produce a whole-file diff that hides the one real change, and two resources that share a name would give the server another digest. |
 | `required` arrays sorted | Order is semantically insignificant there, and it is the most common source of spurious diffs. |
 | **All other arrays keep server order** | Order *is* significant in `prefixItems`, `allOf`, `icons`. Sorting them would be wrong, so we sort only where we can prove it is safe. |
 | Two-space indent, LF, trailing newline | Plays well with `git diff` and every JSON formatter. |
 
-Digests are unaffected by any of this: they are computed over JCS canonical form, which sorts
-every key. The file's layout is for the reviewer; the canonical form is for the hash.
+Digests are unaffected by the key layout: they are computed over JCS canonical form, which sorts
+every key. The file's layout is for the reviewer; the canonical form is for the hash. The order of
+members is the exception, since the server digest takes their digests in the order they are stored,
+which is why that order is a total one.
 
 ## 3. What is deliberately not pinned
 

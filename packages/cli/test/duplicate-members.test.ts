@@ -7,9 +7,11 @@
  * to the client, so every copy is compared, and a copy that matches nothing that was pinned is
  * described by how it differs from the one that was.
  */
+import { reseal } from "@nulladrift/core";
 import { describe, expect, it } from "vitest";
 import { diffLockfiles } from "../src/diff";
 import type { Change, ChangeKind } from "../src/diff/types";
+import type { LockedMcpServer } from "../src/lock/types";
 import { lockOfTools, makeTool, PROMPT, RESOURCE, surface, TEMPLATE, lockWith, configured } from "./helpers";
 
 const kinds = (changes: Change[]): ChangeKind[] => changes.map((change) => change.kind).sort();
@@ -91,9 +93,11 @@ describe("a digest that moved with nothing to say why", () => {
   });
 
   it("is not reported when the only move is the order of copies that share a name", () => {
-    const before = lockOfTools([READ_FILE, POISONED]);
+    // Members are stored in one order now (see byName). A lock from before kept the server's, so one is turned round here.
     const after = lockOfTools([POISONED, READ_FILE]);
-    expect(Object.values(before.subjects)[0]!.digest).not.toBe(Object.values(after.subjects)[0]!.digest);
+    const entry = after.subjects["example"] as LockedMcpServer;
+    const before = { ...after, subjects: { example: reseal({ ...entry, tools: [...entry.tools!].reverse() }) as LockedMcpServer } };
+    expect(before.subjects.example.digest).not.toBe(entry.digest);
     expect(diffLockfiles(before, after)).toEqual([]);
   });
 });
