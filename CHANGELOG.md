@@ -24,6 +24,11 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   `x<details><summary>y</summary>![p](https://…)` had the `<details>` inside its code span turned
   into a heading, and the line break that came with it ended the table row, so the image and any
   link after it rendered. Only the collapsed sections the report itself opens are rewritten now.
+- **Removing a tuple guard is reported as a widening.** A `prefixItems` entry, or one in a draft 4
+  `items` list, constrains one position, and was read as one more thing the input may hold: `argv`
+  losing `prefixItems: [{enum: ["ls", "cat"]}]` was `tool.input_schema.narrowed`, low. It is now
+  `widened`, high. Where an array allows nothing past its tuple, an entry still counts as a
+  position the input may hold.
 
 ## [0.20.0] - 2026-12-02
 

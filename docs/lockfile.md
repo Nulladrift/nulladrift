@@ -183,7 +183,8 @@ rule ids, and as the `kind` field in opt-in telemetry.
 decide pass or fail. That distinction matters for `widened` in particular: deciding whether
 one JSON Schema accepts a superset of another is not tractable in general, so `widened` is
 a conservative heuristic, a new property, a dropped `required` entry, a relaxed `enum`, a
-loosened bound, `additionalProperties` going from `false` to `true`. When the heuristic
+loosened bound, `additionalProperties` going from `false` to `true`, a tuple entry
+(`prefixItems`) taken off an array that allows more items. When the heuristic
 cannot tell, the change is reported as `.changed`. A heuristic is fine for sorting a list;
 it would not be fine for deciding whether CI goes green, which is why it does not.
 
