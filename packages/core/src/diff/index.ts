@@ -1,6 +1,6 @@
 /** Comparing a freshly captured lock against the committed one. */
 import { stableKey } from "../lock/canonical";
-import { isEscalation, redactTransport } from "../lock/normalize";
+import { isEscalation, redactLaunchEnv, redactTransport } from "../lock/normalize";
 import type {
   LockedPrompt,
   LockedResource,
@@ -535,7 +535,14 @@ function compareLaunch(name: string, before: LockedMcpServer, after: LockedMcpSe
   if (!was || !now) return [];
   const changes: Change[] = [];
 
-  const env = movedEntries(was.env, now.env);
+  /*
+   * What the lock held, with this release's redaction over it, as for the transport. An earlier
+   * release could write a credential into a recorded value: an option list such as
+   * JAVA_TOOL_OPTIONS, with a password after a space. Compared as it stands, that read as a change
+   * to what loads, at high severity, and printed the password on its `before` side.
+   */
+  const held = redactLaunchEnv(was.env);
+  const env = movedEntries(held, now.env);
   const envFileMoved = (was.envFile ?? null) !== (now.envFile ?? null);
   if (env.length > 0 || envFileMoved) {
     const parts = env.slice(0, 4).map(({ key, was: a, now: b }) => `${key} (${a === undefined ? "unset" : JSON.stringify(a)} → ${b === undefined ? "unset" : JSON.stringify(b)})`);
@@ -543,9 +550,19 @@ function compareLaunch(name: string, before: LockedMcpServer, after: LockedMcpSe
     if (envFileMoved) parts.push(`envFile (${was.envFile ?? "none"} → ${now.envFile ?? "none"})`);
     changes.push(
       change("server.transport.changed", name, `the environment that decides what code this server loads changed: ${parts.join(", ")}`, {
-        before: { env: was.env ?? {}, envFile: was.envFile },
+        before: { env: held ?? {}, envFile: was.envFile },
         after: { env: now.env ?? {}, envFile: now.envFile },
       }),
+    );
+  } else if (movedEntries(was.env, now.env).length > 0) {
+    // Only what is left out differs. Still a change, so that the key does not stay in the committed file unremarked.
+    changes.push(
+      change(
+        "server.transport.changed",
+        name,
+        "the lock holds a credential in a recorded environment value, which is now left out of it; nothing else about what loads changed. Accept this to take the credential out of the lock, and rotate it: git history still has it",
+        { severity: "low", after: { env: now.env ?? {}, envFile: now.envFile } },
+      ),
     );
   }
 
@@ -574,9 +591,10 @@ function compareLaunch(name: string, before: LockedMcpServer, after: LockedMcpSe
 /**
  * What the server digest covers, with each member list taken as a set.
  *
- * Members are stored sorted by name, so copies that share a name keep the order the server sent
- * them in, and a server that swaps two of them moves its digest without changing anything. The
- * member comparison already reads that as clean; this is what lets the fallback below agree.
+ * Members are stored in one order (see `byName`), but a lock written before that order was total
+ * kept copies that share a name in the order the server sent them, so the same members in another
+ * order move the digest without changing anything. The member comparison already reads that as
+ * clean; this is what lets the fallback below agree.
  *
  * Everything but the fields the digest leaves out is taken as it is, rather than listed, so a
  * field the format gains later is covered here on the day it is added.

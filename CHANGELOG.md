@@ -12,6 +12,27 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Security
 
+- **An env file can no longer hide a line from `check`.** `API_KEY="abc" # staging` left the value
+  open until a later line ended in a quote, so a `NODE_OPTIONS=--import ./evil.mjs` line below it
+  passed `check` while Node preloaded the file. `--env-file` is now read by a port of Node's own
+  parser, tested against Node, and a VS Code `envFile` by a port of VS Code's.
+- **Env files are read in Node's order.** With `--env-file=.env --env-file=.env.local` the first
+  file's value was recorded and Node uses the last, so `NODE_OPTIONS` added to `.env.local` passed.
+  A later file now wins, the config's `env` wins over every file, and an `--env-file` after the
+  script, which Node also reads, is read too.
+- **More literal credentials stay out of `mcp.lock`:** a flag inside a script
+  (`sh -c "... --api-key ..."`, `cmd /c`, PowerShell's `$env:API_KEY=`), a password in a recorded
+  option list such as `JAVA_TOOL_OPTIONS`, a PEM private key after its flag, and a key in a URL
+  path behind a prefix (`https://mcp.firecrawl.dev/fc-.../v2/mcp`) or with base64 padding. A lock
+  that holds one fails `check` with one low `server.transport.changed`, which never prints it.
+  **Rotate any such credential, which is in your Git history, and run `nulladrift review` to take
+  it out of the lock.**
+- **The command after a credential is compared again.** `API_KEY=x node server.js`,
+  `API_KEY=x;curl a` and `-Dpassword=x -javaagent:agent.jar` were locked as `API_KEY=REDACTED` and
+  `-Dpassword=REDACTED`, so what followed could change and `check` passed. A credential's value now
+  ends where a shell ends it (`;`, `&`, `&&`, `|`, `||`, `<`, `>`, `)`, a backtick, `$(`, or the next
+  word of a command), in `sh -c`, `cmd /c` and `powershell -Command` scripts too. A lock that holds
+  the shorter form reports `server.transport.changed` once.
 - **The GitHub Action read only the first line of `args`.** With `args: |` and a flag on each
   line, everything after the first line was dropped without a word, so a `--config` on the second
   line left the servers it names unaudited and `check` could pass. `args` is now split on line
@@ -55,6 +76,17 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Fixed
 
+- **A Windows checkout pins what a Linux one does.** File pins, preloads and runner scripts were
+  hashed as raw bytes, so a lock made with Git's `core.autocrlf=true` failed on Linux CI with
+  `server.artifact.changed`. Text is now hashed with CRLF read as LF; a file with a NUL byte is
+  still hashed as its bytes. A lock made from LF files matches as before, and one made from CRLF
+  files keeps passing `check` where it passed until `review` rewrites it.
+- **`.vscode/mcp.json` with comments or trailing commas is read**, as is any config saved with a
+  byte order mark. Comments are read where the client reads them (VS Code, Cursor, Copilot CLI);
+  in `.mcp.json` and Claude Desktop's config, whose clients refuse them, they are still reported.
+- **Resources that share a name no longer churn the lock.** Members are ordered by name, then URI,
+  then digest, so the same list in another order gives the same lock. A lock written before still
+  verifies and passes `check`.
 - **`check` now refreshes an expired token from `login`.** It asked the token endpoint for a token
   without a code instead of using the stored refresh token, so once the access token expired,
   `init`, `check` and `push` failed with "Either provider.prepareTokenRequest() or

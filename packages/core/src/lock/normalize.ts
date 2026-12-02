@@ -233,3 +233,12 @@ export function redactTransport(transport: LockedTransport): LockedTransport {
     ...(transport.cwd === undefined ? {} : { cwd: redactCwd(transport.cwd) }),
   };
 }
+
+/**
+ * Recorded launch environment values with today's redaction applied over them, for the same reason
+ * as `redactTransport`: the collector records each value as `redactArgs` leaves it.
+ */
+export function redactLaunchEnv(env: Record<string, string> | undefined): Record<string, string> | undefined {
+  if (env === undefined) return undefined;
+  return Object.fromEntries(Object.entries(env).map(([key, value]) => [key, redactArgs([value])[0] ?? value]));
+}

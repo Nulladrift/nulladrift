@@ -44,13 +44,15 @@ from a server produce byte-identical files:
 | ---- | ------ |
 | Structural keys in a declared order (`name`, `title`, `description`, `inputSchema`, … , `digest`) | The entry reads top-down: what the tool is called, what it claims to do, what it accepts, what it may do. Alphabetical order would put `digest` and `annotations` above the description. |
 | Free-form subtrees sorted lexicographically. JSON Schemas, `capabilities`, `annotations`, `behavior`, `_meta` | They have no meaningful order, so sorting is what stops a server's reserialization from showing up as a diff. |
-| `tools`, `resources`, `resourceTemplates`, `prompts` sorted by `name` | The spec only *recommends* deterministic ordering. A server that reorders would otherwise produce a whole-file diff that hides the one real change. |
+| `tools`, `resources`, `resourceTemplates`, `prompts` sorted by `name`, then by `uri` or `uriTemplate`, then by `digest` | The spec only *recommends* deterministic ordering. A server that reorders would otherwise produce a whole-file diff that hides the one real change, and two resources that share a name would give the server another digest. |
 | `required` arrays sorted | Order is semantically insignificant there, and it is the most common source of spurious diffs. |
 | **All other arrays keep server order** | Order *is* significant in `prefixItems`, `allOf`, `icons`. Sorting them would be wrong, so we sort only where we can prove it is safe. |
 | Two-space indent, LF, trailing newline | Plays well with `git diff` and every JSON formatter. |
 
-Digests are unaffected by any of this: they are computed over JCS canonical form, which sorts
-every key. The file's layout is for the reviewer; the canonical form is for the hash.
+Digests are unaffected by the key layout: they are computed over JCS canonical form, which sorts
+every key. The file's layout is for the reviewer; the canonical form is for the hash. The order of
+members is the exception, since the server digest takes their digests in the order they are stored,
+which is why that order is a total one.
 
 ## 3. What is deliberately not pinned
 
@@ -67,10 +69,13 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
   settings rather than secrets and are recorded in `launch` (§12), never for a name that says it
   is a credential. HTTP URLs lose their query string, fragment and
   userinfo, because that is where tokens routinely sit. A credential a config writes literally,
-  in `args` (`--api-key KEY`, `-e GITHUB_TOKEN=...`, a connection string's password), in a
-  `command` written as a whole command line, in `cwd`, or as a segment or path parameter of a URL,
+  in `args` (`--api-key KEY`, `-e GITHUB_TOKEN=...`, a connection string's password, a private
+  key in PEM, a flag inside a script such as `sh -c "... --api-key KEY"`), in a value `launch`
+  records (`JAVA_TOOL_OPTIONS=... -Dhttps.proxyPassword=...`), in a `command` written as a whole
+  command line, in `cwd`, or as a segment (`fc-<key>`, padded base64) or path parameter of a URL,
   is replaced with `REDACTED`, and `init`, `check` and `push` say so; a `${VAR}` placeholder is
-  kept as written. A lock written before a release that leaves out more shows that server once,
+  kept as written. Only the value is replaced: it ends where a shell would end it, so in
+  `API_KEY=x;curl a` the command after the `;` stays in the lock and is compared. A lock written before a release that leaves out more shows that server once,
   as a low `server.transport.changed` saying the lock holds a credential; accepting it in
   `review` takes the credential out of the file, and the credential should be rotated. The rules, and why they err toward leaving a value
   alone, are in `packages/core/src/lock/credentials.ts`.
@@ -258,7 +263,7 @@ a stdio invocation, by content address.
 | `npm` | `npx`, `bunx`, `pnpm dlx`, `yarn dlx`, `npm exec` | The registry's `dist.integrity` for that version |
 | `pypi` | `uvx`, `uv tool run`, `pipx run` | sha256 of the source distribution, else the first universal wheel; and `files`, every file in the release with its sha256 |
 | `oci` | `docker run`, `podman run` | The manifest digest the tag resolves to, read anonymously; the audit then runs the image by that digest |
-| `file` | `node index.js`, `python server.py`, `./bin/server` | sha256 of the file |
+| `file` | `node index.js`, `python server.py`, `./bin/server` | sha256 of the file, text with CRLF read as LF (see below) |
 
 **Outside the server digest, compared on its own.** A lock written before this field existed,
 or a run that could not reach a registry, has no provenance. Folding it into the digest would
@@ -446,7 +451,7 @@ surface all unchanged, so `check` passed: `NODE_OPTIONS=--import=./evil.mjs` in 
 
 | Field | What | Compared as |
 | ---- | ---- | ---- |
-| `env` | The variables that decide which code loads, with their values **as the configuration writes them**: `${VAR}` stays `${VAR}`. A fixed list (`NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH`, `PYTHONHOME`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `PATH`, `HOME`, the `XDG_*` directories, proxies and CA bundles, `DOCKER_HOST`, ...) and whole families (`DYLD_*`, `npm_config_*`, `UV_*`, `PIP_*`, `PIPX_*`, `YARN_*`, `BUN_CONFIG_*`, `PNPM_*`, `COREPACK_*`, `TS_NODE_*`). A name that says it holds a credential is never recorded, and a credential written literally in a value is replaced, as in `args`. Values from an `envFile`, or from `node --env-file`, are included; the configuration's own `env` wins, as it does for the clients. | `server.transport.changed`, high |
+| `env` | The variables that decide which code loads, with their values **as the configuration writes them**: `${VAR}` stays `${VAR}`. A fixed list (`NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH`, `PYTHONHOME`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `PATH`, `HOME`, the `XDG_*` directories, proxies and CA bundles, `DOCKER_HOST`, ...) and whole families (`DYLD_*`, `npm_config_*`, `UV_*`, `PIP_*`, `PIPX_*`, `YARN_*`, `BUN_CONFIG_*`, `PNPM_*`, `COREPACK_*`, `TS_NODE_*`). A name that says it holds a credential is never recorded, and a credential written literally in a value is replaced, as in `args`. Values from an `envFile`, or from `node --env-file`, are included, each file read the way its program reads it: an `envFile` as VS Code's parser does, a `--env-file` as Node's does. Node's precedence is followed: every `--env-file` and `--env-file-if-exists` on the command line up to `--`, after the script too, a later file over an earlier one, and the configuration's own `env` over every file, as it does for the clients. | `server.transport.changed`, high |
 | `envFile` | The `envFile` path as the configuration writes it. | `server.transport.changed`, high |
 | `config` | The launcher's config files that are part of the project (`.npmrc`, `.yarnrc.yml` for `yarn dlx`, `bunfig.toml`), by repo-relative path, with the sha256 of what each sets: its lines without comments, blank lines or credentials. A file with nothing else in it is not listed, so a token line CI writes into the project does not make the lock differ from a laptop's. | `server.artifact.changed` |
 | `files` | Files loaded besides the entry point, by repo-relative path, with their sha256: a preload given to the interpreter (`-r`, `--require`, `--import`, `--loader`, `--experimental-loader`, `--preload`), one named in `NODE_OPTIONS`, and the script a runner is handed: `tsx`, `ts-node`, `node`, `esno`, `jiti`, `vite-node`, `babel-node`, `sucrase-node` or `nodemon` through `npx`, and `mcp run`/`dev` or `fastmcp run`/`dev` through `uvx`. A preload named as a package (`-r dotenv/config`) is a dependency, as far outside the pin as the server's own imports. | `server.artifact.changed` |
@@ -454,6 +459,12 @@ surface all unchanged, so `check` passed: `NODE_OPTIONS=--import=./evil.mjs` in 
 Only what the configuration and the repository state goes in, so the record is the same on a
 laptop and in CI. Nothing on the machine is hashed: a user's `~/.npmrc` is checked for settings
 that run code (§9), never pinned.
+
+**Text is hashed with CRLF read as LF**, here and for a `file` pin, so a checkout with Git for
+Windows' default `core.autocrlf=true` pins what a Linux one does. A file with a NUL byte, which Git
+never converts, is hashed as its bytes. A file without CRLF hashes as its bytes too, so a pin made
+before this from an LF checkout still matches; one made from a CRLF checkout is kept by `check`
+while the file's bytes still match it, and the next `review` writes it in the new form.
 
 **A runner's script is found only where it can be found with certainty.** The flags each runner
 takes before its script are listed; an unknown one might take a value, and reading that value as
