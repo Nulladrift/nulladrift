@@ -135,7 +135,7 @@ describe("the issue, on GitHub", () => {
     const [created] = writes(seen);
     expect(created).toMatchObject({ method: "POST", path: "/repos/acme/web/issues" });
     expect(created!.body!["title"]).toBe("MCP servers no longer match mcp.lock on main");
-    expect(String(created!.body!["body"])).toMatch(new RegExp(`^${body(DRIFT).replace(/[[\]]/g, "\\$&")}### 1 change`));
+    expect(String(created!.body!["body"]).startsWith(`${body(DRIFT)}### 1 change`)).toBe(true);
     // It asked for its own issues only.
     expect(seen.find((request) => request.path.startsWith("/repos/acme/web/issues?"))!.path).toContain("creator=github-actions%5Bbot%5D");
   });
