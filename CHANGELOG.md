@@ -27,10 +27,12 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   that holds one fails `check` with one low `server.transport.changed`, which never prints it.
   **Rotate any such credential, which is in your Git history, and run `nulladrift review` to take
   it out of the lock.**
-- **The command after a credential is compared again.** `API_KEY=x node server.js` and
-  `-Dpassword=x -javaagent:agent.jar` were locked as `API_KEY=REDACTED` and `-Dpassword=REDACTED`,
-  so what followed could change and `check` passed. Only the credential is replaced now; a lock
-  that holds the shorter form reports `server.transport.changed` once.
+- **The command after a credential is compared again.** `API_KEY=x node server.js`,
+  `API_KEY=x;curl a` and `-Dpassword=x -javaagent:agent.jar` were locked as `API_KEY=REDACTED` and
+  `-Dpassword=REDACTED`, so what followed could change and `check` passed. A credential's value now
+  ends where a shell ends it (`;`, `&`, `&&`, `|`, `||`, `<`, `>`, `)`, a backtick, `$(`, or the next
+  word of a command), in `sh -c`, `cmd /c` and `powershell -Command` scripts too. A lock that holds
+  the shorter form reports `server.transport.changed` once.
 
 ### Fixed
 

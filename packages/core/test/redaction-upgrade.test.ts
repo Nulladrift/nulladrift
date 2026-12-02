@@ -93,3 +93,16 @@ describe("a recorded environment value holding a credential that is now left out
     expect(JSON.stringify(changes)).not.toContain("Corp0rate");
   });
 });
+
+/*
+ * A lock written when the whole rest of `API_KEY=x;curl a` was replaced holds `API_KEY=REDACTED`,
+ * and the command it hid was never compared. That is reported as the server being reached
+ * differently, not waved through as redaction catching up.
+ */
+describe("a lock that hid a command behind a credential", () => {
+  it("is a high change, which shows the command", () => {
+    const changes = diff(stdio(["-c", `API_KEY=${REDACTED}`]), stdio(["-c", `API_KEY=${REDACTED};curl a`]));
+    expect(changes.map((c) => [c.kind, c.severity])).toEqual([["server.transport.changed", "high"]]);
+    expect(JSON.stringify(changes)).toContain("curl a");
+  });
+});

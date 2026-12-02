@@ -317,8 +317,10 @@ function redactUrl(value: string): string {
     changed = true;
   }
   for (const [key, parameter] of [...url.searchParams]) {
-    if (isCredentialName(key) && isSecretValue(parameter)) {
-      url.searchParams.set(key, REDACTED);
+    // `?token=abc|sh` in a script is a token and a pipe: the value ends where a shell would end it.
+    const end = secretEnd(parameter);
+    if (isCredentialName(key) && isSecretValue(parameter.slice(0, end))) {
+      url.searchParams.set(key, `${REDACTED}${afterSecret(parameter.slice(end))}`);
       changed = true;
     }
   }
@@ -341,9 +343,12 @@ function redactUrl(value: string): string {
  * connection string (`Server=db;Password=...`), a path parameter (`/mcp;token=...`).
  */
 function redactPairs(text: string): string {
-  return text.replace(/(^|[?&;#\s,])([A-Za-z_][A-Za-z0-9_.-]*)=([^&;#\s,]*)/g, (whole, lead: string, name: string, value: string) =>
-    isCredentialName(name) && isSecretValue(value) ? `${lead}${name}=${REDACTED}` : whole,
-  );
+  // A value ends where a shell would end it, too: see `secretEnd`.
+  return text.replace(/(^|[?&;#\s,])([A-Za-z_][A-Za-z0-9_.-]*)=((?:[^&;#\s,|<>)`$]|\$(?!\())*)/g, (whole, lead: string, name: string, value: string) => {
+    // Read decoded, so a value redactUrl left as `REDACTED` and an encoded remainder is not taken again.
+    const plain = decoded(value);
+    return isCredentialName(name) && isSecretValue(plain.slice(0, secretEnd(plain))) ? `${lead}${name}=${REDACTED}` : whole;
+  });
 }
 
 /*
@@ -378,8 +383,9 @@ function redactHeader(text: string): string | undefined {
   const header = /^([A-Za-z][A-Za-z0-9-]*)\s*:\s*(\S.*)$/s.exec(text);
   if (!header) return undefined;
   const [, name = "", value = ""] = header;
-  if (!(CREDENTIAL_HEADERS.has(name.toLowerCase()) || isCredentialName(name)) || PLACEHOLDER.test(value)) return undefined;
-  return `${name}: ${REDACTED}`;
+  const end = secretEnd(value);
+  if (!(CREDENTIAL_HEADERS.has(name.toLowerCase()) || isCredentialName(name)) || end === 0 || PLACEHOLDER.test(value.slice(0, end))) return undefined;
+  return `${name}: ${REDACTED}${afterSecret(value.slice(end))}`;
 }
 
 /**
@@ -444,23 +450,61 @@ function redactText(text: string): string {
  * A private key in PEM, wherever it is written: after a flag, inside a value, in JSON. Its first
  * line starts with dashes, so `--private-key` followed by one read it as the next option, and the
  * key was written into the lock whole. Only a block that says it is private: a certificate or a
- * public key is no secret, and replacing one would hide a change to which key a server trusts. A
- * block with no end runs to the end of the text, which keeps the match linear.
+ * public key is no secret, and replacing one would hide a change to which key a server trusts.
+ *
+ * A block runs to its END line only through what a PEM block is written in (base64, line breaks,
+ * the `Proc-Type:` headers of an encrypted one), and one with no END line runs only through its
+ * base64. Anything else ends it: replacing up to the end of the text hid whatever followed, a
+ * command included. Where each run of those ends, and where each END line is, are found once for
+ * the whole text, so this stays linear however many BEGIN lines there are.
  */
-const PRIVATE_KEY = /-----BEGIN ([A-Z0-9 ]{0,40}PRIVATE KEY[A-Z0-9 ]{0,20})-----[\s\S]*?(?:-----END \1-----|$)/g;
+const PRIVATE_KEY_BEGIN = /-----BEGIN ([A-Z0-9 ]{0,40}PRIVATE KEY[A-Z0-9 ]{0,20})-----/g;
+const PEM_END = /-----END ([A-Z0-9 ]{1,80})-----/g;
+const PEM_TEXT = /[A-Za-z0-9+/=\s\\:,.-]/;
+const BASE64_TEXT = /[A-Za-z0-9+/=\r\n\\]/;
 
 /** Text that is one PEM block and nothing else, such as a certificate given as an argument. */
 const PEM_BLOCK = /^\s*-----BEGIN [A-Z0-9 ]{1,60}-----[\s\S]*-----END [A-Z0-9 ]{1,60}-----\s*$/;
 
 function withoutPrivateKeys(text: string): string {
-  return text.includes("PRIVATE KEY") ? text.replace(PRIVATE_KEY, REDACTED) : text;
+  if (!text.includes("PRIVATE KEY")) return text;
+  const pemRun = new Int32Array(text.length + 1).fill(text.length);
+  const keyRun = new Int32Array(text.length + 1).fill(text.length);
+  for (let index = text.length - 1; index >= 0; index -= 1) {
+    pemRun[index] = PEM_TEXT.test(text[index]!) ? pemRun[index + 1]! : index;
+    keyRun[index] = BASE64_TEXT.test(text[index]!) ? keyRun[index + 1]! : index;
+  }
+  const ends = new Map<string, Array<{ start: number; end: number }>>();
+  for (const match of text.matchAll(PEM_END)) {
+    const list = ends.get(match[1]!) ?? [];
+    list.push({ start: match.index, end: match.index + match[0].length });
+    ends.set(match[1]!, list);
+  }
+  const looked = new Map<string, number>();
+  let out = "";
+  let kept = 0;
+  for (const match of text.matchAll(PRIVATE_KEY_BEGIN)) {
+    if (match.index < kept) continue;
+    const label = match[1]!;
+    const body = match.index + match[0].length;
+    const list = ends.get(label) ?? [];
+    let at = looked.get(label) ?? 0;
+    while (at < list.length && list[at]!.start < body) at += 1;
+    looked.set(label, at);
+    const close = list[at];
+    const end = close !== undefined && close.start < pemRun[body]! ? close.end : keyRun[body]!;
+    out += `${text.slice(kept, match.index)}${REDACTED}`;
+    kept = end;
+  }
+  return `${out}${text.slice(kept)}`;
 }
 
 /*
  * PowerShell's `$env:API_KEY='...'`, which sets a variable for the command after it, with or
- * without spaces around the `=`: a name a shell's `NAME=value` rule never reads.
+ * without spaces around the `=`: a name a shell's `NAME=value` rule never reads. A value in double
+ * quotes ends at a `$(`, which PowerShell runs, and one without quotes at an operator.
  */
-const POWERSHELL_ENV = /(\$env:)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)('(?:[^']|'')*'|"(?:[^"`]|`[\s\S])*"|[^\s;|&)'"]+)/gi;
+const POWERSHELL_ENV = /(\$env:)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)('(?:[^']|'')*'|"(?:[^"`$]|`[\s\S]|\$(?!\())*(?:"|(?=\$\())|(?:[^\s;|&)<>'"`$]|\$(?!\())+)/gi;
 
 function redactPowerShellEnv(text: string): string {
   if (!/\$env:/i.test(text)) return text;
@@ -537,6 +581,42 @@ function redactWords(text: string): string {
     .join("");
   return redactSchemes(redactPowerShellEnv(joined));
 }
+
+/**
+ * Where a credential's value ends, as a shell reads it: at `;`, `&`, `|`, `<`, `>`, `)`, a backtick,
+ * `$(` or a line break outside quotes, and at a backtick or `$(` inside double quotes, which the
+ * shell runs there too. Replacing everything after `API_KEY=` hid what followed: in
+ * `API_KEY=x;curl a`, the command. The cost falls the other way, which is the right way: a secret
+ * with one of these in it keeps the part after it.
+ */
+function secretEnd(value: string): number {
+  let quote = "";
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index]!;
+    if (quote === "'") {
+      if (character === "'") quote = "";
+    } else if (quote === '"') {
+      if (character === "\\") index += 1;
+      else if (character === '"') quote = "";
+      else if (character === "`" || value.startsWith("$(", index)) return index;
+    } else if (character === "'" || character === '"') {
+      quote = character;
+    } else if (";&|<>)`\r\n".includes(character) || value.startsWith("$(", index)) {
+      return index;
+    }
+  }
+  return value.length;
+}
+
+/** What follows a credential's value: the operators and spacing as written, and the rest read as an argument of its own. */
+function afterSecret(rest: string): string {
+  const lead = /^(?:[\s;&|<>()`]|\$\()*/.exec(rest)?.[0] ?? "";
+  const remainder = rest.slice(lead.length);
+  return remainder === "" ? lead : `${lead}${redactArgs([remainder])[0] ?? remainder}`;
+}
+
+/** `Bearer <token>` at the start of a value: the scheme, its spacing, and the token. */
+const SCHEME_PREFIX = /^((?:Bearer|Basic|Token|Digest)\s+)(\S+)/i;
 
 /** `Bearer <token>`: a credential with its scheme in front, one value however it is spaced. */
 const SCHEME_VALUE = /^(?:Bearer|Basic|Token|Digest)\s+\S+$/i;
@@ -616,18 +696,28 @@ export function redactArgs(args: readonly string[]): string[] {
     const assignment = /^(-{0,2}[A-Za-z][A-Za-z0-9_.-]*)=(.*)$/s.exec(argument);
     if (assignment) {
       const [, name = "", value = ""] = assignment;
+      const credential = isCredentialName(name);
+      // `Authorization=Bearer <token>`: the scheme and its token are the value, and what follows them is not.
+      const scheme = credential ? SCHEME_PREFIX.exec(value) : null;
+      const token = scheme ? scheme[2]!.slice(0, secretEnd(scheme[2]!)) : "";
+      if (scheme && token !== "" && !PLACEHOLDER.test(token)) {
+        out[index] = `${name}=${REDACTED}${afterSecret(value.slice(scheme[1]!.length + token.length))}`;
+        continue;
+      }
       if (runsOn(name, value)) {
         out[index] = redactWords(argument);
         continue;
       }
-      if (isCredentialName(name) && isSecretValue(value)) {
-        out[index] = `${name}=${REDACTED}`;
+      // The value ends where a shell would end it, and what follows is read on its own: see secretEnd.
+      const end = secretEnd(value);
+      if (credential && isSecretValue(value.slice(0, end))) {
+        out[index] = `${name}=${REDACTED}${afterSecret(value.slice(end))}`;
         continue;
       }
       // `--user=alice:pw`, which was kept whole while `--user alice:pw` was not.
-      const login = name.startsWith("-") ? userPassword(name, value) : undefined;
+      const login = name.startsWith("-") ? userPassword(name, value.slice(0, end)) : undefined;
       // Any other assignment: its value can still hold a header, a URL with a password, JSON, a token.
-      out[index] = `${name}=${login ?? redactText(value)}`;
+      out[index] = login === undefined ? `${name}=${redactText(value)}` : `${name}=${login}${afterSecret(value.slice(end))}`;
       continue;
     }
 
@@ -640,9 +730,10 @@ export function redactArgs(args: readonly string[]): string[] {
     }
     if (mysqlStyle) {
       // Not a port, and not a single-dash option in lower case (`-port`, `-path`), as Go's flags are written.
-      const password = /^-p(.+)$/s.exec(argument)?.[1];
-      if (password !== undefined && !PORTS.test(password) && !/^[a-z][a-z-]*$/.test(password) && !PLACEHOLDER.test(password) && password !== REDACTED) {
-        out[index] = `-p${REDACTED}`;
+      const glued = /^-p(.+)$/s.exec(argument)?.[1];
+      const password = glued?.slice(0, secretEnd(glued));
+      if (glued !== undefined && password && !PORTS.test(password) && !/^[a-z][a-z-]*$/.test(password) && !PLACEHOLDER.test(password) && password !== REDACTED) {
+        out[index] = `-p${REDACTED}${afterSecret(glued.slice(password.length))}`;
         continue;
       }
     }
@@ -652,14 +743,17 @@ export function redactArgs(args: readonly string[]): string[] {
     const next = out[index + 1];
     if (flag && next !== undefined && !isOption(next)) {
       const name = flag[1] ?? "";
-      if (isCredentialName(name) && isSecretValue(next) && !looksLikeAnOperand(next)) {
-        out[index + 1] = REDACTED;
+      const keyless = withoutPrivateKeys(next);
+      const value = keyless.slice(0, secretEnd(keyless));
+      const rest = keyless.slice(value.length);
+      if (isCredentialName(name) && isSecretValue(value) && !looksLikeAnOperand(value)) {
+        out[index + 1] = `${REDACTED}${afterSecret(rest)}`;
         index += 1;
         continue;
       }
-      const login = userPassword(name, next);
+      const login = userPassword(name, value);
       if (login !== undefined) {
-        out[index + 1] = login;
+        out[index + 1] = `${login}${afterSecret(rest)}`;
         index += 1;
         continue;
       }

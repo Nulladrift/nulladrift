@@ -74,7 +74,8 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
   records (`JAVA_TOOL_OPTIONS=... -Dhttps.proxyPassword=...`), in a `command` written as a whole
   command line, in `cwd`, or as a segment (`fc-<key>`, padded base64) or path parameter of a URL,
   is replaced with `REDACTED`, and `init`, `check` and `push` say so; a `${VAR}` placeholder is
-  kept as written. A lock written before a release that leaves out more shows that server once,
+  kept as written. Only the value is replaced: it ends where a shell would end it, so in
+  `API_KEY=x;curl a` the command after the `;` stays in the lock and is compared. A lock written before a release that leaves out more shows that server once,
   as a low `server.transport.changed` saying the lock holds a credential; accepting it in
   `review` takes the credential out of the file, and the credential should be rotated. The rules, and why they err toward leaving a value
   alone, are in `packages/core/src/lock/credentials.ts`.
