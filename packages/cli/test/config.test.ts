@@ -265,19 +265,42 @@ describe("envFile", () => {
    * value made a fragment of the value a name, and a service account's private key reached a
    * committed file that way.
    */
-  it("reads a quoted value over several lines, and never takes a piece of a value for a name", async () => {
+  it("never takes a piece of a value written over several lines for a name", async () => {
     const dir = await mkdtemp(join(tmpdir(), "mcp-envfile-"));
     try {
       const file = join(dir, ".env");
       await writeFile(
         file,
-        ['PLAIN=1', 'SA_JSON=\'{', '  "type": "service_account",', '  "private_key": "-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC==",', '  "x": "y"', '}\'', 'AFTER=2'].join("\n"),
+        [
+          "PLAIN=1",
+          "SA_JSON='{",
+          '  "type": "service_account",',
+          '  "private_key": "-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC==",',
+          "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7Xq2==",
+          '  "x": "y"',
+          "}'",
+          "AFTER=2",
+        ].join("\n"),
         "utf8",
       );
+      // VS Code reads one line at a time, so `SA_JSON` is `'{` to it, and every other line is a line of its own.
       const env = await readEnvFile(file);
       expect(Object.keys(env).sort()).toEqual(["AFTER", "PLAIN", "SA_JSON"]);
-      expect(env["SA_JSON"]).toContain('"private_key"');
+      expect(env["SA_JSON"]).toBe("'{");
       for (const key of Object.keys(env)) expect(key).toMatch(/^[A-Za-z_][A-Za-z0-9_]*$/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("lets `null` in env take away a variable the file sets, as VS Code does", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mcp-envfile-"));
+    try {
+      await writeFile(join(dir, ".env"), "KEEP=1\nDROP=2\n", "utf8");
+      const raw = { servers: { s: { type: "stdio", command: "node", args: ["s.js"], envFile: "${workspaceFolder}/.env", env: { DROP: null } } } };
+      const parsed = await parseServerMap(raw, "servers", { client: "vscode", file: ".vscode/mcp.json" }, { workspaceFolder: dir, env: {} });
+      const transport = parsed.servers[0]?.transport;
+      expect(transport?.type === "stdio" ? transport.env : undefined).toEqual({ KEEP: "1" });
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

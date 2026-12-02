@@ -24,7 +24,7 @@ import { resolve } from "node:path";
 import { isCredentialName, redactArgs } from "@nulladrift/core";
 import type { ConfiguredStdio } from "../config/types";
 import { portablePath } from "../config/discover";
-import { readEnvFile } from "../config/parsers";
+import { readNodeEnvFile } from "../config/envfile";
 import { hashRegularFile, readRegularFileSync, sha256 } from "./files";
 import { ENV_FILE_FLAGS, PRELOAD_FLAGS, flagValues, preloadPath, splitOptions } from "./node-options";
 import {
@@ -233,16 +233,18 @@ export async function launchOf(transport: ConfiguredStdio, projectRoot: string, 
   const fromEnvFiles: Record<string, string> = {};
   if (interpreter) {
     for (const { flag, value } of flagValues(runArgs, ENV_FILE_FLAGS, RUNNER_VALUE_FLAGS)) {
-      try {
-        for (const [key, fileValue] of Object.entries(await readEnvFile(resolve(base, value)))) {
-          if (recordsValue(key) && !Object.hasOwn(env, key)) {
-            env[key] = redactArgs([fileValue])[0] ?? fileValue;
-            fromEnvFiles[key] = fileValue;
-          }
-        }
-      } catch {
+      // Read as Node reads it: see `config/envfile.ts`.
+      const read = await readNodeEnvFile(resolve(base, value));
+      if (!(read instanceof Map)) {
         // `--env-file-if-exists` is allowed to be missing; `--env-file` stops Node before anything runs.
         if (flag === "--env-file") gaps.push(`${portablePath(resolve(base, value), projectRoot)} is given to --env-file and could not be read`);
+        continue;
+      }
+      for (const [key, fileValue] of read) {
+        if (recordsValue(key) && !Object.hasOwn(env, key)) {
+          env[key] = redactArgs([fileValue])[0] ?? fileValue;
+          fromEnvFiles[key] = fileValue;
+        }
       }
     }
   }
