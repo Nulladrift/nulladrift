@@ -20,6 +20,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   counts as credential access. Nothing about capability is stored in `mcp.lock`, so a server that
   has not moved reports nothing new after upgrading; a denied capability can now fail where it
   always should have.
+- **Server text could post live Markdown in a Bitbucket comment.** A tool named
+  `x<details><summary>y</summary>![p](https://…)` had the `<details>` inside its code span turned
+  into a heading, and the line break that came with it ended the table row, so the image and any
+  link after it rendered. Only the collapsed sections the report itself opens are rewritten now.
 
 ## [0.20.0] - 2026-12-02
 
