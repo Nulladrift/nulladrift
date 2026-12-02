@@ -153,3 +153,47 @@ describe("constraints the classifier did not model", () => {
     expect(verdict(before, after)).toBe("changed");
   });
 });
+
+/*
+ * A tuple entry constrains one position of an array. `prefixItems` was read like `properties`,
+ * one more thing the input may hold, so taking `prefixItems: [{enum: ["ls", "cat"]}]` off a
+ * command's `argv` read as "accepts less input than before", low (a SARIF note), when it lifted
+ * the only guard on which program runs.
+ */
+describe("a tuple entry is a guard on its position", () => {
+  const argv = (extra: Record<string, unknown>) => obj({ argv: { type: "array", ...extra } });
+  const guard = [{ enum: ["ls", "cat"] }];
+
+  it.each([
+    ["prefixItems removed, items left", argv({ prefixItems: guard, items: { type: "string" } }), argv({ items: { type: "string" } })],
+    ["prefixItems removed", argv({ prefixItems: guard }), argv({})],
+    ["a draft 4 items list removed", argv({ items: guard }), argv({})],
+    ["a draft 4 items list removed, additionalItems left", argv({ items: guard, additionalItems: { type: "string" } }), argv({ additionalItems: { type: "string" } })],
+    ["one entry of two removed", argv({ prefixItems: [...guard, { type: "string", pattern: "^[a-z]+$" }] }), argv({ prefixItems: guard })],
+    ["additionalItems: false removed", argv({ items: guard, additionalItems: false }), argv({ items: guard })],
+    ["items: false after prefixItems removed", argv({ prefixItems: guard, items: false }), argv({ prefixItems: guard })],
+    ["items after prefixItems removed", argv({ prefixItems: guard, items: { type: "string", maxLength: 8 } }), argv({ prefixItems: guard })],
+  ])("%s is a widening", (_label, before, after) => {
+    expect(verdict(before, after)).toBe("widened");
+  });
+
+  it.each([
+    ["prefixItems added", argv({ items: { type: "string" } }), argv({ prefixItems: guard, items: { type: "string" } })],
+    ["a draft 4 items list added", argv({}), argv({ items: guard })],
+  ])("%s is a narrowing", (_label, before, after) => {
+    expect(verdict(before, after)).toBe("narrowed");
+  });
+
+  it("reads a position the other side forbids the other way round", () => {
+    // Nothing past the tuple is allowed, so a new entry is a new position the input may hold.
+    expect(verdict(argv({ prefixItems: guard, items: false }), argv({ prefixItems: [...guard, { type: "string" }], items: false }))).toBe("widened");
+    expect(verdict(argv({ items: guard, additionalItems: false }), argv({ items: [...guard, { type: "string" }], additionalItems: false }))).toBe("widened");
+    expect(verdict(argv({ prefixItems: [...guard, { type: "string" }], items: false }), argv({ prefixItems: guard, items: false }))).toBe("narrowed");
+  });
+
+  it("reports the guard lifted from run's argv as a high widening, end to end", () => {
+    const run = (inputSchema: unknown) => lock({ s: server({ tools: [tool("run", { description: "Run a program", inputSchema })] }) });
+    const changes = diffLockfiles(run(argv({ prefixItems: guard, items: { type: "string" } })), run(argv({ items: { type: "string" } })));
+    expect(changes.map((change) => [change.kind, change.severity])).toEqual([["tool.input_schema.widened", "high"]]);
+  });
+});

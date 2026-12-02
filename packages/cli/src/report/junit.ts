@@ -11,11 +11,21 @@
  * quote them) is a pull request's to write, so it is escaped, and characters XML 1.0 cannot carry
  * at all are replaced rather than passed to a parser that would reject the whole file.
  */
+import { visibleControls } from "../lib/ui";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
 
-/** XML-escaped, with what XML 1.0 forbids (most C0 controls, lone surrogates, U+FFFE/F) replaced. */
+/**
+ * XML-escaped, with controls and invisible characters shown as the terminal shows them, and what
+ * XML 1.0 forbids besides (lone surrogates, U+FFFE/F) replaced.
+ *
+ * Shown, rather than written as character references: every reader decodes `&#x202E;` before a
+ * test view displays it, so a reference would keep only the file clean. Neither was done, and a
+ * right-to-left override or a C1 CSI (U+009B) in a tool name reached stdout and the CI's test view
+ * as it was. Found in a security review. A C0 control is shown the same way, where it used to
+ * become U+FFFD, which said that something was there but not what.
+ */
 export function xmlText(value: string): string {
-  return value
+  return visibleControls(value, { multiline: true })
     .replace(/[^\t\n\r -퟿-�\u{10000}-\u{10FFFF}]/gu, "�")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

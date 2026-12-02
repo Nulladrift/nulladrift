@@ -104,6 +104,25 @@ describe("text from a server cannot author the comment", () => {
     expect(body).not.toMatch(/www\./i);
     expect(body).toContain("@\u200Boctocat");
   });
+
+  /*
+   * `#` was only backslash-escaped, which GitHub and GitLab undo before they look for references:
+   * a tool description saying "fixes #12" linked issue 12 and posted a cross-reference event on
+   * it, from every pull request the server appeared in. GitLab does the same for `!12`, `&12` and
+   * their `group/project` forms.
+   */
+  it("breaks issue, merge request and epic references, and nothing else", () => {
+    const summary = "fixes #12, see org/repo#3, !12, group/project!3, &12, group&4 and GH-7; not #a, 100% & more, or wow!";
+    const body = renderMarkdownReport(report({ changes: [change({ summary })] })) ?? "";
+    const cell = body.split("\n").find((line) => line.includes("fixes")) ?? "";
+
+    expect(cell).not.toMatch(/[#!]\d|&amp;\d|GH-\d/i);
+    for (const broken of ["\\#\u200B12", "org/repo\\#\u200B3", "\\!\u200B12", "group/project\\!\u200B3", "&amp;\u200B12", "group&amp;\u200B4", "GH-\u200B7"]) expect(cell).toContain(broken);
+    // The same text as before once the zero-width spaces are taken out, so it reads as it did.
+    expect(cell.replaceAll("\u200B", "")).toContain(
+      "fixes \\#12, see org/repo\\#3, \\!12, group/project\\!3, &amp;12, group&amp;4 and GH-7; not \\#a, 100% &amp; more, or wow\\!",
+    );
+  });
 });
 
 describe("what the verdict rested on", () => {

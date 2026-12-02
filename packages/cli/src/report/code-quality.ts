@@ -11,6 +11,8 @@
  * and the same change on the next pipeline is recognised rather than reported as new.
  */
 import type { Severity } from "@nulladrift/core";
+import { visibleControls } from "../lib/ui";
+import { escapeInvisibleJson } from "./json";
 import { fingerprint, fingerprintOf, sarifUri } from "./sarif";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
 
@@ -29,8 +31,15 @@ const SEVERITY: Record<Severity, CodeQualitySeverity> = { high: "critical", medi
 export function renderCodeQualityReport(report: AuditReport): string {
   const path = sarifUri(report);
   const line = (server: string) => report.lockLines?.[server] ?? 1;
+  /*
+   * The description is server text for a person to read in the merge request, so it is escaped as
+   * the pull request comment escapes it: shown, not obeyed. A right-to-left override (U+202E) or a
+   * C1 CSI (U+009B) in a tool name reached stdout and GitLab's widget as it was. Escaping the JSON
+   * alone, as `--json` does, would keep stdout clean, but GitLab decodes it before showing it.
+   * Found in a security review.
+   */
   const issue = (server: string, check: string, severity: CodeQualitySeverity, description: string, id: string): Issue => ({
-    description,
+    description: visibleControls(description, { multiline: true }),
     check_name: check,
     fingerprint: id,
     severity,
@@ -64,7 +73,8 @@ export function renderCodeQualityReport(report: AuditReport): string {
       ),
     ),
   ];
-  return `${JSON.stringify(issues, null, 2)}\n`;
+  // As `--json` and SARIF are written, for anything above that is not a description.
+  return `${escapeInvisibleJson(JSON.stringify(issues, null, 2))}\n`;
 }
 
 /**
