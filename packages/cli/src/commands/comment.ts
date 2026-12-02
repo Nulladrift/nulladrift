@@ -13,43 +13,11 @@
  * steps it sat on a disk the audited servers could write to. The comment is the record for the
  * reviewer; the gate is `check`'s exit code.
  */
-import { readFile, stat } from "node:fs/promises";
-import { CAPABILITY_KINDS, CAPABILITY_SEVERITIES, CHANGE_KINDS, SEVERITIES, STEERING_KINDS } from "@nulladrift/core";
-import { z } from "zod";
 import { EXIT_CLEAN, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { red, visibleControls } from "../lib/ui";
+import { readCheckReport } from "../report/read";
 import type { AuditReport } from "../report/types";
 import { postComment } from "./check";
-
-/** A report is a few kilobytes, a large one a few megabytes. */
-const MAX_REPORT_BYTES = 16 * 1024 * 1024;
-
-const text = z.string().max(100_000);
-const reportSchema = z
-  .object({
-    schema: z.literal(1),
-    lockfile: text,
-    serversChecked: z.number().int().nonnegative(),
-    changes: z.array(
-      z.object({
-        kind: z.enum(CHANGE_KINDS),
-        severity: z.enum(SEVERITIES),
-        server: text,
-        member: text.optional(),
-        summary: text,
-        before: z.unknown().optional(),
-        after: z.unknown().optional(),
-      }),
-    ),
-    unreachable: z.array(z.object({ server: text, reason: text, kind: z.enum(["auth", "forbidden", "unreachable"]) })),
-    steering: z.array(z.object({ server: text, signals: z.array(z.object({ kind: z.enum(STEERING_KINDS), quote: text, field: text })) })),
-    violations: z.array(z.object({ server: text, tool: text, kind: z.enum(CAPABILITY_KINDS), severity: z.enum(CAPABILITY_SEVERITIES), evidence: text })),
-    unverified: z.array(text),
-    partial: z.array(z.object({ server: text, reasons: z.array(text) })),
-    undeclared: z.array(z.object({ server: text, lists: z.array(z.enum(["tools", "resources", "prompts"])) })),
-  })
-  // The rest of what `check --json` writes (tool, exitCode, summary, unverifiedReasons) is not rendered.
-  .passthrough();
 
 export interface CommentOptions {
   report: string | undefined;
@@ -60,27 +28,13 @@ export async function runComment(options: CommentOptions): Promise<ExitCode> {
     process.stderr.write(`${red("comment needs --report <file>: the output of `nulladrift check --json`.")}\n`);
     return EXIT_INCOMPLETE;
   }
-  let parsed: z.infer<typeof reportSchema>;
+  let report: AuditReport;
   try {
-    if ((await stat(options.report)).size > MAX_REPORT_BYTES) throw new Error("it is larger than any report check writes");
-    const result = reportSchema.safeParse(JSON.parse(await readFile(options.report, "utf8")));
-    if (!result.success) throw new Error(`it is not a report check --json wrote (${result.error.issues[0]?.path.join(".") || "root"}: ${result.error.issues[0]?.message})`);
-    parsed = result.data;
+    ({ report } = await readCheckReport(options.report));
   } catch (error) {
     process.stderr.write(`${red(`comment: cannot use ${visibleControls(options.report)}:`)} ${visibleControls((error as Error).message)}\n`);
     return EXIT_INCOMPLETE;
   }
-  const report: AuditReport = {
-    changes: parsed.changes,
-    unreachable: parsed.unreachable,
-    steering: parsed.steering,
-    violations: parsed.violations,
-    unverified: parsed.unverified,
-    partial: parsed.partial,
-    undeclared: parsed.undeclared,
-    serversChecked: parsed.serversChecked,
-    lockPath: parsed.lockfile,
-  } as AuditReport;
   await postComment(report);
   return EXIT_CLEAN;
 }
