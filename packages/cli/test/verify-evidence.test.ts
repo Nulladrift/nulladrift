@@ -52,7 +52,7 @@ function bundleWith(
     claims?: Record<string, unknown>;
     kind?: "reading" | "build";
     body?: string;
-    identity?: Record<string, unknown> | null;
+    identity?: Bundle["readings"][number]["identity"];
     commit?: string | null;
     recordedAt?: string;
     proof?: null;
