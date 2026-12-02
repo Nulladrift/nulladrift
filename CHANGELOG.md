@@ -10,7 +10,20 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **`nulladrift verify-evidence <bundle>`** checks a control plane's evidence bundle offline,
+  without trusting the control plane. The bundle (control plane 0.7.0, "Download with proof" on the
+  evidence report) holds, for each reading behind a change, what its CI provider signed: the token,
+  the public key it verified against, and under a reading token the request body exactly as it
+  arrived. For each reading it checks the key against its RFC 7638 thumbprint and the token's
+  issuer, the provider's signature (RS256, RS384, RS512, PS256, ES256, ES384 only), the body
+  against the digest the token was minted for, the report's repository, ref and commit against the
+  provider's claims, and that the reading was recorded while the token was valid. Each reading is
+  marked contents signed, build signed only, unsigned, or failed with the reason. Exit 0 when every
+  proof holds, 1 when one does not (with `--strict`, also when contents were not signed), 2 when
+  the file is not a bundle; `--json` writes the results. It fetches nothing, uses Node's own crypto
+  with no new dependency, and prints text from the file with control characters made visible.
 
 ## [0.20.0] - 2026-12-02
 

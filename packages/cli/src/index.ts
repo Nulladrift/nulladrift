@@ -10,6 +10,7 @@ import { runPush } from "./commands/push";
 import { runReview } from "./commands/review";
 import { runComment } from "./commands/comment";
 import { runIssue } from "./commands/issue";
+import { runVerifyEvidence } from "./commands/verify-evidence";
 import { runRun } from "./commands/run";
 import { runScan } from "./commands/scan";
 import { runTelemetry } from "./commands/telemetry";
@@ -46,6 +47,8 @@ ${bold("Usage")}
                                   keep one issue open while the branch drifts (scheduled runs), starting no server
   nulladrift run --server <name> -- <command...>
                                   start a server, and compare what started with mcp.lock (observe only)
+  nulladrift verify-evidence <bundle>
+                                  check a control plane's evidence bundle offline, without trusting it
   nulladrift telemetry <on|off|status>
 
 ${bold("Options")}
@@ -57,7 +60,7 @@ ${bold("Options")}
   --allow-partial        a server whose tool list could not be read in full warns instead of failing
   --no-provenance        do not look up what each stdio server runs (air-gapped runs)
   --user-configs         also pin servers from your own configs (~/.claude.json, Claude Desktop, ...)
-  --json                 machine-readable output (check)
+  --json                 machine-readable output (check, verify-evidence)
   --sarif                SARIF 2.1.0 output (check)
   --junit                JUnit XML output, for any CI's test results view (check)
   --code-quality         GitLab Code Quality output, for the merge request widget (check)
@@ -74,7 +77,8 @@ ${bold("Options")}
   --client <name>        claude-code, copilot, cursor or codex (policy; export defaults to all)
   --out <dir>            where policy export writes (default: ./nulladrift-policy)
   --deployed <file>      the deployed policy file to compare (policy check; with --api, against the control plane's approvals)
-  --strict               fail when an approved server cannot be named exactly or floats (policy export)
+  --strict               fail when an approved server cannot be named exactly or floats (policy export);
+                         fail on a reading whose contents no CI provider signed (verify-evidence)
   --wrap                 allow each stdio server only when started through nulladrift run (policy)
   --wrap-lock <path>     the absolute path of mcp.lock on every machine the policy reaches (policy --wrap)
   --wrapper <command>    how nulladrift is started there (policy --wrap; default: npx -y --prefix=/ nulladrift@<this version>)
@@ -229,6 +233,8 @@ async function main(): Promise<ExitCode> {
       return runComment({ report: values.report === undefined ? undefined : resolve(projectRoot, values.report) });
     case "issue":
       return runIssue({ report: values.report === undefined ? undefined : resolve(projectRoot, values.report), ref: values.ref, projectRoot });
+    case "verify-evidence":
+      return runVerifyEvidence({ bundle: positionals[1] === undefined ? undefined : resolve(projectRoot, positionals[1]), json: values.json, strict: values.strict });
     case "scan":
       if (options.format === "junit" || options.format === "code-quality") {
         process.stderr.write(`${red(`--${options.format} is for check; scan writes human-readable output, --json or --sarif.`)}\n`);

@@ -845,6 +845,49 @@ the control plane you named and nowhere else.
 Without one, the reading is recorded as unverified, exactly as before -- `push` never fails for
 want of a token.
 
+### Checking the evidence without the control plane
+
+An auditor checking your controls should not have to take the control plane's word, and with this
+they do not. The control plane keeps what your CI provider signed: the token, the public key it
+verified against, and under a token for the reading's contents the request body exactly as it
+arrived. Its evidence report downloads with all three ("Download with proof", control plane 0.7.0
+or later), and `verify-evidence` checks the file on any machine, offline:
+
+```bash
+npx nulladrift verify-evidence nulladrift-acme-2026-10-01-to-2026-12-31-evidence.json
+```
+
+```text
+nulladrift verify-evidence  Acme (acme), 2026-10-01 to 2026-12-31
+
+  ✓ 2026-11-03 09:14 UTC  web main 4f2c1a9e  GitHub Actions signed the build and these exact contents (acme/web)
+  ~ 2026-11-05 16:02 UTC  api main 9b01d3c4  GitLab CI signed the build (acme/api), not the contents
+  ? 2026-11-12 08:40 UTC  web main 77ac0e12  no CI token: what this reading says is the control plane's word
+```
+
+For each reading behind a change in the period, it checks that the key is the one the bundle names
+and comes from the token's issuer, that the provider's signature verifies, that the body hashes to
+the digest the token was minted for, that the repository, ref and commit the report gives are the
+ones the provider signed, and that the reading was recorded while the token was valid. Nothing is
+fetched and nothing is trusted from the file beyond what it can prove; text from it is printed with
+control characters made visible.
+
+| Mark | Meaning |
+|---|---|
+| ✓ | The provider signed which build sent the reading and its exact contents |
+| ~ | The provider signed the build only (GitLab, Bitbucket Pipelines) |
+| ? | No CI token: the reading is the control plane's word |
+| ✗ | A proof is present and does not hold, with the reason |
+
+It exits 0 when every proof holds, 1 when one does not (with `--strict`, also when a reading's
+contents were not signed), and 2 when the file is not a bundle. `--json` writes the results.
+
+What it rests on, and says so: the keys are the ones the control plane kept when each token
+verified, so compare one with what the provider publishes at
+`/.well-known/openid-configuration` to know it was the provider's. And who ruled on each change is
+the control plane's record; this checks the readings those rulings rest on. The same checks work by
+hand with any JWT library: the token's `aud` ends in `#sha256:` and the sha256 of the body.
+
 See [nulladrift.com](https://nulladrift.com).
 
 ## Layout
