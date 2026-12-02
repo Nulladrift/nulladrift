@@ -327,3 +327,100 @@ describe("splitUrl, on an authority built to make it slow", () => {
     expect(splitUrl("http://user:pa/ss@host/mcp")).toMatchObject({ userinfo: "user:pa/ss", host: "host", path: "/mcp" });
   });
 });
+
+/*
+ * Found in an audit: a credential inside one string of several words. Only `name=value` pairs whose
+ * name starts with a letter were read inside a string, so a flag after a space, a JVM option and
+ * PowerShell's `$env:` were never looked at, and each of these reached mcp.lock. `command` was read
+ * a word at a time already; `args` and recorded environment values were not.
+ */
+describe("redactArgs, inside a string of several words", () => {
+  const rows: Array<[string, string[], string[]]> = [
+    ["sh -c, a flag and its value", ["-c", "exec node /srv/server.mjs --api-key hunter2hunter2"], ["-c", `exec node /srv/server.mjs --api-key ${REDACTED}`]],
+    ["sh -c, two of them", ["-c", "npx -y srv --api-key S3cretPassw0rd99 --password s3cretPass"], ["-c", `npx -y srv --api-key ${REDACTED} --password ${REDACTED}`]],
+    ["sh -c, --flag=value", ["-c", "node server.js --api-key=S3cretPassw0rd99"], ["-c", `node server.js --api-key=${REDACTED}`]],
+    ["a JVM option list", ["-Dhttps.proxyHost=proxy -Dhttps.proxyUser=bob -Dhttps.proxyPassword=Corp0rateP4ss"], [`-Dhttps.proxyHost=proxy -Dhttps.proxyUser=bob -Dhttps.proxyPassword=${REDACTED}`]],
+    ["NODE_OPTIONS", ["--max-old-space-size=4096 --secret=S3cretPassw0rd99"], [`--max-old-space-size=4096 --secret=${REDACTED}`]],
+    ["cmd /c", ["/c", "npx -y srv --api-key S3cretPassw0rd99"], ["/c", `npx -y srv --api-key ${REDACTED}`]],
+    ["cmd /c, the value in quotes", ["/c", 'npx srv --api-key "S3cretPassw0rd99"'], ["/c", `npx srv --api-key "${REDACTED}"`]],
+    ["PowerShell $env:", ["-Command", "$env:API_KEY='S3cretPassw0rd99'; npx srv"], ["-Command", `$env:API_KEY=${REDACTED}; npx srv`]],
+    ["PowerShell $env: with spaces", ["-Command", "$env:API_KEY = 'S3cretPassw0rd99'; npx srv"], ["-Command", `$env:API_KEY = ${REDACTED}; npx srv`]],
+    ["a quoted value with spaces in it", ["-c", "srv --password 'correct horse S3cret'"], ["-c", `srv --password '${REDACTED}'`]],
+    ["docker -e with an option list", ["-e", "JAVA_OPTS=-Xmx1g -Dpassword=S3cretPassw0rd99"], ["-e", `JAVA_OPTS=-Xmx1g -Dpassword=${REDACTED}`]],
+    ["a header in a script", ["-c", 'curl -H "Authorization: Bearer S3cretPassw0rd99" https://x.example.com'], ["-c", `curl -H "Authorization: ${REDACTED}" https://x.example.com`]],
+  ];
+
+  it.each(rows)("%s", (_shape, written, locked) => {
+    expect(redactArgs(written)).toEqual(locked);
+    expect(JSON.stringify(redactArgs(written))).not.toMatch(/S3cret|hunter2|Corp0rate|s3cretPass/);
+  });
+
+  it("gives the same answer applied twice, so a lock written by this release compares clean with itself", () => {
+    for (const [, written] of rows) expect(redactArgs(redactArgs(written))).toEqual(redactArgs(written));
+  });
+
+  it("keeps the command after a credential, which replacing the whole value hid", () => {
+    expect(redactArgs(["-c", "API_KEY=S3cretPassw0rd99 node server.js"])).toEqual(["-c", `API_KEY=${REDACTED} node server.js`]);
+    expect(redactArgs(["-Dpassword=S3cretPassw0rd99 -javaagent:/opt/agent.jar"])).toEqual([`-Dpassword=${REDACTED} -javaagent:/opt/agent.jar`]);
+    // One argument's value is still taken whole, however it is spaced.
+    expect(redactArgs(["--password=correct horse battery staple"])).toEqual([`--password=${REDACTED}`]);
+    expect(redactArgs(["--api-key", "two words"])).toEqual(["--api-key", REDACTED]);
+    expect(redactArgs(["Authorization=Bearer S3cretPassw0rd99"])).toEqual([`Authorization=${REDACTED}`]);
+  });
+
+  it.each([
+    [["-c", "exec node server.js --port 8080 --verbose"]],
+    [["--description", "Reads files; see https://example.com/docs for the API key setup"]],
+    [["-Xmx1g -Dfile.encoding=UTF-8 -Duser.timezone=UTC"]],
+    [["-c", 'npx -y srv --api-key $API_KEY --token "${TOKEN}"']],
+    [["-e", "GREETING=hello world"]],
+    [["--config", '{"region": "eu", "verbose": true}']],
+  ])("leaves %j as written", (written) => {
+    expect(redactArgs(written)).toEqual(written);
+  });
+
+  it("reads PowerShell's $env: in a command too", () => {
+    expect(redactCommand("powershell -Command $env:API_KEY='S3cretPassw0rd99'; npx srv")).toBe(`powershell -Command $env:API_KEY=${REDACTED}; npx srv`);
+  });
+});
+
+/*
+ * Found in an audit: a PEM block starts with five dashes, so after `--private-key` it was taken for
+ * the next option and kept whole, while `--private-key=<pem>` was redacted.
+ */
+describe("a private key in PEM", () => {
+  const PEM = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n-----END PRIVATE KEY-----";
+
+  it.each([
+    ["after its flag", ["--private-key", PEM], ["--private-key", REDACTED]],
+    ["after a flag that does not name it", ["--signing", PEM], ["--signing", REDACTED]],
+    ["glued to its flag", [`--private-key=${PEM}`], [`--private-key=${REDACTED}`]],
+    ["in a script", ["-c", "echo '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----' > key && srv"], ["-c", `echo '${REDACTED}' > key && srv`]],
+    ["in JSON", [JSON.stringify({ credentials: { pem: PEM } })], [JSON.stringify({ credentials: { pem: REDACTED } })]],
+    ["with no end", ["--key", "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA"], ["--key", REDACTED]],
+  ])("%s", (_shape, written, locked) => {
+    expect(redactArgs(written)).toEqual(locked);
+    expect(redactArgs(locked)).toEqual(locked);
+  });
+
+  it("is taken out of a command as well", () => {
+    expect(redactCommand(`srv --private-key ${PEM}`)).toBe(`srv --private-key ${REDACTED}`);
+  });
+
+  it("leaves a certificate, which is no secret, as it is written", () => {
+    const certificate = [
+      "-----BEGIN CERTIFICATE-----",
+      "MIIDdzCCAl+gAwIBAgIEAgAAuTANBgkqhkiG9w0BAQUFADBaMQswCQYDVQQGEwJJ",
+      "RTESMBAGA1UEChMJQmFsdGltb3JlMRMwEQYDVQQLEwpDeWJlclRydXN0MSIwIAYD",
+      "-----END CERTIFICATE-----",
+    ].join("\n");
+    expect(redactArgs(["--ca", certificate])).toEqual(["--ca", certificate]);
+  });
+});
+
+describe("PowerShell's $env:, quoted as PowerShell quotes", () => {
+  it("takes the whole value out, with an escaped quote in it", () => {
+    expect(redactArgs(["-Command", "$env:API_KEY='S3cret''Passw0rd'; npx srv"])).toEqual(["-Command", `$env:API_KEY=${REDACTED}; npx srv`]);
+    expect(redactArgs(["-Command", '$env:API_KEY="S3cret`"Passw0rd"; npx srv'])).toEqual(["-Command", `$env:API_KEY=${REDACTED}; npx srv`]);
+  });
+});

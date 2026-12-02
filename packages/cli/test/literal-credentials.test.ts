@@ -89,6 +89,24 @@ describe("a command written as a whole command line", () => {
   });
 });
 
+/*
+ * Found in an audit: a key inside a string of several words, in the arguments (`sh -c "..."`) and in
+ * a recorded environment value (`JAVA_TOOL_OPTIONS`), was written into mcp.lock as it stood.
+ */
+describe("a credential inside a string of several words", () => {
+  it("is left out of the lock, in the arguments and in a recorded environment value", async () => {
+    const options_ = "-Dhttps.proxyHost=proxy -Dhttps.proxyUser=bob -Dhttps.proxyPassword=Corp0rateP4ss";
+    await configure({ wrapped: { command: "sh", args: ["-c", `exec "${process.execPath}" "${SERVER}" --api-key hunter2hunter2`], env: { JAVA_TOOL_OPTIONS: options_ } } });
+    expect((await captured(() => runInit({ ...options(), force: false }))).result).toBe(EXIT_CLEAN);
+
+    const text = await readFile(join(root, "mcp.lock"), "utf8");
+    expect(text).not.toMatch(/hunter2|Corp0rate/);
+    expect(text).toContain("--api-key REDACTED");
+    expect(text).toContain("-Dhttps.proxyPassword=REDACTED");
+    expect((await captured(() => runCheck(options()))).result).toBe(EXIT_CLEAN);
+  });
+});
+
 /** Answers every request as some gateways do: refused, quoting the credential it was sent. */
 async function echoingGateway(): Promise<string> {
   const server: Server = createServer((request, response) => {

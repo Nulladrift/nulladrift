@@ -428,12 +428,131 @@ function redactJson(text: string): string | undefined {
  */
 function redactText(text: string): string {
   if (ONLY_PLACEHOLDER.test(text)) return text;
+  const keyless = withoutPrivateKeys(text);
+  if (keyless !== text) return redactText(keyless);
   if (looksRandom(text)) return REDACTED;
   const json = redactJson(text);
   if (json !== undefined) return json;
   const header = redactHeader(text);
   if (header !== undefined) return header;
-  return redactSchemes(redactFormats(redactPairs(redactOracle(redactUrl(text)))));
+  // Several words are read one at a time, but not JSON, nor a certificate: each is one value.
+  if (wordsOf(text).length > 1 && !parsesAsJson(text) && !PEM_BLOCK.test(text)) return redactWords(text);
+  return redactSchemes(redactPowerShellEnv(redactFormats(redactPairs(redactOracle(redactUrl(text))))));
+}
+
+/*
+ * A private key in PEM, wherever it is written: after a flag, inside a value, in JSON. Its first
+ * line starts with dashes, so `--private-key` followed by one read it as the next option, and the
+ * key was written into the lock whole. Only a block that says it is private: a certificate or a
+ * public key is no secret, and replacing one would hide a change to which key a server trusts. A
+ * block with no end runs to the end of the text, which keeps the match linear.
+ */
+const PRIVATE_KEY = /-----BEGIN ([A-Z0-9 ]{0,40}PRIVATE KEY[A-Z0-9 ]{0,20})-----[\s\S]*?(?:-----END \1-----|$)/g;
+
+/** Text that is one PEM block and nothing else, such as a certificate given as an argument. */
+const PEM_BLOCK = /^\s*-----BEGIN [A-Z0-9 ]{1,60}-----[\s\S]*-----END [A-Z0-9 ]{1,60}-----\s*$/;
+
+function withoutPrivateKeys(text: string): string {
+  return text.includes("PRIVATE KEY") ? text.replace(PRIVATE_KEY, REDACTED) : text;
+}
+
+/*
+ * PowerShell's `$env:API_KEY='...'`, which sets a variable for the command after it, with or
+ * without spaces around the `=`: a name a shell's `NAME=value` rule never reads.
+ */
+const POWERSHELL_ENV = /(\$env:)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)('(?:[^']|'')*'|"(?:[^"`]|`[\s\S])*"|[^\s;|&)'"]+)/gi;
+
+function redactPowerShellEnv(text: string): string {
+  if (!/\$env:/i.test(text)) return text;
+  return text.replace(POWERSHELL_ENV, (whole, prefix: string, name: string, equals: string, value: string) => {
+    const inner = /^(['"])([\s\S]*)\1$/.exec(value)?.[2] ?? value;
+    return isCredentialName(name) && isSecretValue(inner) ? `${prefix}${name}${equals}${REDACTED}` : whole;
+  });
+}
+
+function parsesAsJson(text: string): boolean {
+  if (!/^\s*[[{]/.test(text)) return false;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Where a quote opened at `open` closes, past it; a quote left open runs to the end of the text. */
+function pastQuote(text: string, open: number): number {
+  const quote = text[open];
+  for (let index = open + 1; index < text.length; index += 1) {
+    if (quote === '"' && text[index] === "\\") index += 1;
+    else if (text[index] === quote) return index + 1;
+  }
+  return text.length;
+}
+
+/**
+ * A string split as a shell splits a command line: words of anything but whitespace, where a quoted
+ * part keeps its whitespace in. Returned with the whitespace around them, `[gap, word, gap, ...,
+ * word, gap]`, so joining the pieces gives the string back. One pass, so linear.
+ */
+function splitWords(text: string): string[] {
+  const pieces: string[] = [];
+  let index = 0;
+  for (;;) {
+    const gap = index;
+    while (index < text.length && /\s/.test(text[index]!)) index += 1;
+    pieces.push(text.slice(gap, index));
+    if (index >= text.length) return pieces;
+    const word = index;
+    while (index < text.length && !/\s/.test(text[index]!)) index = text[index] === '"' || text[index] === "'" ? pastQuote(text, index) : index + 1;
+    pieces.push(text.slice(word, index));
+  }
+}
+
+function wordsOf(text: string): string[] {
+  return splitWords(text).filter((_piece, index) => index % 2 === 1);
+}
+
+/**
+ * A command line or a list of options inside one string, each word read as an argument would be:
+ * `sh -c "exec node server.js --api-key ..."`, `cmd /c "npx srv --api-key ..."`,
+ * `JAVA_TOOL_OPTIONS=-Dhttps.proxyUser=bob -Dhttps.proxyPassword=...`. Only `name=value` pairs whose
+ * name starts with a letter were read inside a string, so a flag after a space, and a JVM option,
+ * was never looked at, and each of those passwords was written into the lock. A word in quotes is
+ * read without them and put back in them. What spans words (`Bearer <token>`, `$env:KEY = '...'`) is
+ * read across them, and the spacing is kept as written.
+ */
+function redactWords(text: string): string {
+  const pieces = splitWords(text);
+  const words = pieces.filter((_piece, index) => index % 2 === 1);
+  const quotes = words.map((word) => (word.length >= 2 && (word[0] === '"' || word[0] === "'") && word[word.length - 1] === word[0] ? word[0] : ""));
+  const inner = words.map((word, index) => (quotes[index] ? word.slice(1, -1) : word));
+  const redacted = redactArgs(inner);
+  const joined = pieces
+    .map((piece, index) => {
+      if (index % 2 === 0) return piece;
+      const at = (index - 1) / 2;
+      return redacted[at] === inner[at] ? piece : `${quotes[at]}${redacted[at]}${quotes[at]}`;
+    })
+    .join("");
+  return redactSchemes(redactPowerShellEnv(joined));
+}
+
+/** `Bearer <token>`: a credential with its scheme in front, one value however it is spaced. */
+const SCHEME_VALUE = /^(?:Bearer|Basic|Token|Digest)\s+\S+$/i;
+
+/**
+ * Whether an assignment's value runs on into more of a command line, so that only its first word
+ * is the value. With no dash in front, `API_KEY=x node server.js` is how a shell line starts, and
+ * the words after the value are the command: taking them all as the credential hid the command, so
+ * a pull request could change it and the lock did not move. After an option, the next option
+ * (`-Dpassword=x -javaagent:agent.jar`). Anything else is one argument's value however it is
+ * spaced (`--password=correct horse`), as are JSON and a credential with its scheme in front.
+ */
+function runsOn(name: string, value: string): boolean {
+  const words = wordsOf(value);
+  if (words.length < 2 || /^\s*[[{]/.test(value) || SCHEME_VALUE.test(value.trim())) return false;
+  return !name.startsWith("-") || words.slice(1).some((word) => word.startsWith("-"));
 }
 
 /** `-u user:password`, `--user user:password`: curl's form, and every tool that copied it. */
@@ -451,6 +570,8 @@ function userPassword(name: string, value: string): string | undefined {
  */
 function isOption(value: string): boolean {
   if (!value.startsWith("-")) return false;
+  // Five dashes start a PEM block, which is a value: a key, when it follows a flag named for one.
+  if (value.startsWith("-----BEGIN ")) return false;
   return value.startsWith("--") || value.length < 12 || !(/[a-z]/.test(value) && /[A-Z]/.test(value) && /[0-9]/.test(value));
 }
 
@@ -479,21 +600,26 @@ const PORTS = /^[\d.:[\]]+(?:\/[a-z]+)?$/;
  * Handles a flag and its value (`--api-key KEY`, `--api-key=KEY`), an environment assignment in
  * an argument (`-e GITHUB_TOKEN=ghp_...`, as `docker run` takes them), a header glued to its flag
  * (`-HAuthorization: ...`), MySQL's `-u<user> -p<password>`, a URL's userinfo or credential
- * parameter, an Oracle or JDBC connection string, an issuer-formatted token anywhere, and an
- * argument that is nothing but a long random token. Arguments are returned in place and in order,
- * so a change to anything else about how a server is started is still drift.
+ * parameter, an Oracle or JDBC connection string, an issuer-formatted token anywhere, a private
+ * key in PEM, and an argument that is nothing but a long random token. An argument of several
+ * words, a script or a list of options, is read a word at a time. Arguments are returned in place
+ * and in order, so a change to anything else about how a server is started is still drift.
  */
 export function redactArgs(args: readonly string[]): string[] {
   const out = [...args];
   // `-p` glued to a value is MySQL's password only beside its `-u`; to most tools it is a port or a path.
   const mysqlStyle = args.some((argument) => /^(?:-u|--user(?:=|$))/.test(argument));
   for (let index = 0; index < out.length; index += 1) {
-    const argument = out[index] ?? "";
+    const argument = withoutPrivateKeys(out[index] ?? "");
 
     // `--name=value`, `-n=value`, and `NAME=value` (an environment assignment).
     const assignment = /^(-{0,2}[A-Za-z][A-Za-z0-9_.-]*)=(.*)$/s.exec(argument);
     if (assignment) {
       const [, name = "", value = ""] = assignment;
+      if (runsOn(name, value)) {
+        out[index] = redactWords(argument);
+        continue;
+      }
       if (isCredentialName(name) && isSecretValue(value)) {
         out[index] = `${name}=${REDACTED}`;
         continue;
@@ -553,10 +679,10 @@ export function redactArgs(args: readonly string[]): string[] {
  * between them are kept as written, and what spans words (`Bearer <token>`) is read across them.
  */
 export function redactCommand(command: string): string {
-  const pieces = command.split(/(\s+)/);
+  const pieces = withoutPrivateKeys(command).split(/(\s+)/);
   const words = redactArgs(pieces.filter((_piece, index) => index % 2 === 0));
   const joined = pieces.map((piece, index) => (index % 2 === 0 ? (words[index / 2] ?? piece) : piece)).join("");
-  return redactSchemes(joined);
+  return redactSchemes(redactPowerShellEnv(joined));
 }
 
 /**
