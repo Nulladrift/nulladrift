@@ -573,9 +573,10 @@ async function resolveOci(reference: ArtifactReference, options: ResolveOptions)
  * itself; anything the runtime would find in its place is reported, and a pin that existed is a
  * change (see `provenanceOf` in audit.ts), not a gap.
  */
-export async function fileArtifact(reference: ArtifactReference): Promise<LockedProvenance | Unreadable> {
+export async function fileArtifact(reference: ArtifactReference, pinned?: string): Promise<LockedProvenance | Unreadable> {
   if (!reference.path) return { problem: "has no path" };
-  const read = await hashRegularFile(reference.path);
+  // `pinned`: what the lock holds, kept while the file's bytes match it; see `hashRegularFile`.
+  const read = await hashRegularFile(reference.path, undefined, pinned);
   if ("problem" in read) return read;
   return { ecosystem: "file", name: reference.name, integrity: read.integrity };
 }

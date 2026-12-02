@@ -48,8 +48,61 @@ function kindProblem(stat: { isDirectory(): boolean; isFile(): boolean; size: nu
   return undefined;
 }
 
-/** The sha256 of a regular file, streamed, or why it is not one this tool will read. */
-export async function hashRegularFile(path: string, max = MAX_ARTIFACT_BYTES): Promise<{ integrity: string } | Unreadable> {
+const CR = 0x0d;
+const LF = 0x0a;
+
+/**
+ * A text file's sha256 with each CRLF read as LF, fed as the file streams past. A CR at the end of
+ * one chunk waits to see whether the next starts with LF.
+ */
+class TextHash {
+  private readonly hash = createHash("sha256");
+  private pendingCR = false;
+  /** Whether a CRLF was read, so the raw bytes hash differently from the text. */
+  crlf = false;
+
+  update(chunk: Buffer): void {
+    let start = 0;
+    if (this.pendingCR) {
+      this.pendingCR = false;
+      if (chunk[0] === LF) this.crlf = true;
+      else this.hash.update(Buffer.of(CR));
+    }
+    for (let at = chunk.indexOf(CR); at >= 0; at = chunk.indexOf(CR, at + 1)) {
+      if (at === chunk.length - 1) {
+        this.hash.update(chunk.subarray(start, at));
+        this.pendingCR = true;
+        return;
+      }
+      if (chunk[at + 1] === LF) {
+        this.hash.update(chunk.subarray(start, at));
+        start = at + 1;
+        this.crlf = true;
+      }
+    }
+    this.hash.update(chunk.subarray(start));
+  }
+
+  digest(): string {
+    if (this.pendingCR) this.hash.update(Buffer.of(CR));
+    return `sha256:${this.hash.digest("hex")}`;
+  }
+}
+
+/**
+ * The sha256 of a regular file, streamed, or why it is not one this tool will read.
+ *
+ * Text is hashed with CRLF read as LF. Git for Windows checks files out with CRLF by default
+ * (`core.autocrlf=true`), so a lock made there pinned bytes a Linux checkout of the same commit
+ * does not have, and CI failed with `server.artifact.changed` on code nobody touched. Git converts
+ * only what it takes for text, and never a file with a NUL byte in it; a file with one is hashed as
+ * its bytes, since a CR changed in a binary is a real change. A file with no CRLF in it hashes as
+ * before, so every pin of an LF file keeps matching.
+ *
+ * `pinned` is what a lock holds for this file. When the file's own bytes hash to it, as for a lock
+ * written from a CRLF checkout before this, it is the answer: the file is exactly what was pinned.
+ */
+export async function hashRegularFile(path: string, max = MAX_ARTIFACT_BYTES, pinned?: string): Promise<{ integrity: string } | Unreadable> {
   let handle;
   try {
     handle = await open(path, READ_FLAGS);
@@ -59,7 +112,9 @@ export async function hashRegularFile(path: string, max = MAX_ARTIFACT_BYTES): P
   try {
     const refused = kindProblem(await handle.stat(), max);
     if (refused) return refused;
-    const hash = createHash("sha256");
+    const bytes = createHash("sha256");
+    const text = new TextHash();
+    let binary = false;
     const buffer = Buffer.allocUnsafe(CHUNK);
     let total = 0;
     for (;;) {
@@ -68,9 +123,14 @@ export async function hashRegularFile(path: string, max = MAX_ARTIFACT_BYTES): P
       total += bytesRead;
       // A file still growing past the limit is refused as one that started past it.
       if (total > max) return tooLarge(max);
-      hash.update(buffer.subarray(0, bytesRead));
+      const chunk = buffer.subarray(0, bytesRead);
+      bytes.update(chunk);
+      if (!binary && chunk.includes(0)) binary = true;
+      if (!binary) text.update(chunk);
     }
-    return { integrity: `sha256:${hash.digest("hex")}` };
+    const raw = `sha256:${bytes.digest("hex")}`;
+    if (binary || !text.crlf) return { integrity: raw };
+    return { integrity: pinned === raw ? raw : text.digest() };
   } catch (error) {
     return openProblem(error);
   } finally {

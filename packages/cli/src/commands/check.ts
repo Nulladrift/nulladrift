@@ -28,6 +28,8 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
     // The committed policy governs the check, so every consumer of the repo audits identically.
     policy: committed.policy,
     previous: committed,
+    // A pin of a CRLF checkout's bytes, from before text was hashed with LF, still matches here.
+    keepBytePins: true,
     provenance: options.provenance,
     userConfigs: options.userConfigs,
   });

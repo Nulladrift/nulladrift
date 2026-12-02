@@ -225,7 +225,13 @@ function envFilesOf(name: string, args: readonly string[], runArgs: readonly str
 }
 
 /** What else decides the code this stdio server runs, and what of it could not be pinned. Never throws. */
-export async function launchOf(transport: ConfiguredStdio, projectRoot: string, reference: ArtifactReference | undefined): Promise<LaunchRecord> {
+export async function launchOf(
+  transport: ConfiguredStdio,
+  projectRoot: string,
+  reference: ArtifactReference | undefined,
+  /** The launch a lock holds, whose file pins are kept while the files' bytes match them; see `hashRegularFile`. */
+  pinned?: LockedLaunch,
+): Promise<LaunchRecord> {
   const base = transport.cwd ?? projectRoot;
   const gaps: string[] = [];
   const env: Record<string, string> = {};
@@ -236,8 +242,8 @@ export async function launchOf(transport: ConfiguredStdio, projectRoot: string, 
 
   const hash = async (written: string, why: string): Promise<void> => {
     const path = resolve(base, written);
-    const read = await hashRegularFile(path);
     const shown = portablePath(path, projectRoot);
+    const read = await hashRegularFile(path, undefined, pinned?.files !== undefined && Object.hasOwn(pinned.files, shown) ? pinned.files[shown] : undefined);
     if ("integrity" in read) files[shown] = read.integrity;
     else gaps.push(`${why} ${shown}, which ${read.problem}`);
   };
