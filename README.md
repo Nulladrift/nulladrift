@@ -179,7 +179,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.19.1
+      - uses: Nulladrift/nulladrift@v0.20.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -193,7 +193,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.19.1
+      - uses: Nulladrift/nulladrift@v0.20.0
         with:
           args: --comment
         env:
@@ -204,7 +204,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.19.1
+      - uses: Nulladrift/nulladrift@v0.20.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -213,9 +213,10 @@ add `id-token: write` to the permissions so the reading is signed by the build t
 
 | Input | Default | What it does |
 | --- | --- | --- |
-| `command` | `check` | `check` or `push`. |
+| `command` | `check` | `check` or `push`. From 0.20.0 also `comment` or `issue`, which deliver a report an earlier step wrote and start no server. |
 | `args` | none | More arguments for the command, split on spaces: `--comment`, `--allow-unreachable`, `--timeout 60000`. |
 | `sarif` | none | For `check`, from 0.14.0: write a SARIF 2.1.0 report to this path in place of the readable output. |
+| `report` | none | For `check`, from 0.20.0: write the `--json` report to this path in place of the readable output, for a later `comment` or `issue` step. |
 | `working-directory` | `.` | Where `mcp.lock` and the MCP configs are. |
 | `version` | the action's release | The nulladrift version to run from npm. |
 | `node-version` | the runner's, or 22 | Node.js to run it on. Setting it always sets that version up. |
@@ -228,6 +229,7 @@ From 0.14.0 the step has two outputs, for the steps after it:
 | --- | --- |
 | `exit-code` | The CLI's exit code, `0`, `1` or `2`. Set when it fails the step too. Empty when an input was refused before the CLI ran. |
 | `sarif-file` | The SARIF report's absolute path, when `sarif` was given and a report was written. |
+| `report-file` | The `--json` report's absolute path, when `report` was given and a report was written. From 0.20.0. |
 
 ### SARIF and GitHub code scanning
 
@@ -248,7 +250,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.19.1
+      - uses: Nulladrift/nulladrift@v0.20.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif
@@ -279,6 +281,99 @@ pull request from a fork, audit in one step and post in another:
 write, and starts nothing. The verdict is still `check`'s exit code. `$nulladrift` is a copy
 installed outside the checkout, as below.
 
+### Catch a server that changes between pull requests
+
+A pull request check sees your servers when somebody opens a pull request. A server's package can
+be republished, or a remote server redeployed, on a day nobody does. So run `check` on a schedule
+too. From 0.20.0, `nulladrift issue` keeps one issue open while the branch drifts. It opens the
+issue the first time, updates it when the findings change, leaves it alone while they don't, and
+closes it on the first run where every server matches again. Commit this as
+`.github/workflows/mcp-drift.yml`:
+
+```yaml
+name: mcp-drift
+on:
+  schedule:
+    - cron: "17 6 * * *"   # every day at 06:17 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: Nulladrift/nulladrift@v0.20.0
+        id: check
+        with:
+          report: nulladrift-report.json
+      - uses: Nulladrift/nulladrift@v0.20.0
+        if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
+        with:
+          command: issue
+          args: --report nulladrift-report.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+The two steps are separate on purpose. The change this catches is a server that changed under you,
+and `check` is what starts that server. If `check` had a token that can write issues, the server
+could read it from its parent's environment and close the issue about itself. So the first step
+audits with no token, and the second posts the issue and starts nothing. The scheduled run still
+fails on drift, as `check` exits.
+
+- **One issue per branch and lockfile.** A monorepo with several locks keeps one issue for each,
+  and a clean run on a feature branch never closes the default branch's issue.
+- **Only its own issue.** The token edits or closes only an issue it opened, never one somebody
+  else wrote with the same marker in it.
+- **Closing it by hand doesn't silence it.** The next run that still finds drift opens a new one.
+  Accept the change with `nulladrift review`, or fix the server.
+- **Not on pull requests.** On a pull request build, `issue` writes nothing; `--comment` posts
+  there instead.
+
+GitHub turns off scheduled workflows in a public repository after 60 days with no activity.
+
+On GitLab, create a pipeline schedule (Build > Pipeline schedules) and run the two halves as two
+jobs. A CI/CD variable reaches every job unless its environment scope limits it, so scope
+`NULLADRIFT_GITLAB_TOKEN` to an environment only the issue job names. That keeps the token out of
+the job that starts the servers. GitLab's own `CI_JOB_TOKEN` cannot write issues.
+
+```yaml
+nulladrift-drift:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+  script:
+    - tool="$(mktemp -d)" && touch "$tool/npmrc"
+    - (cd "$tool" && npm install nulladrift@0.20.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - '"$tool/node_modules/.bin/nulladrift" check --json > nulladrift-report.json'
+  artifacts:
+    when: always
+    paths: [nulladrift-report.json]
+
+nulladrift-issue:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: always
+  needs: [nulladrift-drift]
+  environment:
+    name: nulladrift-issues   # the only scope NULLADRIFT_GITLAB_TOKEN is available in
+    action: prepare
+  script:
+    - tool="$(mktemp -d)" && touch "$tool/npmrc"
+    - (cd "$tool" && npm install nulladrift@0.20.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - '"$tool/node_modules/.bin/nulladrift" issue --report nulladrift-report.json'
+```
+
+CircleCI, Buildkite, Jenkins and Azure Pipelines can keep the issue on a repository hosted on
+GitHub or GitLab, with `NULLADRIFT_GITHUB_TOKEN` or `NULLADRIFT_GITLAB_TOKEN` given only to the
+`issue` step. Bitbucket and Azure Repos aren't supported yet; there, the scheduled run's own failure
+is the signal.
+
 ### Other CI systems
 
 `check` runs in any CI that has Node 22, and exits 0 clean, 1 drift, 2 incomplete. Two formats put
@@ -300,7 +395,7 @@ nulladrift:
   script:
     # From registry.npmjs.org into a fresh directory, with no .npmrc and no install scripts
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.19.1 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.20.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - nulladrift="$tool/node_modules/.bin/nulladrift"
     - '"$nulladrift" check --code-quality > gl-code-quality.json || status=$?'
     - '"$nulladrift" check --junit > nulladrift.xml || true'
@@ -322,6 +417,36 @@ nulladrift:
 
 Azure Pipelines with GitHub Advanced Security also takes `--sarif` through its
 `AdvancedSecurity-Publish` task.
+
+### Require a named reviewer for `mcp.lock`
+
+Accepting a change is a commit to `mcp.lock`, so whoever may approve that commit approves the
+servers. Without a hosted control plane, your Git host can name that person. Make the
+`nulladrift` check required on the default branch, then name the people who must review a change
+to the lock. On GitHub, in `.github/CODEOWNERS`:
+
+```text
+# Approving a change to what the agents can reach
+mcp.lock                  @acme/mcp-approvers
+# ...and the files that decide whether that check runs at all
+/.github/workflows/       @acme/mcp-approvers
+/.github/CODEOWNERS       @acme/mcp-approvers
+```
+
+Then turn on "Require review from Code Owners" in the branch's ruleset or protection rule. A bare
+`mcp.lock` matches every lockfile in the repository, so a monorepo needs one line. The last two
+lines matter: without them, a pull request could change who reviews the lock, or stop the check
+from running.
+
+| Host | Same thing |
+| --- | --- |
+| GitHub | `CODEOWNERS`, plus "Require review from Code Owners" |
+| GitLab | `CODEOWNERS`, plus "Code owner approval" on the protected branch (Premium and Ultimate) |
+| Azure Repos | A branch policy: automatically included reviewers, required, with the path filter `/mcp.lock` |
+
+Inside one repository this is enough for most teams. Anyone who can change branch protection can
+still approve their own change, so where an auditor needs the approver to be someone outside the
+repository, that is what [the hosted control plane](#the-hosted-control-plane) records.
 
 ### Show that a repository is pinned
 
@@ -421,7 +546,7 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "--prefix=/", "nulladrift@0.19.1", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+  "args": ["-y", "--prefix=/", "nulladrift@0.20.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
@@ -697,7 +822,7 @@ nulladrift:
       aud: nulladrift
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.19.1 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.20.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" push'
 ```
 
@@ -852,11 +977,11 @@ where a flag does the same job the flag wins.
 | `NULLADRIFT_TOKEN` | `push`, `policy check --api` | The collector token issued in the dashboard. Same as `--token`. Keep it in a CI secret; `push` refuses an address with credentials in it. |
 | `NULLADRIFT_ID_TOKEN` | `push` | A CI identity token the pipeline minted for this job, which proves which build sent the reading. GitLab mints one into it with `id_tokens` (above); any CI that can mint an OpenID Connect token can set it. GitHub Actions, Buildkite and CircleCI need nothing here: `push` asks for one itself (on GitHub when the job has `id-token: write`). Bitbucket Pipelines hands its step token over in it (above). |
 | `NULLADRIFT_BUILD_AUDIENCE` | `push` | The audience `push` asks GitHub Actions, Buildkite or CircleCI to mint that token for. Defaults to `nulladrift`; change it only together with the control plane's setting of the same name. When set, it also takes the place of the control plane's address in the reading token's audience, which the control plane accepts because it is configured with the same value. Empty counts as unset, so `${{ vars.X }}` for an unset variable falls back to the default. |
-| `GITHUB_TOKEN` | `comment`, `check --comment` | Lets `check` post its findings on the pull request under review. In GitHub Actions pass `${{ secrets.GITHUB_TOKEN }}` to the step, with `pull-requests: write`. Without it, `--comment` posts nothing and says so. |
-| `NULLADRIFT_GITLAB_TOKEN` | `comment`, `check --comment` | A GitLab token with the `api` scope (a project access token, Reporter or above), for merge request comments from GitLab CI, or from CircleCI, Buildkite or Jenkins building a GitLab merge request. GitLab's own `CI_JOB_TOKEN` cannot write notes. A self-managed instance is reached only when named in `NULLADRIFT_GITLAB_API_URL` (or by GitLab CI's own `CI_API_V4_URL`), never an address made from a repository URL. |
+| `GITHUB_TOKEN` | `comment`, `check --comment`, `issue` | Lets `check` post its findings on the pull request under review, and `issue` keep the drift issue. In GitHub Actions pass `${{ secrets.GITHUB_TOKEN }}` to the step, with `pull-requests: write` for comments and `issues: write` for the issue. Without it, both post nothing and say so. |
+| `NULLADRIFT_GITLAB_TOKEN` | `comment`, `check --comment`, `issue` | A GitLab token with the `api` scope (a project access token, Reporter or above), for merge request comments and the drift issue from GitLab CI, or from CircleCI, Buildkite or Jenkins building a GitLab project. GitLab's own `CI_JOB_TOKEN` cannot write notes or issues. A self-managed instance is reached only when named in `NULLADRIFT_GITLAB_API_URL` (or by GitLab CI's own `CI_API_V4_URL`), never an address made from a repository URL. |
 | `NULLADRIFT_BITBUCKET_TOKEN` | `comment`, `check --comment` | A Bitbucket access token with `pullrequest:write`, for pull request comments from Bitbucket Pipelines, CircleCI, Buildkite or Jenkins. |
 | `SYSTEM_ACCESSTOKEN` | `comment`, `check --comment` | Azure Pipelines' own token, for comments on an Azure Repos pull request. Map it into the step (`env: { SYSTEM_ACCESSTOKEN: $(System.AccessToken) }`) and give the build service Contribute to pull requests. |
-| `NULLADRIFT_GITHUB_TOKEN` | `comment`, `check --comment` | A GitHub token for pull request comments from a CI other than GitHub Actions (CircleCI, Buildkite, Jenkins, Azure Pipelines on a GitHub repository). `NULLADRIFT_GITHUB_API_URL` for GitHub Enterprise Server. |
+| `NULLADRIFT_GITHUB_TOKEN` | `comment`, `check --comment`, `issue` | A GitHub token for pull request comments and the drift issue from a CI other than GitHub Actions (CircleCI, Buildkite, Jenkins, Azure Pipelines on a GitHub repository). For `issue`, use a personal access token: it can say which account it is, which `issue` needs to find the issue it opened. `NULLADRIFT_GITHUB_API_URL` for GitHub Enterprise Server. |
 | `NULLADRIFT_PYPI_URL` | `init`, `check` | The PyPI JSON API used to record what a Python server runs. Defaults to `https://pypi.org/pypi`; point it at a mirror or an internal proxy. |
 | `NULLADRIFT_DOCS_URL` | `check --sarif` | Where each finding's "learn more" link points. Unset in this build, so SARIF findings carry no link rather than one that 404s. |
 | `NULLADRIFT_TELEMETRY_ENDPOINT` | `telemetry` | Where opt-in drift counts are sent. No collector is configured in this build; see above. |
@@ -870,12 +995,13 @@ These are read, never required, and set by the CI provider rather than by you:
 | --- | --- |
 | `CI` | Marks a reading as made in CI rather than locally, and keeps telemetry from asking a question nobody is there to answer. `CI=false` counts as unset. |
 | `GITHUB_REPOSITORY`, `CI_PROJECT_PATH`, `BITBUCKET_REPO_FULL_NAME`, `BUILD_REPOSITORY_NAME`, `CIRCLE_PROJECT_USERNAME` with `CIRCLE_PROJECT_REPONAME`, `BUILDKITE_REPO` | The project `push` reports under, unless `--project` names one. Outside CI it comes from the git remote (`origin`), in the same `owner/repo` shape, so a laptop and its pipeline report to one project. Only with no remote is it the directory's name, and `push` says so. |
-| `GITHUB_REF_NAME`, `CI_COMMIT_REF_NAME`, `BUILD_SOURCEBRANCH`, `BITBUCKET_BRANCH`, `BITBUCKET_TAG`, `CIRCLE_BRANCH`, `CIRCLE_TAG`, `BUILDKITE_BRANCH` | The branch or tag `push` reports, unless `--ref` names one. Outside CI, the checked-out branch. |
+| `GITHUB_REF_NAME`, `CI_COMMIT_REF_NAME`, `BUILD_SOURCEBRANCH`, `BITBUCKET_BRANCH`, `BITBUCKET_TAG`, `CIRCLE_BRANCH`, `CIRCLE_TAG`, `BUILDKITE_BRANCH` | The branch or tag `push` reports, and the branch `issue` keeps an issue for, unless `--ref` names one. Outside CI, the checked-out branch. |
 | `GITHUB_SHA`, `CI_COMMIT_SHA`, `BUILD_SOURCEVERSION`, `BITBUCKET_COMMIT`, `CIRCLE_SHA1`, `BUILDKITE_COMMIT` | The commit `push` reports, unless `--commit` names one. Outside CI, `HEAD`. The repository is read from `.git` directly; `git` is never run. |
 | `GITHUB_ACTIONS`, `ACTIONS_ID_TOKEN_REQUEST_URL`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN` | How `push` asks GitHub for the job's identity token. The last two exist only when the job has `id-token: write`. |
 | `BUILDKITE`, `CIRCLECI`, `BITBUCKET_BUILD_NUMBER`, `BITBUCKET_STEP_OIDC_TOKEN` | Which CI `push` is in: on Buildkite and CircleCI it asks the agent for the job's identity token. On Bitbucket Pipelines the step's token is never sent unless the step puts it in `NULLADRIFT_ID_TOKEN`, and `push` says so. |
 | `GITHUB_REF`, `GITHUB_API_URL` | Which pull request `comment` and `check --comment` write on, and the API to write through (GitHub Enterprise Server sets its own). |
 | `GITLAB_CI`, `CI_PROJECT_ID`, `CI_MERGE_REQUEST_IID`, `CI_MERGE_REQUEST_PROJECT_ID`, `BITBUCKET_WORKSPACE`, `BITBUCKET_REPO_SLUG`, `BITBUCKET_PR_ID`, `CIRCLE_PULL_REQUEST`, `BUILDKITE_PULL_REQUEST`, `SYSTEM_COLLECTIONURI`, `SYSTEM_TEAMPROJECT`, `SYSTEM_PULLREQUEST_PULLREQUESTID`, `SYSTEM_PULLREQUEST_PULLREQUESTNUMBER`, `BUILD_REPOSITORY_ID`, `BUILD_REPOSITORY_PROVIDER`, `BUILD_REPOSITORY_URI` | Which merge or pull request `comment` and `check --comment` write on, and on which host, in GitLab CI, Bitbucket Pipelines, CircleCI, Buildkite and Azure Pipelines. |
+| `GITHUB_EVENT_NAME`, `BUILD_REASON`, `CHANGE_ID`, `CIRCLE_REPOSITORY_URL`, `GIT_URL`, `JENKINS_URL`, `TF_BUILD` | Whether `issue` is in a pull request build, where it writes nothing, and which repository it keeps the issue in, with the variables above. |
 
 ## Protocol support
 

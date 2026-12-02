@@ -40,7 +40,7 @@ const BITBUCKET_MAX_CHARS = 32_000;
  * The body, cut at a line to fit, and saying so. A long report -- dozens of servers that could not
  * be read, each with its reason -- was refused outright, so a pull request got no findings at all.
  */
-function fitted(body: string, max = MAX_COMMENT_CHARS): string {
+export function fitted(body: string, max = MAX_COMMENT_CHARS): string {
   if (body.length <= max) return body;
   const note = "\n\n_The rest of this report was cut short to fit a comment; the job log has all of it._";
   const room = body.slice(0, max - note.length);
@@ -110,17 +110,27 @@ export function forbiddenHint(target: CommentTarget): string {
   }
 }
 
-const trimmed = (url: string) => url.replace(/\/+$/, "");
+export const trimmed = (url: string) => url.replace(/\/+$/, "");
+
+/**
+ * The host, lower-cased, and the repository's path on it, from a web address or a clone address,
+ * with any pull request part after it dropped. `issue` reads the same addresses for a repository
+ * with no pull request.
+ */
+export function repositoryOnHost(repository: string): { host: string; path: string } | null {
+  // `git@github.com:acme/web.git`, `https://github.com/acme/web.git`, `https://gitlab.example/group/sub/web/-/merge_requests/3`
+  const match = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^/:]+)[:/](.+?)(?:\.git)?(?:\/(?:-\/)?(?:pull|merge_requests|pull-requests)\/\d+.*)?\/?$/i.exec(repository.trim());
+  return match?.[1] && match[2] ? { host: match[1].toLowerCase(), path: match[2] } : null;
+}
 
 /**
  * A pull request named by its web address or its repository's clone address and a number, as
  * CircleCI, Buildkite and Jenkins give it, turned into a target on its host.
  */
 function fromRepository(env: NodeJS.ProcessEnv, repository: string, number: number): CommentTarget | null {
-  // `git@github.com:acme/web.git`, `https://github.com/acme/web.git`, `https://gitlab.example/group/sub/web/-/merge_requests/3`
-  const match = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^/:]+)[:/](.+?)(?:\.git)?(?:\/(?:-\/)?(?:pull|merge_requests|pull-requests)\/\d+.*)?\/?$/i.exec(repository.trim());
-  if (!match?.[1] || !match[2] || !Number.isSafeInteger(number) || number <= 0) return null;
-  const [host, path] = [match[1].toLowerCase(), match[2]];
+  const where = repositoryOnHost(repository);
+  if (!where || !Number.isSafeInteger(number) || number <= 0) return null;
+  const { host, path } = where;
   if (host === "github.com" || env["NULLADRIFT_GITHUB_API_URL"]) {
     const token = env["NULLADRIFT_GITHUB_TOKEN"];
     if (!token || !/^[^/]+\/[^/]+$/.test(path)) return null;

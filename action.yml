@@ -25,7 +25,9 @@ inputs:
   command:
     description: >-
       `check` compares every server with mcp.lock and needs no account. `push` sends the reading to
-      a control plane, which decides the verdict and keeps the record.
+      a control plane, which decides the verdict and keeps the record. `comment` and `issue` deliver
+      a report an earlier `check` step wrote (see `report`) and start no server: `comment` on the
+      pull request, `issue` as one issue kept open while a scheduled run finds drift.
     required: false
     default: check
   args:
@@ -39,6 +41,13 @@ inputs:
       For `check`, write a SARIF 2.1.0 report to this path, relative to `working-directory`, for
       `github/codeql-action/upload-sarif`. The report takes the place of the readable output, and
       the log lists one line per finding instead.
+    required: false
+    default: ""
+  report:
+    description: >-
+      For `check`, write the `--json` report to this path, relative to `working-directory`, for a
+      later `comment` or `issue` step to deliver with `args: --report <path>`. The report takes the
+      place of the readable output, and the log lists one line per change instead.
     required: false
     default: ""
   working-directory:
@@ -76,6 +85,11 @@ outputs:
       The absolute path of the SARIF report, when `sarif` was given and a report was written.
       Empty otherwise, which is the case when the CLI could not start the audit at all.
     value: ${{ steps.run.outputs.sarif-file }}
+  report-file:
+    description: >-
+      The absolute path of the `--json` report, when `report` was given and a report was written.
+      Empty otherwise.
+    value: ${{ steps.run.outputs.report-file }}
 
 runs:
   using: composite
@@ -102,6 +116,7 @@ runs:
         INPUT_COMMAND: ${{ inputs.command }}
         INPUT_ARGS: ${{ inputs.args }}
         INPUT_SARIF: ${{ inputs.sarif }}
+        INPUT_REPORT: ${{ inputs.report }}
         INPUT_VERSION: ${{ inputs.version }}
         INPUT_TOKEN: ${{ inputs.token }}
         INPUT_API_URL: ${{ inputs.api-url }}
@@ -109,18 +124,23 @@ runs:
       run: |
         set -euo pipefail
         case "$INPUT_COMMAND" in
-          check | push) ;;
-          *) echo "::error title=nulladrift::command must be check or push, not \"$INPUT_COMMAND\""; exit 2 ;;
+          check | push | comment | issue) ;;
+          *) echo "::error title=nulladrift::command must be check, push, comment or issue, not \"$INPUT_COMMAND\""; exit 2 ;;
         esac
-        if [ -n "$INPUT_SARIF" ]; then
-          if [ "$INPUT_COMMAND" != check ]; then
-            echo "::error title=nulladrift::sarif is for check; push sends its reading to the control plane instead"; exit 2
-          fi
-          # The path is written into GITHUB_OUTPUT, where a line break would start an output of its own.
-          case "$INPUT_SARIF" in
-            *$'\n'* | *$'\r'*) echo "::error title=nulladrift::sarif must be a path on one line"; exit 2 ;;
-          esac
+        if [ -n "$INPUT_SARIF" ] && [ -n "$INPUT_REPORT" ]; then
+          echo "::error title=nulladrift::sarif and report are two formats of one run; give one"; exit 2
         fi
+        for file in "$INPUT_SARIF" "$INPUT_REPORT"; do
+          if [ -n "$file" ]; then
+            if [ "$INPUT_COMMAND" != check ]; then
+              echo "::error title=nulladrift::sarif and report are for check; $INPUT_COMMAND writes no report"; exit 2
+            fi
+            # The path is written into GITHUB_OUTPUT, where a line break would start an output of its own.
+            case "$file" in
+              *$'\n'* | *$'\r'*) echo "::error title=nulladrift::sarif and report must be a path on one line"; exit 2 ;;
+            esac
+          fi
+        done
         version="$INPUT_VERSION"
         if [ -z "$version" ]; then
           version=$(node -p 'require(process.argv[1]).version' "$ACTION_PATH/packages/cli/package.json")
@@ -170,6 +190,7 @@ runs:
         if [ -n "$INPUT_API_URL" ]; then export NULLADRIFT_API_URL="$INPUT_API_URL"; fi
         read -r -a extra <<< "$INPUT_ARGS"
         if [ -n "$INPUT_SARIF" ]; then mkdir -p "$(dirname "$INPUT_SARIF")"; fi
+        if [ -n "$INPUT_REPORT" ]; then mkdir -p "$(dirname "$INPUT_REPORT")"; fi
 
         # The CLI prints what servers send it, an error body among them, and the runner reads any
         # line starting `::` as a command: a hostile server could fold the log, mask lines or forge
@@ -184,6 +205,8 @@ runs:
         code=0
         if [ -n "$INPUT_SARIF" ]; then
           { node "$cli" check --sarif ${extra[@]+"${extra[@]}"} > "$INPUT_SARIF"; } 2>&1 || code=$?
+        elif [ -n "$INPUT_REPORT" ]; then
+          { node "$cli" check --json ${extra[@]+"${extra[@]}"} > "$INPUT_REPORT"; } 2>&1 || code=$?
         else
           node "$cli" "$INPUT_COMMAND" ${extra[@]+"${extra[@]}"} 2>&1 || code=$?
         fi
@@ -206,5 +229,17 @@ runs:
             console.log(`${results.length} finding(s), written to ${process.argv[1]}`);
             for (const r of results) console.log(`  ${flat(r.level ?? "warning").padEnd(7)} ${flat(r.ruleId)}  ${flat(r.message?.text)}`);
           ' "$sarif_file" 2>&1 || true
+        fi
+        if [ -n "$INPUT_REPORT" ] && [ -s "$INPUT_REPORT" ]; then
+          report_file=$(node -p 'require("node:path").resolve(process.argv[1])' "$INPUT_REPORT")
+          echo "report-file=$report_file" >> "$GITHUB_OUTPUT"
+          # As for SARIF: the readable report went to the file, so the log gets one line per change.
+          node -e '
+            const flat = (text) => String(text ?? "").replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ");
+            const report = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+            const where = (c) => (c.member ? `${c.server}/${c.member}` : c.server);
+            console.log(`${report.changes.length} change(s), ${report.unreachable.length} unreadable, written to ${process.argv[1]}`);
+            for (const c of report.changes) console.log(`  ${flat(c.severity).padEnd(6)} ${flat(c.kind)}  ${flat(where(c))}: ${flat(c.summary)}`);
+          ' "$report_file" 2>&1 || true
         fi
         exit "$code"

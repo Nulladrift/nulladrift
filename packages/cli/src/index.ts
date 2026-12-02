@@ -9,6 +9,7 @@ import { runPolicy } from "./commands/policy";
 import { runPush } from "./commands/push";
 import { runReview } from "./commands/review";
 import { runComment } from "./commands/comment";
+import { runIssue } from "./commands/issue";
 import { runRun } from "./commands/run";
 import { runScan } from "./commands/scan";
 import { runTelemetry } from "./commands/telemetry";
@@ -41,6 +42,8 @@ ${bold("Usage")}
   nulladrift scan                 check this machine's MCP configs, user files included, against mcp.lock
   nulladrift comment --report <file>
                                   post a check --json report on the pull request, starting no server
+  nulladrift issue --report <file>
+                                  keep one issue open while the branch drifts (scheduled runs), starting no server
   nulladrift run --server <name> -- <command...>
                                   start a server, and compare what started with mcp.lock (observe only)
   nulladrift telemetry <on|off|status>
@@ -64,7 +67,7 @@ ${bold("Options")}
   --api <url>            control plane to push to (push; or NULLADRIFT_API_URL)
   --token <token>        collector token (push; or NULLADRIFT_TOKEN)
   --project <name>       project to report under (push; else from CI, then the git remote, then the folder)
-  --ref <branch>         branch or tag to record (push; else from CI, then the checked-out branch)
+  --ref <branch>         branch or tag to record (push, issue; else from CI, then the checked-out branch)
   --commit <sha>         commit to record (push; else from CI, then HEAD)
   --watch                mark this as a scheduled reading rather than one a build asked for (push)
   --comment              post the findings on the pull request being reviewed (check; needs CI)
@@ -224,6 +227,8 @@ async function main(): Promise<ExitCode> {
       })) as ExitCode;
     case "comment":
       return runComment({ report: values.report === undefined ? undefined : resolve(projectRoot, values.report) });
+    case "issue":
+      return runIssue({ report: values.report === undefined ? undefined : resolve(projectRoot, values.report), ref: values.ref, projectRoot });
     case "scan":
       if (options.format === "junit" || options.format === "code-quality") {
         process.stderr.write(`${red(`--${options.format} is for check; scan writes human-readable output, --json or --sarif.`)}\n`);

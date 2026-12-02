@@ -12,6 +12,25 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 Nothing yet.
 
+## [0.20.0] - 2026-12-02
+
+### Added
+
+- **`nulladrift issue --report <file>`** keeps one issue open while a branch's servers drift, for
+  a scheduled run. A server's package can be republished, or a remote server redeployed, on a day
+  nobody opens a pull request, and the only sign was a scheduled job going red. `issue` opens the
+  issue the first time, updates it and comments when the findings change, leaves it alone while
+  they don't, and closes it on the first clean run. It reads a `check --json` report and starts no
+  server: the server that drifted is the one `check` starts, and with a token that can write issues
+  in its parent's environment it could close the issue about itself. One issue per branch and
+  lockfile; only an issue the token opened is edited; nothing is written on a pull request build.
+  GitHub and GitLab, from their own CI or from CircleCI, Buildkite, Jenkins or Azure Pipelines
+  building a repository on either.
+- **The GitHub Action's `report` input** writes the `check --json` report to a file, with a
+  `report-file` output, and `command` now also takes `comment` and `issue`, so the two-step pattern
+  works in the Action: audit in one step, deliver from the next.
+- **README: "Require a named reviewer for `mcp.lock`".** CODEOWNERS on the lock, the workflows and
+  the CODEOWNERS file itself, with the GitLab and Azure Repos equivalents.
 ## [0.19.1] - 2026-12-01
 
 ### Fixed
