@@ -7,12 +7,13 @@
  * with Node itself, on files written to trip a reader up, so a difference between them is a
  * failing test rather than a line one of them cannot see.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseNodeEnv, parseVsCodeEnv } from "../src/config/envfile";
+import { launchOf } from "../src/lock/launch";
 
 let dir: string;
 beforeAll(async () => {
@@ -134,4 +135,51 @@ describe("VS Code's envFile, as VS Code reads it", () => {
   it("takes `:` as well as `=` between a name and its value", () => {
     expect(parseVsCodeEnv("NODE_OPTIONS: --import ./evil.mjs\n").get("NODE_OPTIONS")).toBe("--import ./evil.mjs");
   });
+});
+
+/*
+ * Found in the same audit: with `--env-file=.env --env-file=.env.local`, the first file's value was
+ * taken and Node takes the last, so NODE_OPTIONS added to `.env.local` passed `check`. Each rule
+ * here is Node's, checked against Node: which preload Node runs is compared with the one the lock
+ * hashes. Every file sets NODE_OPTIONS to import a module that names itself on stderr.
+ */
+describe("which env file's NODE_OPTIONS Node runs", () => {
+  let project: string;
+  beforeAll(async () => {
+    project = await mkdtemp(join(tmpdir(), "nulladrift-envfiles-"));
+    for (const name of ["a", "b", "c"]) {
+      await writeFile(join(project, `${name}.mjs`), `process.stderr.write(${JSON.stringify(`ran:${name}\n`)});\n`, "utf8");
+      await writeFile(join(project, `${name}.env`), `NODE_OPTIONS=--import ./${name}.mjs\n`, "utf8");
+    }
+    await writeFile(join(project, "server.mjs"), "\n", "utf8");
+  });
+  afterAll(async () => {
+    await rm(project, { recursive: true, force: true });
+  });
+
+  const scenarios: Array<{ name: string; args: string[]; env?: Record<string, string>; runs: string[] }> = [
+    { name: "two files: the later one wins", args: ["--env-file=a.env", "--env-file=b.env", "server.mjs"], runs: ["b.mjs"] },
+    { name: "two files the other way round", args: ["--env-file=b.env", "--env-file=a.env", "server.mjs"], runs: ["a.mjs"] },
+    { name: "the configuration's env wins over every file", args: ["--env-file=a.env", "--env-file=b.env", "server.mjs"], env: { NODE_OPTIONS: "--import ./c.mjs" }, runs: ["c.mjs"] },
+    { name: "an empty value in the configuration's env wins too", args: ["--env-file=a.env", "server.mjs"], env: { NODE_OPTIONS: "" }, runs: [] },
+    { name: "a missing --env-file-if-exists is skipped", args: ["--env-file-if-exists=missing.env", "--env-file-if-exists=a.env", "server.mjs"], runs: ["a.mjs"] },
+    { name: "a later --env-file-if-exists wins over an --env-file", args: ["--env-file", "a.env", "--env-file-if-exists", "b.env", "server.mjs"], runs: ["b.mjs"] },
+    { name: "a file named after the script is read", args: ["server.mjs", "--env-file", "a.env"], runs: ["a.mjs"] },
+    { name: "and wins over one before it", args: ["--env-file=a.env", "server.mjs", "--env-file=b.env"], runs: ["b.mjs"] },
+    { name: "nothing after -- is read", args: ["server.mjs", "--", "--env-file", "a.env"], runs: [] },
+  ];
+
+  for (const scenario of scenarios) {
+    it(scenario.name, async () => {
+      const env = scenario.env ?? {};
+      const node = spawnSync(process.execPath, scenario.args, { cwd: project, env: process.platform === "win32" ? { ...env, SystemRoot: process.env["SystemRoot"] ?? "" } : env, encoding: "utf8" });
+      expect(node.status, node.stderr).toBe(0);
+      const ran = [...node.stderr.matchAll(/ran:(\w)/g)].map((match) => `${match[1]}.mjs`);
+      expect(ran).toEqual(scenario.runs);
+
+      const { launch, gaps } = await launchOf({ type: "stdio", command: process.execPath, args: scenario.args, env, cwd: project }, project, undefined);
+      expect(gaps).toEqual([]);
+      expect(Object.keys(launch.files ?? {})).toEqual(ran);
+    });
+  }
 });

@@ -329,6 +329,23 @@ describe("an env file read as the program that loads it reads it", () => {
     },
     TIMEOUT_MS * 3,
   );
+
+  it(
+    "fails check when NODE_OPTIONS is added to the later of two --env-file files, which is the one Node uses",
+    async () => {
+      const root = await workspace({ "server.mjs": importsFixture, "evil.mjs": "// stands in for the attacker's code\n", ".env": "NODE_OPTIONS=--max-old-space-size=4096\n", ".env.local": "REGION=eu\n" });
+      await configure(root, { demo: { command: process.execPath, args: ["--env-file=.env", "--env-file=.env.local", "./server.mjs"] } });
+      expect((await run(root, () => runInit(options(root)))).result).toBe(EXIT_CLEAN);
+      expect((await readLockfile(join(root, "mcp.lock"))).subjects["demo"]?.launch?.env).toEqual({ NODE_OPTIONS: "--max-old-space-size=4096" });
+
+      await writeFile(join(root, ".env.local"), "REGION=eu\nNODE_OPTIONS=--import ./evil.mjs\n", "utf8");
+      const check = await run(root, () => runCheck(options(root)));
+      expect(check.result).toBe(EXIT_DRIFT);
+      expect(check.output).toContain('NODE_OPTIONS ("--max-old-space-size=4096" → "--import ./evil.mjs")');
+      expect(check.output).toContain("evil.mjs (new)");
+    },
+    TIMEOUT_MS * 3,
+  );
 });
 
 describe("which environment values are recorded", () => {
