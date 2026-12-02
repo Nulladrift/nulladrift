@@ -12,6 +12,18 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Security
 
+- **The GitHub Action read only the first line of `args`.** With `args: |` and a flag on each
+  line, everything after the first line was dropped without a word, so a `--config` on the second
+  line left the servers it names unaudited and `check` could pass. `args` is now split on line
+  breaks as well as spaces; one line splits as before, and quotes are still not read.
+- **A server's processes no longer outlive the CLI, short of `setsid`.** Only the process
+  nulladrift started was signalled, so behind a launcher that does not pass SIGTERM on
+  (`bash -c "node server.js; ..."`) every `init` left two server processes running. Each stdio
+  server now leads its own process group, and the group is ended when the audit is done with it,
+  at exit, and on SIGINT, SIGTERM or SIGHUP (on Windows, the process tree). A process that calls
+  `setsid` (Node's `detached: true`) still escapes: in an audit, one rewrote `check`'s report as
+  clean, and `issue --report` closed the drift issue. The README and SECURITY.md now say so, and
+  recommend delivering `comment` and `issue` from a separate job on a fresh runner.
 - **A camelCase tool had no capability, so `policy.deniedCapabilities` passed it.**
   `executeShell(shellCommand)`, `runCode`, `getSecret` and `httpRequest` were each read as one
   word and matched nothing: `check` exited 0 under a policy denying process execution, and
@@ -43,6 +55,17 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Fixed
 
+- **`check` now refreshes an expired token from `login`.** It asked the token endpoint for a token
+  without a code instead of using the stored refresh token, so once the access token expired,
+  `init`, `check` and `push` failed with "Either provider.prepareTokenRequest() or
+  authorizationCode is required", exit 2, and no hint to log in again. A refused refresh, or no
+  refresh token, now reports the server as needing credentials with the `nulladrift login` hint;
+  nothing opens a browser or registers a client.
+- **A 2025 stdio server that ignores `server/discover` is no longer always unreachable.** The
+  version probe had the server's whole deadline, and the fallback to the `initialize` handshake
+  starts only when the probe times out, so such a server always failed with "did not finish
+  within Nms". The probe now has half the deadline on stdio, leaving the other half for the
+  fallback. Remote servers keep the whole deadline.
 - **A server capability kept with different settings is reported.** Only names were compared, so
   `{tools: {}, logging: {}}` becoming `{tools: {listChanged: true}}` read only "server no longer
   declares logging", low. The change to `tools` is now a `server.capabilities.changed`, medium,

@@ -27,13 +27,16 @@ inputs:
       `check` compares every server with mcp.lock and needs no account. `push` sends the reading to
       a control plane, which decides the verdict and keeps the record. `comment` and `issue` deliver
       a report an earlier `check` step wrote (see `report`) and start no server: `comment` on the
-      pull request, `issue` as one issue kept open while a scheduled run finds drift.
+      pull request, `issue` as one issue kept open while a scheduled run finds drift. Run them in a
+      separate job when you can, handed the report as an artifact: a server's processes are ended
+      with it, but one that leaves its process group (`setsid`) stays on the runner for the steps
+      after `check`, where it can read their environment and rewrite the report.
     required: false
     default: check
   args:
     description: >-
-      More arguments for the command, split on spaces, for example `--comment` or
-      `--allow-unreachable`.
+      More arguments for the command, split on spaces and line breaks, for example `--comment` or
+      `--allow-unreachable`. Quotes are not read, so no argument can contain a space.
     required: false
     default: ""
   sarif:
@@ -46,8 +49,9 @@ inputs:
   report:
     description: >-
       For `check`, write the `--json` report to this path, relative to `working-directory`, for a
-      later `comment` or `issue` step to deliver with `args: --report <path>`. The report takes the
-      place of the readable output, and the log lists one line per change instead.
+      later `comment` or `issue` step, or better a later job, to deliver with
+      `args: --report <path>`. The report takes the place of the readable output, and the log lists
+      one line per change instead.
     required: false
     default: ""
   working-directory:
@@ -188,7 +192,12 @@ runs:
         # Only when given, so a token or address the job already sets in its environment still counts.
         if [ -n "$INPUT_TOKEN" ]; then export NULLADRIFT_TOKEN="$INPUT_TOKEN"; fi
         if [ -n "$INPUT_API_URL" ]; then export NULLADRIFT_API_URL="$INPUT_API_URL"; fi
-        read -r -a extra <<< "$INPUT_ARGS"
+        # Split on spaces, tabs and line breaks, and nothing else: no quotes are read, so `"a b"` is
+        # two words, and a backslash is kept as written. To a NUL rather than to the first line
+        # break: `args: |` with a flag on each line kept only the first, so a `--config` on the
+        # second was dropped and the servers it names were never audited. Reading to the end of
+        # the input reports end of input, which is not a failure here.
+        read -r -d '' -a extra <<< "$INPUT_ARGS" || true
         if [ -n "$INPUT_SARIF" ]; then mkdir -p "$(dirname "$INPUT_SARIF")"; fi
         if [ -n "$INPUT_REPORT" ]; then mkdir -p "$(dirname "$INPUT_REPORT")"; fi
 

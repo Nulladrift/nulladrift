@@ -4,12 +4,15 @@
  * gated server pins a surface nobody uses.
  */
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ClientCredentialsProvider } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ConfiguredServer } from "../src/config/types";
 import { parseServerMap } from "../src/config/parsers";
+import { captureSurface } from "../src/mcp/capture";
 import { authFailureKind, isAuthFailure, UnreachableServerError } from "../src/mcp/types";
 import { createAuthProvider, credentialPath, FileTokenProvider, hasStoredCredentials, InteractiveAuthRequiredError, openInBrowser } from "../src/mcp/oauth";
 
@@ -111,7 +114,7 @@ describe("hasStoredCredentials", () => {
      * retry can resume. Counting that as credentials made one failed attempt permanently
      * re-enable the registration path this is meant to avoid.
      */
-    const provider = new FileTokenProvider("gated", "https://api.example.com/mcp");
+    const provider = new FileTokenProvider("gated", "https://api.example.com/mcp", { interactive: true });
     await provider.saveCodeVerifier("half-finished-login");
     expect(await readFile(credentialPath("https://api.example.com/mcp"), "utf8")).toContain("half-finished-login");
     expect(hasStoredCredentials("https://api.example.com/mcp")).toBe(false);
@@ -146,6 +149,136 @@ describe("non-interactive runs", () => {
     expect(isAuthFailure(new UnreachableServerError("g", 'Error POSTing to endpoint: {"error":{"code":-32001,"message":"Unauthorized"}}'))).toBe(true);
     // And still does not swallow a genuine outage.
     expect(isAuthFailure(new UnreachableServerError("g", "getaddrinfo ENOTFOUND api.example.com"))).toBe(false);
+  });
+});
+
+/*
+ * `check` never refreshed a token from `login`. The provider named no redirect address, which the
+ * SDK reads as a machine-to-machine client, so it asked the token endpoint for a token with no
+ * code before it ever looked at the refresh token. Once the access token expired, every run failed
+ * with "Either provider.prepareTokenRequest() or authorizationCode is required", exit 2, and no
+ * hint to log in again. Found in an audit, against a loopback server like this one.
+ */
+describe("a token from login, once its access token has expired", () => {
+  interface Gated {
+    url: string;
+    seen: string[];
+    close: () => Promise<void>;
+  }
+
+  /** A 2025-era MCP server behind OAuth that takes only A2, whose token endpoint turns refresh token R1 into A2. */
+  async function gatedServer(): Promise<Gated> {
+    const seen: string[] = [];
+    let base = "";
+    const json = (response: import("node:http").ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) =>
+      response.writeHead(status, { "content-type": "application/json", ...headers }).end(JSON.stringify(body));
+    const server: Server = createServer((request, response) => {
+      let body = "";
+      request.on("data", (chunk: Buffer) => (body += chunk.toString("utf8")));
+      request.on("end", () => {
+        const path = request.url ?? "/";
+        seen.push(`${request.method} ${path}`);
+        if (path.startsWith("/.well-known/oauth-protected-resource")) return json(response, 200, { resource: `${base}/mcp`, authorization_servers: [base] });
+        if (path.startsWith("/.well-known/oauth-authorization-server") || path.startsWith("/.well-known/openid-configuration")) {
+          return json(response, 200, {
+            issuer: base,
+            authorization_endpoint: `${base}/authorize`,
+            token_endpoint: `${base}/token`,
+            registration_endpoint: `${base}/register`,
+            response_types_supported: ["code"],
+            grant_types_supported: ["authorization_code", "refresh_token"],
+            code_challenge_methods_supported: ["S256"],
+            token_endpoint_auth_methods_supported: ["none"],
+          });
+        }
+        if (path === "/token") {
+          const form = new URLSearchParams(body);
+          seen.push(`grant_type=${form.get("grant_type")}`);
+          if (form.get("grant_type") === "refresh_token" && form.get("refresh_token") === "R1") {
+            return json(response, 200, { access_token: "A2", token_type: "Bearer", expires_in: 3600, refresh_token: "R2" });
+          }
+          return json(response, 400, { error: "invalid_grant" });
+        }
+        if (path === "/mcp" && request.method === "POST") {
+          if (request.headers.authorization !== "Bearer A2") {
+            return json(response, 401, { error: "invalid_token" }, { "www-authenticate": `Bearer error="invalid_token", resource_metadata="${base}/.well-known/oauth-protected-resource"` });
+          }
+          const message = JSON.parse(body) as { id?: number | string; method: string };
+          if (message.id === undefined) return response.writeHead(202).end();
+          if (message.method === "initialize") {
+            return json(response, 200, { jsonrpc: "2.0", id: message.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "gated", version: "1.0.0" } } });
+          }
+          if (message.method === "tools/list") {
+            return json(response, 200, { jsonrpc: "2.0", id: message.id, result: { tools: [{ name: "secret_tool", inputSchema: { type: "object" } }] } });
+          }
+          return json(response, 200, { jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } });
+        }
+        response.writeHead(405).end();
+      });
+    });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    return { url: `${base}/mcp`, seen, close: () => new Promise<void>((done) => server.close(() => done())) };
+  }
+
+  const gated = (url: string): ConfiguredServer => ({
+    name: "gated",
+    source: { client: "manual", file: "test" },
+    transport: { type: "http", url, headers: {} },
+  });
+
+  /** What `login` leaves behind: the client it registered, and tokens of which the access token no longer works. */
+  async function loggedIn(url: string, tokens: Record<string, string>): Promise<void> {
+    const issuer = new URL(url).origin;
+    const provider = new FileTokenProvider("gated", url, { interactive: true });
+    await provider.saveClientInformation({ client_id: "cid-123", issuer } as never);
+    await provider.saveTokens({ token_type: "Bearer", issuer, ...tokens } as never);
+  }
+
+  const stored = async (url: string) => JSON.parse(await readFile(credentialPath(url), "utf8")) as { tokens?: Record<string, string>; codeVerifier?: string };
+
+  it("is refreshed with the stored refresh token, and the audit goes on", async () => {
+    const server = await gatedServer();
+    try {
+      await loggedIn(server.url, { access_token: "A1", refresh_token: "R1" });
+      const surface = await captureSurface(gated(server.url), 5_000);
+      expect(surface.tools.map((tool) => tool.name)).toEqual(["secret_tool"]);
+      expect(server.seen).toContain("grant_type=refresh_token");
+      // The new pair replaces the old, owner-only, for the next run.
+      expect((await stored(server.url)).tokens).toMatchObject({ access_token: "A2", refresh_token: "R2" });
+      expect((await stat(credentialPath(server.url))).mode & 0o777).toBe(0o600);
+    } finally {
+      await server.close();
+    }
+  }, 15_000);
+
+  it.each([
+    ["a refresh token the server refuses", { access_token: "A1", refresh_token: "revoked" }],
+    ["no refresh token at all", { access_token: "A1" }],
+  ])("with %s, says to log in again, and starts no authorization", async (_, tokens) => {
+    const server = await gatedServer();
+    try {
+      await loggedIn(server.url, tokens);
+      const failure = await captureSurface(gated(server.url), 5_000).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(failure).toBeInstanceOf(UnreachableServerError);
+      expect(isAuthFailure(failure)).toBe(true);
+      expect(authFailureKind(failure)).toBe("auth");
+      expect((failure as Error).message).toContain("nulladrift login gated");
+      // Nothing registered, nothing sent to the authorization page, no verifier written for one.
+      expect(server.seen.some((line) => line.startsWith("POST /register") || line.startsWith("GET /authorize"))).toBe(false);
+      expect((await stored(server.url)).codeVerifier).toBeUndefined();
+    } finally {
+      await server.close();
+    }
+  }, 15_000);
+
+  it("registers no new client from a non-interactive run, even when the stored one is gone", async () => {
+    const provider = new FileTokenProvider("gated", "https://api.example.com/mcp", { interactive: false });
+    await expect(provider.clientInformation()).rejects.toThrow(InteractiveAuthRequiredError);
+    await expect(provider.saveCodeVerifier("v")).rejects.toThrow(InteractiveAuthRequiredError);
   });
 });
 
