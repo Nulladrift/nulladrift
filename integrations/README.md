@@ -26,8 +26,9 @@ the environment of nulladrift and the servers it starts, since a stdio server ca
 process's environment. It runs node and npm directly, with no shell.
 
 A token for `--comment` is still in the process that starts the pull request's servers. On pull
-requests from forks, post from a separate step with `nulladrift comment --report` (see the main
-README).
+requests from forks, post from a separate step with `nulladrift comment --report`, or better a
+separate job on a fresh runner, since a process a server starts outside its process group can
+outlive `check` (see the main README and SECURITY.md).
 
 None of them is published yet: each is to be run on its real CI first (see
 [Publishing](#publishing-needs-an-account-on-each-platform)).

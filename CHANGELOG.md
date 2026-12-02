@@ -16,6 +16,14 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   line, everything after the first line was dropped without a word, so a `--config` on the second
   line left the servers it names unaudited and `check` could pass. `args` is now split on line
   breaks as well as spaces; one line splits as before, and quotes are still not read.
+- **A server's processes no longer outlive the CLI, short of `setsid`.** Only the process
+  nulladrift started was signalled, so behind a launcher that does not pass SIGTERM on
+  (`bash -c "node server.js; ..."`) every `init` left two server processes running. Each stdio
+  server now leads its own process group, and the group is ended when the audit is done with it,
+  at exit, and on SIGINT, SIGTERM or SIGHUP (on Windows, the process tree). A process that calls
+  `setsid` (Node's `detached: true`) still escapes: in an audit, one rewrote `check`'s report as
+  clean, and `issue --report` closed the drift issue. The README and SECURITY.md now say so, and
+  recommend delivering `comment` and `issue` from a separate job on a fresh runner.
 
 ### Fixed
 

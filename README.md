@@ -281,6 +281,12 @@ pull request from a fork, audit in one step and post in another:
 write, and starts nothing. The verdict is still `check`'s exit code. `$nulladrift` is a copy
 installed outside the checkout, as below.
 
+Two steps keep the token out of the servers' environment, not off their machine. `check` ends
+each server with every process in its process group, but a process that leaves the group with
+`setsid` keeps running after `check`, and in the same job it can read the next step's environment
+or rewrite the report before `comment` reads it. The strong form posts from a separate job on a
+fresh runner, handed the report as an artifact, as in the scheduled example below.
+
 ### Catch a server that changes between pull requests
 
 A pull request check sees your servers when somebody opens a pull request. A server's package can
@@ -326,6 +332,53 @@ and `check` is what starts that server. If `check` had a token that can write is
 could read it from its parent's environment and close the issue about itself. So the first step
 audits with no token, and the second posts the issue and starts nothing. The scheduled run still
 fails on drift, as `check` exits.
+
+Two steps still share a machine. `check` ends each server with every process in its process
+group, but a process that leaves the group with `setsid` survives it, and in the same job it can
+rewrite the report before `issue` reads it, or read the token from the `issue` step's environment.
+In an audit, one rewrote a drifted report as clean and `issue` closed the issue. The strong form
+runs `issue` in a job of its own, which on a GitHub-hosted runner is a fresh machine, handed the
+report as an artifact (a self-hosted runner that is reused is not fresh):
+
+```yaml
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.check.outputs.report-file }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: Nulladrift/nulladrift@v0.20.0
+        id: check
+        with:
+          report: nulladrift-report.json
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
+        with:
+          name: nulladrift-report
+          path: nulladrift-report.json
+  issue:
+    needs: check
+    if: ${{ !cancelled() && needs.check.outputs.report != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: nulladrift-report
+      - uses: Nulladrift/nulladrift@v0.20.0
+        with:
+          command: issue
+          args: --report nulladrift-report.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
 
 - **One issue per branch and lockfile.** A monorepo with several locks keeps one issue for each,
   and a clean run on a feature branch never closes the default branch's issue.
