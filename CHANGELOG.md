@@ -10,7 +10,14 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- **`check` now refreshes an expired token from `login`.** It asked the token endpoint for a token
+  without a code instead of using the stored refresh token, so once the access token expired,
+  `init`, `check` and `push` failed with "Either provider.prepareTokenRequest() or
+  authorizationCode is required", exit 2, and no hint to log in again. A refused refresh, or no
+  refresh token, now reports the server as needing credentials with the `nulladrift login` hint;
+  nothing opens a browser or registers a client.
 
 ## [0.20.0] - 2026-12-02
 
