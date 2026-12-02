@@ -25,6 +25,8 @@ interface Constraints {
   /** Keywords holding a subschema the input must also match: `items`, `anyOf`, `oneOf`, `then`, `else`. */
   slots: ReadonlySet<string>;
   requiredNames: ReadonlySet<string>;
+  /** Whether an array may hold nothing past its tuple: `items: false` after `prefixItems`, and the like. */
+  closedTuple: boolean;
 }
 
 interface Fact {
@@ -65,8 +67,13 @@ const CONSIDERED = new Set([...LOWER_BOUNDS, ...UPPER_BOUNDS, ...OPAQUE, ...SLOT
  *
  * Reached through anything else -- `items`, a branch of `anyOf`, `then` -- a node is a constraint
  * the input must also meet, and whether that constraint came or went is read off the parent.
+ *
+ * A tuple entry (`prefixItems`, or draft 4's `items` list) is neither, and is read in `oneSided`.
+ * It was a member, so taking `prefixItems: [{enum: ["ls", "cat"]}]` off a command's `argv` read
+ * as "accepts less input than before", low, when it lifted the only guard on the program run.
+ * Found in a security review.
  */
-const MEMBERS = new Set(["properties", "patternProperties", "prefixItems"]);
+const MEMBERS = new Set(["properties", "patternProperties"]);
 
 function isOpen(value: JsonValue | undefined): boolean {
   if (value === true) return true;
@@ -211,6 +218,8 @@ function constraintsOf(object: JsonObject, root: JsonValue): Constraints {
 
   const additionalValue = object["additionalProperties"];
   const required = Array.isArray(object["required"]) ? (object["required"] as JsonValue[]) : [];
+  // Past a tuple, an item meets `additionalItems` beside draft 4's `items` list, and `items` otherwise.
+  const pastTuple = Array.isArray(object["items"]) ? object["additionalItems"] : object["items"];
   const constraints: Constraints = {
     additional: additionalValue === false ? 0 : asObject(additionalValue) !== undefined && !isOpen(additionalValue) ? 1 : 2,
     enumMembers: members,
@@ -220,6 +229,7 @@ function constraintsOf(object: JsonObject, root: JsonValue): Constraints {
     opaque,
     slots,
     requiredNames: new Set(required.filter((entry): entry is string => typeof entry === "string")),
+    closedTuple: pastTuple === false || object["unevaluatedItems"] === false,
   };
   cache.set(object, constraints);
   return constraints;
@@ -413,6 +423,18 @@ export function classifySchemaChange(before: JsonValue, after: JsonValue): Schem
       // Beneath something that is itself on one side only, and has been counted. A property
       // declared there is still one more thing the agent may be asked for.
       if (arrived && MEMBERS.has(fact.via)) widened = true;
+      return;
+    }
+    /*
+     * A tuple entry constrains one position. Where the other side lets items past its tuple, that
+     * position took any item there, or one meeting `items`: the entry arriving is a guard added,
+     * a narrowing, and the entry going is a guard lifted, a widening. Where the other side allows
+     * nothing past its tuple, the entry is what lets the position exist at all, and reads the
+     * other way round.
+     */
+    if (fact.via === "prefixItems") {
+      if (arrived === counterpart.node.closedTuple) widened = true;
+      else narrowed = true;
       return;
     }
     // A member, or a branch added to (or taken from) an alternation the other side also has.

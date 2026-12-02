@@ -59,9 +59,12 @@ export function visibleControls(text: string, options: { multiline?: boolean } =
  * version of "1.0.1\n\n✓ 1 server(s) match mcp.lock" printed a fake verdict on a line of its own
  * in the middle of a real report. Text that is meant to span lines is split by its caller and
  * each line escaped with `multiline`.
+ *
+ * The line and paragraph separators too, in both, as `--json` already escapes them: a viewer may
+ * break a line at one, and a regular expression's `^` and `$` do under the `m` flag.
  */
-const CONTROLS = new RegExp(`[\\u0000-\\u001F\\u007F-\\u009F${INVISIBLE_CHARACTERS}]`, "gu");
-const CONTROLS_EXCEPT_LINES = new RegExp(`[\\u0000-\\u0008\\u000B-\\u001F\\u007F-\\u009F${INVISIBLE_CHARACTERS}]`, "gu");
+const CONTROLS = new RegExp(`[\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029${INVISIBLE_CHARACTERS}]`, "gu");
+const CONTROLS_EXCEPT_LINES = new RegExp(`[\\u0000-\\u0008\\u000B-\\u001F\\u007F-\\u009F\\u2028\\u2029${INVISIBLE_CHARACTERS}]`, "gu");
 
 /** Server text that may span lines, each line escaped and indented to sit under the first. */
 export function visibleLines(text: string, indent: string): string {

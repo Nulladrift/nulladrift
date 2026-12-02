@@ -92,6 +92,27 @@ describe("capabilityViolations is a rule about the surface, not about the diff",
   it("survives a lockfile with no subjects", () => {
     expect(capabilityViolations({ lockfileVersion: 1 } as unknown as Lockfile, ["process-exec"])).toEqual([]);
   });
+
+  /*
+   * camelCase names were read as one word, so `executeShell({shellCommand})` had no capability
+   * and a policy denying process execution passed it: `check` exited 0. Found in a security review.
+   */
+  it("fails a camelCase tool that takes a shell command", () => {
+    const camel = lock([tool(["shellCommand"], "executeShell")]);
+    expect(capabilityViolations(camel, ["process-exec"])).toMatchObject([{ tool: "executeShell", kind: "process-exec" }]);
+  });
+});
+
+describe("a camelCase tool says what it can do in the diff too", () => {
+  it("names the capability when it arrives", () => {
+    const added = diffLockfiles(lock([tool(["name"])]), lock([tool(["name"]), tool(["commandLine"], "runCommand")]));
+    expect(added.find((change) => change.kind === "tool.added")?.summary).toContain("can process-exec");
+  });
+
+  it("reports a camelCase argument gained by a tool that was already there", () => {
+    const gained = diffLockfiles(lock([tool(["name"])]), lock([tool(["name", "shellCommand"])])).find((change) => change.kind === "tool.capability.gained");
+    expect(gained?.summary).toBe("can now process-exec (arg:shellCommand)");
+  });
 });
 
 /*
