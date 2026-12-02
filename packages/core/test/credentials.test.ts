@@ -424,3 +424,33 @@ describe("PowerShell's $env:, quoted as PowerShell quotes", () => {
     expect(redactArgs(["-Command", '$env:API_KEY="S3cret`"Passw0rd"; npx srv'])).toEqual(["-Command", `$env:API_KEY=${REDACTED}; npx srv`]);
   });
 });
+
+/*
+ * Found in an audit: a key in a hosted server's address that is behind its issuer's prefix, or is
+ * base64 with its padding, is neither random by the rule above nor hex, so it was kept. Firecrawl
+ * documents `https://mcp.firecrawl.dev/{FIRECRAWL_API_KEY}/v2/mcp`, and its keys are `fc-` and hex.
+ */
+describe("a key in a URL path behind a prefix, or with base64 padding", () => {
+  it.each([
+    ["https://mcp.firecrawl.dev/fc-0a1b2c3d4e5f60718293a4b5c6d7e8f9/v2/mcp", `https://mcp.firecrawl.dev/${REDACTED}/v2/mcp`],
+    ["https://mcp.example.com/tenant_0f8fad5b-d9cb-469f-a165-70867728950e/mcp", `https://mcp.example.com/${REDACTED}/mcp`],
+    ["https://mcp.example.com/k/QWxhZGRpbjpvcGVuIHNlc2FtZQ==/mcp", `https://mcp.example.com/k/${REDACTED}/mcp`],
+    ["https://mcp.example.com/k/QWxhZGRpbjpvcGVuIHNlc2FtZQ%3D%3D/mcp", `https://mcp.example.com/k/${REDACTED}/mcp`],
+  ])("%s", (written, locked) => {
+    expect(sanitizeUrl(written)).toBe(locked);
+    expect(redactArgs(["-y", "mcp-remote", written])).toEqual(["-y", "mcp-remote", locked]);
+  });
+
+  it.each([
+    "https://mcp.example.com/v2/mcp",
+    "https://mcp.example.com/my-server-name/sse",
+    "https://api.example.com/repos/acme-corp/web-app/issues/42",
+    "https://mcp.example.com/tenant-42/mcp",
+    "https://registry.npmjs.org/pkg/-/pkg-1.2.3.tgz",
+    "https://mcp.example.com/release-2026-12-01/mcp",
+    "https://cdn.example.com/assets/app-0a1b2c3d4e5f60718293a4b5c6d7e8f9.js",
+    "https://mcp.example.com/dGVzdA==/mcp",
+  ])("leaves %s alone", (written) => {
+    expect(sanitizeUrl(written)).toBe(written);
+  });
+});

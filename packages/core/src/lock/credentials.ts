@@ -736,12 +736,19 @@ export function redactPath(pathname: string, options: { contentAddressed?: boole
       // a commit or a gist, and it is the thing being pinned; so is a commit id under a path word
       // that says a revision comes next, on any host.
       const commit = afterRevisionWord && COMMIT_ID.test(segment);
-      if (
-        !options.contentAddressed &&
-        !commit &&
-        (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(segment) || /^[0-9a-f]{32,}$/i.test(segment))
-      )
-        return REDACTED;
+      const keyShaped = (text: string) => !options.contentAddressed && (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text) || /^[0-9a-f]{32,}$/i.test(text));
+      if (!commit && keyShaped(segment)) return REDACTED;
+      /*
+       * The same behind an issuer's short prefix. Firecrawl documents its hosted server as
+       * `https://mcp.firecrawl.dev/{FIRECRAWL_API_KEY}/v2/mcp`, and its keys are `fc-` and 32 hex
+       * characters, which is neither all hex nor random by the rules above, so the key was kept.
+       * Only what follows the prefix is read, by the same rules: `my-server` and `v2` are not keys.
+       */
+      const prefixed = /^[A-Za-z][A-Za-z0-9]{0,11}[-_](.+)$/.exec(segment)?.[1];
+      if (prefixed !== undefined && (looksRandom(prefixed) || keyShaped(prefixed))) return REDACTED;
+      // Base64 with its padding: no name a path is built from ends in `=`, and a key often does.
+      const plain = decoded(segment);
+      if (/^[A-Za-z0-9+_-]{16,}={1,2}$/.test(plain) && /[a-z]/.test(plain) && /[A-Z]/.test(plain)) return REDACTED;
       return redactFormats(redactPairs(segment));
     })
     .join("/");

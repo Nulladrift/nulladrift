@@ -59,18 +59,19 @@ describe("a lock holding a credential that is now left out", () => {
 });
 
 /*
- * The credentials an audit found reaching the lock inside a string of several words, and in a PEM
- * block after its flag. A lock written before they were left out holds them, and meets the same low
- * change once.
+ * The credentials an audit found reaching the lock inside a string of several words, in a PEM block
+ * after its flag, and behind an issuer's prefix in an address. A lock written before they were left
+ * out holds them, and meets the same low change once.
  */
 describe("a lock holding a credential this release finds in more places", () => {
   it.each([
     ["inside a script", stdio(["-c", "exec node s.js --api-key hunter2hunter2"]), stdio(["-c", `exec node s.js --api-key ${REDACTED}`])],
     ["in a PEM block after its flag", stdio(["--private-key", "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg\n-----END PRIVATE KEY-----"]), stdio(["--private-key", REDACTED])],
+    ["behind a prefix in an address", { type: "http", url: "https://mcp.firecrawl.dev/fc-0a1b2c3d4e5f60718293a4b5c6d7e8f9/v2/mcp" }, { type: "http", url: `https://mcp.firecrawl.dev/${REDACTED}/v2/mcp` }],
   ] as Array<[string, LockedTransport, LockedTransport]>)("%s", (_where, before, after) => {
     const changes = diff(before, after);
     expect(changes.map((c) => [c.kind, c.severity])).toEqual([["server.transport.changed", "low"]]);
-    expect(JSON.stringify(changes)).not.toMatch(/hunter2|MIIEvQ/);
+    expect(JSON.stringify(changes)).not.toMatch(/hunter2|MIIEvQ|0a1b2c3d/);
   });
 });
 
