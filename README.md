@@ -687,8 +687,9 @@ never changes the exit code.
 **What it leaves out: credentials, wherever a config puts them.** `env` and header values are
 recorded by name only, and a URL loses its query string and `user:password`. A credential
 written literally (`--api-key sk-...`, `-e GITHUB_TOKEN=ghp_...`, a connection string's password,
-`--header "Authorization: Bearer ..."`, a key in JSON passed as an argument, a key in a hosted
-server's URL path or query) is replaced with `REDACTED`, and `init`, `check` and `push` say which
+`--header "Authorization: Bearer ..."`, a key in JSON passed as an argument, a flag inside a script
+such as `sh -c "... --api-key ..."`, a private key in PEM, a key in a hosted server's URL path or
+query) is replaced with `REDACTED`, and `init`, `check` and `push` say which
 server it was. Write it as `${VAR}` instead; the lock keeps the placeholder. If an
 earlier `mcp.lock` was committed with the key in it, rotate the key: taking it out of the file
 does not take it out of git history.
