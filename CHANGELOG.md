@@ -10,6 +10,13 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+### Security
+
+- **The GitHub Action read only the first line of `args`.** With `args: |` and a flag on each
+  line, everything after the first line was dropped without a word, so a `--config` on the second
+  line left the servers it names unaudited and `check` could pass. `args` is now split on line
+  breaks as well as spaces; one line splits as before, and quotes are still not read.
+
 ### Fixed
 
 - **`check` now refreshes an expired token from `login`.** It asked the token endpoint for a token

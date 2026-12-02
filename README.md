@@ -214,7 +214,7 @@ add `id-token: write` to the permissions so the reading is signed by the build t
 | Input | Default | What it does |
 | --- | --- | --- |
 | `command` | `check` | `check` or `push`. From 0.20.0 also `comment` or `issue`, which deliver a report an earlier step wrote and start no server. |
-| `args` | none | More arguments for the command, split on spaces: `--comment`, `--allow-unreachable`, `--timeout 60000`. |
+| `args` | none | More arguments for the command, split on spaces and line breaks: `--comment`, `--allow-unreachable`, `--timeout 60000`. Quotes are not read. |
 | `sarif` | none | For `check`, from 0.14.0: write a SARIF 2.1.0 report to this path in place of the readable output. |
 | `report` | none | For `check`, from 0.20.0: write the `--json` report to this path in place of the readable output, for a later `comment` or `issue` step. |
 | `working-directory` | `.` | Where `mcp.lock` and the MCP configs are. |

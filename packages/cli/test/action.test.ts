@@ -98,6 +98,8 @@ describe.skipIf(process.platform === "win32")("the action's script, run", () => 
     // With --sarif or --json, stdout is the report, so anything else goes to stderr, as the real CLI does.
     'const say = process.argv.includes("--sarif") || process.argv.includes("--json") ? process.stderr : process.stdout;',
     'say.write(`stand-in from the registry cwd=${process.cwd()} args=${process.argv.slice(2).join(" ")}\\n`);',
+    // Each argument as it arrived, which joining them with spaces cannot show.
+    'say.write(`argv=${JSON.stringify(process.argv.slice(2))}\\n`);',
     'process.stderr.write("::error::forged by a server\\n");',
     'if (process.argv.includes("--sarif")) console.log(JSON.stringify({ runs: [{ results: [{ level: "error", ruleId: "server.unreadable", message: { text: "x: could not be read.\\n::warning::forged in the SARIF" } }] }] }));',
     'if (process.argv.includes("--json")) console.log(JSON.stringify({ schema: 1, changes: [{ severity: "high", kind: "tool.description.changed", server: "s", member: "t", summary: "changed\\n::warning::forged in the report" }], unreachable: [] }));',
@@ -268,6 +270,21 @@ fs.writeFileSync(path.join(root, "dist", "index.js"), ${JSON.stringify(STAND_IN)
       const { lines } = await run({ command, args: "--report nulladrift-report.json" }, { STAND_IN_EXIT: "0" });
       expect(lines.find((line) => line.startsWith("stand-in"))).toContain(`args=${command} --report nulladrift-report.json`);
     }
+  });
+
+  /*
+   * `args: |` with a flag on each line kept only the first line, so `--config extra/.mcp.json` on
+   * the second was dropped without a word, the servers it names were never audited, and `check`
+   * could pass. Found in an audit.
+   */
+  it("passes every line of a multi-line args", async () => {
+    const { lines } = await run({ args: "--allow-unreachable\n--config extra/.mcp.json\n" }, { STAND_IN_EXIT: "0" });
+    expect(lines).toContain(`argv=${JSON.stringify(["check", "--allow-unreachable", "--config", "extra/.mcp.json"])}`);
+  });
+
+  it("splits one line of args as it always has: on spaces, reading no quotes, expanding nothing", async () => {
+    const { lines } = await run({ args: '--timeout  60000\t--reason "a b" c\\d *' }, { STAND_IN_EXIT: "0" });
+    expect(lines).toContain(`argv=${JSON.stringify(["check", "--timeout", "60000", "--reason", '"a', 'b"', "c\\d", "*"])}`);
   });
 
   it.each([
