@@ -73,9 +73,11 @@ together, and you are credited unless you ask otherwise.
   reach of every server the config names. That includes `NULLADRIFT_TOKEN`; on GitHub Actions,
   `ACTIONS_ID_TOKEN_REQUEST_TOKEN`; on Buildkite and CircleCI, the agent, which mints an identity
   token for anyone in the step who asks, a reading token for bytes of their choosing included;
-  and a `--comment` token, which can write on the pull request. That last is why
-  `nulladrift comment --report` posts from a step that starts no server. Removing a variable from
-  inside the process would not help, because a server reads the environment as it was at start. Give the step that starts servers only what you would give the servers themselves,
+  a `--comment` token, which can write on the pull request; and a token that can open issues.
+  Those last two are why `nulladrift comment --report` and `nulladrift issue --report` read a
+  `check --json` report from a step that starts no server. Removing a variable from inside the
+  process would not help, because a server reads the environment as it was at start. Give the
+  step that starts servers only what you would give the servers themselves,
   and run `push` only where the servers it starts are ones you trust. A server reading that
   environment is not a vulnerability in this tool; a config getting a refused variable passed on
   to a server is.
