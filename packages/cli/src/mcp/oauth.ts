@@ -94,9 +94,10 @@ export class InteractiveAuthRequiredError extends Error {
 /**
  * An `OAuthClientProvider` that keeps its state in a file.
  *
- * In `interactive: false` -- every mode except `login` -- `redirectToAuthorization` throws
- * rather than opening anything, which turns "this needs a human" into a message instead of a
- * hung process.
+ * In `interactive: false` -- every mode except `login` -- it uses the stored tokens, refreshing
+ * them when the server refuses the access token, and goes no further: registering a client or
+ * starting an authorization throws rather than opening anything, which turns "this needs a human"
+ * into a message instead of a hung process.
  */
 /**
  * Tokens are bearer credentials: the directory and the file are owner-only, every time.
@@ -126,6 +127,19 @@ export async function writeOwnerOnly(path: string, contents: string): Promise<vo
   }
 }
 
+/**
+ * The redirect address a provider outside `login` names, which nothing ever visits.
+ *
+ * The SDK reads a provider with no redirect address as a machine-to-machine client, and for one
+ * it asks the token endpoint for a token with no code in hand, before it looks at a stored refresh
+ * token at all. So once the access token from `login` expired, `check` failed with "Either
+ * provider.prepareTokenRequest() or authorizationCode is required", exit 2 and no hint to log in
+ * again, and the refresh token sat unused. Naming an address sends the SDK down the refresh path.
+ * It is never registered or sent: the only step that would use it is starting an authorization,
+ * and outside `login` this provider refuses that before anything leaves the process.
+ */
+const UNVISITED_REDIRECT = `http://127.0.0.1${DEFAULT_CALLBACK_PATH}`;
+
 export class FileTokenProvider implements OAuthClientProvider {
   private cache: StoredCredentials | undefined;
   /** One per login attempt, held in memory and checked against what comes back on the callback. */
@@ -138,7 +152,7 @@ export class FileTokenProvider implements OAuthClientProvider {
   ) {}
 
   get redirectUrl(): string | undefined {
-    return this.options.redirectUrl;
+    return this.options.redirectUrl ?? (this.options.interactive ? undefined : UNVISITED_REDIRECT);
   }
 
   state(): string {
@@ -174,8 +188,15 @@ export class FileTokenProvider implements OAuthClientProvider {
     await writeOwnerOnly(credentialPath(this.serverUrl), `${JSON.stringify(next, null, 2)}\n`);
   }
 
+  /**
+   * Outside `login`, no stored registration means there is nothing to refresh with, and the SDK's
+   * next step would be to register a new client with the authorization server: a write on
+   * somebody else's server, from a CI job, that only a browser could finish. It ends here instead.
+   */
   async clientInformation(): Promise<StoredOAuthClientInformation | undefined> {
-    return (await this.read()).clientInformation;
+    const { clientInformation } = await this.read();
+    if (clientInformation === undefined && !this.options.interactive) throw new InteractiveAuthRequiredError(this.serverName);
+    return clientInformation;
   }
   async saveClientInformation(clientInformation: StoredOAuthClientInformation): Promise<void> {
     await this.write({ clientInformation });
@@ -189,7 +210,13 @@ export class FileTokenProvider implements OAuthClientProvider {
     remember(this.serverUrl, tokens);
     await this.write({ tokens });
   }
+  /**
+   * The SDK saves a verifier just before it would send somebody to the authorization page, which
+   * is the point a run outside `login` stops: a refresh that failed, or no refresh token to try.
+   * Refused before it is written, so it never replaces the verifier of a login in progress.
+   */
   async saveCodeVerifier(codeVerifier: string): Promise<void> {
+    if (!this.options.interactive) throw new InteractiveAuthRequiredError(this.serverName);
     await this.write({ codeVerifier });
   }
   async codeVerifier(): Promise<string> {

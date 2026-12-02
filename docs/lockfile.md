@@ -173,7 +173,7 @@ rule ids, and as the `kind` field in opt-in telemetry.
 | `server.artifact.substituted` | The same npm version now has different bytes. High: npm never republishes a version. See §9. |
 | `server.protocol.changed` | Era or revision changed between runs. |
 | `server.instructions.changed` | |
-| `server.capabilities.widened` / `.narrowed` / `.changed` | |
+| `server.capabilities.widened` / `.narrowed` / `.changed` | `widened` and `narrowed` name the capabilities (and `extensions` ids) gained or lost. One kept with different settings, such as `tools.listChanged`, is a `.changed` of its own beside them. |
 | `tool.added` / `tool.removed` | |
 | `tool.description.changed` | |
 | `tool.input_schema.widened` / `.narrowed` / `.changed` | |
@@ -188,7 +188,8 @@ rule ids, and as the `kind` field in opt-in telemetry.
 decide pass or fail. That distinction matters for `widened` in particular: deciding whether
 one JSON Schema accepts a superset of another is not tractable in general, so `widened` is
 a conservative heuristic, a new property, a dropped `required` entry, a relaxed `enum`, a
-loosened bound, `additionalProperties` going from `false` to `true`. When the heuristic
+loosened bound, `additionalProperties` going from `false` to `true`, a tuple entry
+(`prefixItems`) taken off an array that allows more items. When the heuristic
 cannot tell, the change is reported as `.changed`. A heuristic is fine for sorting a list;
 it would not be fine for deciding whether CI goes green, which is why it does not.
 

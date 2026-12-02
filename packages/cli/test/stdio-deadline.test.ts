@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ConfiguredServer } from "../src/config/types";
 import { captureSurface } from "../src/mcp/capture";
+import { probeTimeout } from "../src/mcp/connect";
 
 const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
 
@@ -119,4 +120,38 @@ describe("a stdio server that ignores being closed", () => {
     // Checked the moment it has exited: anything still running now has been left behind.
     expect((await pids(pidFile)).filter(alive)).toEqual([]);
   }, 20_000);
+});
+
+const FIXTURE = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
+
+const fixture = (variant: string): ConfiguredServer => ({
+  name: variant,
+  source: { client: "claude-code", file: ".mcp.json" },
+  transport: { type: "stdio", command: process.execPath, args: [FIXTURE], env: { NULLADRIFT_FIXTURE_VARIANT: variant } },
+});
+
+/*
+ * The SDK falls back to the 2025 handshake on stdio only when its `server/discover` probe times
+ * out, and the probe had the whole deadline. A 2025 server that ignores a request it does not know
+ * timed it out at the moment the audit gave up, so it was "did not finish" on every run, whatever
+ * `--timeout` said. Found in an audit.
+ */
+describe("the version probe on a stdio server", () => {
+  it("leaves time to fall back to a 2025 server that ignores it", async () => {
+    const surface = await captureSurface(fixture("legacy-quiet"), 3_000);
+    expect(surface.protocol).toMatchObject({ era: "legacy", version: "2025-11-25" });
+    expect(surface.tools.map((tool) => tool.name)).toContain("read_file");
+  }, 15_000);
+
+  it("still waits long enough for a modern server that is slow to start", async () => {
+    // It reads nothing for 1.5 seconds, as a server still being fetched or loaded does.
+    const surface = await captureSurface(fixture("slow-start"), 5_000);
+    expect(surface.protocol).toMatchObject({ era: "modern", version: "2026-07-28" });
+  }, 15_000);
+
+  it("is a share of the deadline on stdio only: over HTTP a probe that times out is an outage, not a fallback", () => {
+    expect(probeTimeout(fixture("base"), 30_000)).toBe(15_000);
+    const remote: ConfiguredServer = { name: "r", source: { client: "manual", file: "test" }, transport: { type: "http", url: "https://example.com/mcp", headers: {} } };
+    expect(probeTimeout(remote, 30_000)).toBe(30_000);
+  });
 });

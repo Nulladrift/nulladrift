@@ -81,6 +81,18 @@ together, and you are credited unless you ask otherwise.
   and run `push` only where the servers it starts are ones you trust. A server reading that
   environment is not a vulnerability in this tool; a config getting a refused variable passed on
   to a server is.
+
+  A step that starts no server is still on the machine the servers ran on. Each stdio server is
+  started as the leader of a process group, and when `check` is done with it, exits, or is stopped
+  with SIGINT, SIGTERM or SIGHUP, the whole group is ended (on Windows, the server's process tree).
+  A process that leaves the group by calling `setsid`, which is what Node's `detached: true` does,
+  is not in it, and keeps running after `check` has exited; so does one on Windows whose parent has
+  already exited. In the same job it can read the next step's environment, a write token included,
+  and rewrite the report before `comment` or `issue` reads it: in an audit, one rewrote a drifted
+  report as clean, and `issue` closed the drift issue. The strong form is to deliver from a separate
+  job, on a runner that is fresh for it (GitHub-hosted runners are; a reused self-hosted runner is
+  not), handed the report as an artifact. A process outliving `check` that way is not a
+  vulnerability in this tool; one left running inside a server's own process group is.
 - **A server changing a tool under an approved command.** A client policy names servers by how
   they start and where they are reached; no client compares tool definitions. That is the
   documented limit of `policy export`, and `check` in CI is what reports the change.
