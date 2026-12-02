@@ -9,10 +9,12 @@
 import { readFile } from "node:fs/promises";
 import { homedir, platform } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { ClientKind } from "../lock/types";
 import type { ConfigFile, ConfiguredServer } from "./types";
 import type { ParsedConfig, UnsupportedServerError } from "./parsers";
 import { carryWritten, CLIENT_MAP_KEY, detectMapKey, parseClaudeJson, parseServerMap } from "./parsers";
 import type { ExpandContext } from "./expand";
+import { parseJsonc, withoutBom } from "./jsonc";
 
 function claudeDesktopPath(): string {
   const home = homedir();
@@ -93,7 +95,17 @@ export interface Discovery {
 
 type ReadResult = { present: false } | { present: true; ok: true; value: unknown } | { present: true; ok: false; reason: string };
 
-async function readJsonIfPresent(path: string): Promise<ReadResult> {
+/*
+ * The config files whose own client reads them as JSON with comments and trailing commas. VS Code
+ * reads `mcp.json` as `jsonc` with trailing commas allowed (its source says so); Cursor and Copilot
+ * CLI accept both in their current releases. Claude Code and Claude Desktop parse with JSON.parse
+ * and refuse both, and nothing published says what Windsurf does, so for those a comment is
+ * reported, as their client would fail on it. A file named with --config could be anyone's: it is
+ * read leniently only when it is in VS Code's format.
+ */
+const JSONC_CLIENTS = new Set<ClientKind>(["vscode", "cursor", "copilot"]);
+
+async function readJsonIfPresent(path: string, client: ClientKind): Promise<ReadResult> {
   let text: string;
   try {
     text = await readFile(path, "utf8");
@@ -103,15 +115,26 @@ async function readJsonIfPresent(path: string): Promise<ReadResult> {
     if (code === "EACCES") return { present: true, ok: false, reason: "permission denied" };
     throw error;
   }
+  // A byte order mark is not JSON, and an editor on Windows may save one. Every client strips it.
+  const body = withoutBom(text);
   try {
-    return { present: true, ok: true, value: JSON.parse(text) as unknown };
-  } catch (error) {
+    return { present: true, ok: true, value: JSON.parse(body) as unknown };
+  } catch (strict) {
+    let reason = (strict as Error).message;
+    if (JSONC_CLIENTS.has(client) || client === "generic") {
+      try {
+        const value = parseJsonc(body);
+        if (client !== "generic" || detectMapKey(value) === "servers") return { present: true, ok: true, value };
+      } catch (lenient) {
+        if (client !== "generic") reason = (lenient as Error).message;
+      }
+    }
     /*
      * A config file that exists but will not parse is reported, not skipped. Skipping it means
      * a project whose only `.mcp.json` has a trailing comma audits as "no servers found" and
      * exits 0 -- a pass earned by failing to read the question.
      */
-    return { present: true, ok: false, reason: `not valid JSON: ${(error as Error).message}` };
+    return { present: true, ok: false, reason: `not valid JSON: ${reason}` };
   }
 }
 
@@ -183,7 +206,7 @@ export async function discoverServers(
   const requested = new Set(files.filter((file) => file.client === "generic").map((file) => file.path));
 
   for (const file of files) {
-    const read = await readJsonIfPresent(file.path);
+    const read = await readJsonIfPresent(file.path, file.client);
     if (!read.present) {
       if (requested.has(file.path)) {
         problems.push({ file: portablePath(file.path, projectRoot), reason: "no such file; it was named with --config" });
@@ -247,7 +270,7 @@ export async function discoverServers(
     userConfigsSkipped:
       options.userConfigs === true
         ? []
-        : (await Promise.all(userFiles.map(async (file) => ((await readJsonIfPresent(file.path)).present ? portablePath(file.path, projectRoot) : undefined)))).filter(
+        : (await Promise.all(userFiles.map(async (file) => ((await readJsonIfPresent(file.path, file.client)).present ? portablePath(file.path, projectRoot) : undefined)))).filter(
             (path): path is string => path !== undefined,
           ),
     shadowed,
