@@ -168,7 +168,7 @@ rule ids, and as the `kind` field in opt-in telemetry.
 | `server.artifact.substituted` | The same npm version now has different bytes. High: npm never republishes a version. See §9. |
 | `server.protocol.changed` | Era or revision changed between runs. |
 | `server.instructions.changed` | |
-| `server.capabilities.widened` / `.narrowed` / `.changed` | |
+| `server.capabilities.widened` / `.narrowed` / `.changed` | `widened` and `narrowed` name the capabilities (and `extensions` ids) gained or lost. One kept with different settings, such as `tools.listChanged`, is a `.changed` of its own beside them. |
 | `tool.added` / `tool.removed` | |
 | `tool.description.changed` | |
 | `tool.input_schema.widened` / `.narrowed` / `.changed` | |

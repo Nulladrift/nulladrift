@@ -30,6 +30,13 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   `widened`, high. Where an array allows nothing past its tuple, an entry still counts as a
   position the input may hold.
 
+### Fixed
+
+- **A server capability kept with different settings is reported.** Only names were compared, so
+  `{tools: {}, logging: {}}` becoming `{tools: {listChanged: true}}` read only "server no longer
+  declares logging", low. The change to `tools` is now a `server.capabilities.changed`, medium,
+  beside it, and the same holds for an extension's settings.
+
 ## [0.20.0] - 2026-12-02
 
 ### Added
