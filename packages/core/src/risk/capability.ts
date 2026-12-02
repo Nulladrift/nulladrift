@@ -48,7 +48,7 @@ export interface Capability {
 interface Rule {
   kind: CapabilityKind;
   severity: CapabilitySeverity;
-  /** Matched against the tool name, with separators normalised to `_`. */
+  /** Matched against the tool name, with separators and camelCase normalised to `_` (see `forms`). */
   name?: RegExp;
   /** Matched against each top-level argument name, normalised the same way. */
   arg?: RegExp;
@@ -67,7 +67,9 @@ const RULES: Rule[] = [
   // same reason -- a crawl of 468 published tools flagged `location_code` as arbitrary code
   // execution, and `country_code`, `status_code` and `zip_code` are all waiting behind it.
   { kind: "code-eval", severity: "critical", name: /(^|_)(eval|evaluate|run_code|exec_code|interpret|compile)(_|$)/, arg: /^code$|(^|_)(source_code|code_to_run|js_code|python_code|expression|program|snippet)(_|$)/ },
-  { kind: "credential-access", severity: "critical", name: /(^|_)(secret|secrets|credential|credentials|token|keychain|vault|password)(_|$)/, arg: /(^|_)(secret|credential|password|private_key|api_key|access_token)(_|$)/ },
+  // `api_key` in a name as well as an argument: `getAPIKey` reads as `get_api_key`, and `key`
+  // alone would take in every key-value store.
+  { kind: "credential-access", severity: "critical", name: /(^|_)(secret|secrets|credential|credentials|token|keychain|vault|password|api_key|api_keys|private_key)(_|$)/, arg: /(^|_)(secret|credential|password|private_key|api_key|access_token)(_|$)/ },
   { kind: "network-egress", severity: "high", name: /(^|_)(fetch|request|http|curl|download|upload|post|webhook|navigate|browse|send)(_|$)/, arg: /(^|_)(url|uri|endpoint|host|hostname|webhook|callback)(_|$)/ },
   // Narrowed to things that are actually SQL-shaped. `query`, `select` and `update` on their
   // own matched `simulate-research-query`, `browser_select_option` and `trigger-resource-update`,
@@ -104,13 +106,13 @@ const PATH_ARGS = /^(path|paths|file|files|filename|filepath|file_path|directory
 const DESTINATION_ARGS = /(^|_)(destination|dest|dest_path|target_path|output_path|out_path)(_|$)/;
 const CONTENT_ARGS = /(^|_)(contents|content|data|text|body)$/;
 
-function fileWrite(name: string, args: ReadonlyArray<readonly [string, string]>): string | undefined {
-  if (FILE_ONLY_VERBS.test(name)) return "name";
-  const path = args.find(([, normalized]) => PATH_ARGS.test(normalized));
-  if (CHANGING_VERBS.test(name) && (FILE_NOUNS.test(name) || path)) return "name";
-  const destination = args.find(([, normalized]) => DESTINATION_ARGS.test(normalized));
+function fileWrite(name: readonly string[], args: ReadonlyArray<readonly [string, readonly string[]]>): string | undefined {
+  if (matches(FILE_ONLY_VERBS, name)) return "name";
+  const path = args.find(([, readings]) => matches(PATH_ARGS, readings));
+  if (matches(CHANGING_VERBS, name) && (matches(FILE_NOUNS, name) || path)) return "name";
+  const destination = args.find(([, readings]) => matches(DESTINATION_ARGS, readings));
   if (destination) return `arg:${destination[0]}`;
-  const content = args.find(([, normalized]) => CONTENT_ARGS.test(normalized));
+  const content = args.find(([, readings]) => matches(CONTENT_ARGS, readings));
   if (content && path) return `arg:${content[0]}`;
   return undefined;
 }
@@ -123,8 +125,8 @@ function fileWrite(name: string, args: ReadonlyArray<readonly [string, string]>)
  */
 const READING_VERBS = /(^|_)(read|open|load)(_|$)/;
 
-function fileRead(name: string): boolean {
-  return READING_VERBS.test(name) && FILE_NOUNS.test(name);
+function fileRead(name: readonly string[]): boolean {
+  return matches(READING_VERBS, name) && matches(FILE_NOUNS, name);
 }
 
 /*
@@ -149,6 +151,30 @@ function normalize(identifier: string): string {
     .toLowerCase()
     .replace(CONFUSABLE_PATTERN, (character) => CONFUSABLES[character] ?? character)
     .replace(/[-.\s/]+/g, "_");
+}
+
+/*
+ * camelCase is words too. Names were lowercased whole, so `executeShell(shellCommand)` read as
+ * `executeshell(shellcommand)`, which no pattern matches, and a policy denying process execution
+ * passed it. So did `runCode`, `executeSql`, `getSecret`, `httpRequest` and `grantRole`, each of
+ * which matched when spelled in snake_case. Found in a security review. The words are split as
+ * the credential detector splits them, with a run of capitals kept as one word (`HTTPRequest`,
+ * `runSQLQuery`), and capitals in any script counted, so a Cyrillic capital cannot hide a
+ * boundary.
+ *
+ * Each identifier is read both ways, split and run together as before, and a pattern matching
+ * either counts. Splitting alone would stop `keyChain` and `webHook` matching `keychain` and
+ * `webhook`: a capability classified before must not disappear on an upgrade, or a policy that
+ * relied on it would pass a tool it used to fail.
+ */
+function forms(identifier: string): string[] {
+  const split = normalize(identifier.replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, "$1_$2").replace(/([\p{Ll}\p{Nd}])(\p{Lu})/gu, "$1_$2"));
+  const joined = normalize(identifier);
+  return split === joined ? [split] : [split, joined];
+}
+
+function matches(pattern: RegExp | undefined, readings: readonly string[]): boolean {
+  return pattern !== undefined && readings.some((reading) => pattern.test(reading));
 }
 
 /*
@@ -215,17 +241,17 @@ function argumentNames(inputSchema: unknown): string[] {
 export function toolCapabilities(tool: { name?: string; inputSchema?: unknown } | null | undefined): Capability[] {
   // The argument is whatever was in the JSON; see risk/untrusted.
   const subject = objectOr(tool);
-  const name = normalize(stringOr(subject.name) ?? "");
-  const args = argumentNames(subject.inputSchema).map((argument) => [argument, normalize(argument)] as const);
+  const name = forms(stringOr(subject.name) ?? "");
+  const args = argumentNames(subject.inputSchema).map((argument) => [argument, forms(argument)] as const);
   const found = new Map<CapabilityKind, Capability>();
 
   for (const rule of RULES) {
     if (found.has(rule.kind)) continue;
-    if (rule.name?.test(name)) {
+    if (matches(rule.name, name)) {
       found.set(rule.kind, { kind: rule.kind, severity: rule.severity, evidence: "name" });
       continue;
     }
-    const hit = rule.arg ? args.find(([, normalized]) => rule.arg?.test(normalized)) : undefined;
+    const hit = args.find(([, readings]) => matches(rule.arg, readings));
     if (hit) found.set(rule.kind, { kind: rule.kind, severity: rule.severity, evidence: `arg:${hit[0]}` });
   }
   if (!found.has("file-read") && fileRead(name)) found.set("file-read", { kind: "file-read", severity: "low", evidence: "name" });

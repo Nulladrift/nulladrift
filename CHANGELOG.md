@@ -10,7 +10,16 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Security
+
+- **A camelCase tool had no capability, so `policy.deniedCapabilities` passed it.**
+  `executeShell(shellCommand)`, `runCode`, `getSecret` and `httpRequest` were each read as one
+  word and matched nothing: `check` exited 0 under a policy denying process execution, and
+  `tool.added`, `tool.capability.gained` and `init` named no capability. Names are now read as
+  words, runs of capitals included (`HTTPRequest`, `runSQLQuery`), and `api_key` in a tool's name
+  counts as credential access. Nothing about capability is stored in `mcp.lock`, so a server that
+  has not moved reports nothing new after upgrading; a denied capability can now fail where it
+  always should have.
 
 ## [0.20.0] - 2026-12-02
 
