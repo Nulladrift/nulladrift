@@ -71,6 +71,11 @@ describe("action.yml", () => {
     expect(script).not.toContain("${{");
   });
 
+  it("declares the report a later comment or issue step delivers, as an input and an output", () => {
+    expect(ACTION).toMatch(/^ {2}report:\n {4}description:/m);
+    expect(ACTION).toMatch(/^ {2}report-file:\n {4}description:/m);
+  });
+
   it("never runs npx, which lets the checkout's node_modules and .npmrc choose the CLI", () => {
     const commands = script.split("\n").filter((line) => !line.trim().startsWith("#"));
     expect(commands.join("\n")).not.toMatch(/\bnpx\b/);
@@ -90,11 +95,12 @@ describe.skipIf(process.platform === "win32")("the action's script, run", () => 
 
   /** Stands in for the registry's nulladrift: says where it ran, then prints what a hostile server could. */
   const STAND_IN = [
-    // With --sarif, stdout is the report, so anything else goes to stderr, as the real CLI does.
-    'const say = process.argv.includes("--sarif") ? process.stderr : process.stdout;',
+    // With --sarif or --json, stdout is the report, so anything else goes to stderr, as the real CLI does.
+    'const say = process.argv.includes("--sarif") || process.argv.includes("--json") ? process.stderr : process.stdout;',
     'say.write(`stand-in from the registry cwd=${process.cwd()} args=${process.argv.slice(2).join(" ")}\\n`);',
     'process.stderr.write("::error::forged by a server\\n");',
     'if (process.argv.includes("--sarif")) console.log(JSON.stringify({ runs: [{ results: [{ level: "error", ruleId: "server.unreadable", message: { text: "x: could not be read.\\n::warning::forged in the SARIF" } }] }] }));',
+    'if (process.argv.includes("--json")) console.log(JSON.stringify({ schema: 1, changes: [{ severity: "high", kind: "tool.description.changed", server: "s", member: "t", summary: "changed\\n::warning::forged in the report" }], unreachable: [] }));',
     "process.exit(Number(process.env.STAND_IN_EXIT ?? 1));",
   ].join("\n");
 
@@ -149,6 +155,7 @@ fs.writeFileSync(path.join(root, "dist", "index.js"), ${JSON.stringify(STAND_IN)
         INPUT_COMMAND: "check",
         INPUT_ARGS: "",
         INPUT_SARIF: "",
+        INPUT_REPORT: "",
         INPUT_VERSION: "",
         INPUT_TOKEN: "",
         INPUT_API_URL: "",
@@ -243,6 +250,35 @@ fs.writeFileSync(path.join(root, "dist", "index.js"), ${JSON.stringify(STAND_IN)
     expect(forged).toBeGreaterThan(stop);
     expect(resume).toBeGreaterThan(forged);
     expect(lines.slice(resume + 1).filter(Boolean)).toEqual([]);
+  });
+
+  it("with report, writes check --json there, gives its absolute path, and lists changes one line each", async () => {
+    const { status, lines, outputs, checkout } = await run({ report: "out/nulladrift-report.json" });
+    expect(status).toBe(1);
+    expect(outputs["report-file"]).toBe(resolve(checkout, "out/nulladrift-report.json"));
+    const report = JSON.parse(await readFile(join(checkout, "out", "nulladrift-report.json"), "utf8")) as { schema: number };
+    expect(report.schema).toBe(1);
+    expect(lines.find((line) => line.startsWith("stand-in"))).toContain("args=check --json");
+    expect(lines.some((line) => line.includes("tool.description.changed") && line.includes("::warning::forged in the report"))).toBe(true);
+    expect(lines.some((line) => line.startsWith("::warning::"))).toBe(false);
+  });
+
+  it("runs issue and comment as commands, with the args given", async () => {
+    for (const command of ["issue", "comment"]) {
+      const { lines } = await run({ command, args: "--report nulladrift-report.json" }, { STAND_IN_EXIT: "0" });
+      expect(lines.find((line) => line.startsWith("stand-in"))).toContain(`args=${command} --report nulladrift-report.json`);
+    }
+  });
+
+  it.each([
+    ["sarif and report together", { sarif: "a.sarif", report: "a.json" }, "give one"],
+    ["report with a command that writes none", { command: "issue", report: "a.json" }, "issue writes no report"],
+    ["a command it does not run", { command: "review" }, "command must be check, push, comment or issue"],
+  ])("refuses %s, and runs nothing", async (_, inputs, message) => {
+    const { status, lines } = await run(inputs);
+    expect(status).toBe(2);
+    expect(lines.join("\n")).toContain(message);
+    expect(lines.some((line) => line.startsWith("stand-in"))).toBe(false);
   });
 
   it("with sarif, writes the report, gives its absolute path, and lists findings one line each", async () => {

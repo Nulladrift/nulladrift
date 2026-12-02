@@ -1,0 +1,65 @@
+/**
+ * Reading back a report `check --json` wrote, for the commands that deliver one and start nothing:
+ * `comment --report` and `issue --report`.
+ *
+ * Read strictly. Between the step that audited and the step that delivers, the file sat on a disk
+ * the audited servers could write to, so a field this tool does not know, or a value of the wrong
+ * kind, refuses the file rather than rendering it.
+ */
+import { readFile, stat } from "node:fs/promises";
+import { CAPABILITY_KINDS, CAPABILITY_SEVERITIES, CHANGE_KINDS, SEVERITIES, STEERING_KINDS } from "@nulladrift/core";
+import { z } from "zod";
+import type { ExitCode } from "../lib/exit";
+import type { AuditReport } from "./types";
+
+/** A report is a few kilobytes, a large one a few megabytes. */
+const MAX_REPORT_BYTES = 16 * 1024 * 1024;
+
+const text = z.string().max(100_000);
+const reportSchema = z
+  .object({
+    schema: z.literal(1),
+    lockfile: text,
+    serversChecked: z.number().int().nonnegative(),
+    // Every report check has written carries it. Optional here only so `comment`, which never read it, refuses nothing new.
+    exitCode: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
+    changes: z.array(
+      z.object({
+        kind: z.enum(CHANGE_KINDS),
+        severity: z.enum(SEVERITIES),
+        server: text,
+        member: text.optional(),
+        summary: text,
+        before: z.unknown().optional(),
+        after: z.unknown().optional(),
+      }),
+    ),
+    unreachable: z.array(z.object({ server: text, reason: text, kind: z.enum(["auth", "forbidden", "unreachable"]) })),
+    steering: z.array(z.object({ server: text, signals: z.array(z.object({ kind: z.enum(STEERING_KINDS), quote: text, field: text })) })),
+    violations: z.array(z.object({ server: text, tool: text, kind: z.enum(CAPABILITY_KINDS), severity: z.enum(CAPABILITY_SEVERITIES), evidence: text })),
+    unverified: z.array(text),
+    partial: z.array(z.object({ server: text, reasons: z.array(text) })),
+    undeclared: z.array(z.object({ server: text, lists: z.array(z.enum(["tools", "resources", "prompts"])) })),
+  })
+  // The rest of what `check --json` writes (tool, summary, unverifiedReasons) is not rendered.
+  .passthrough();
+
+/** The report, and the exit code `check` recorded in it. Throws, saying why, on a file that is not one. */
+export async function readCheckReport(path: string): Promise<{ report: AuditReport; exitCode: ExitCode | undefined }> {
+  if ((await stat(path)).size > MAX_REPORT_BYTES) throw new Error("it is larger than any report check writes");
+  const result = reportSchema.safeParse(JSON.parse(await readFile(path, "utf8")));
+  if (!result.success) throw new Error(`it is not a report check --json wrote (${result.error.issues[0]?.path.join(".") || "root"}: ${result.error.issues[0]?.message})`);
+  const parsed = result.data;
+  const report = {
+    changes: parsed.changes,
+    unreachable: parsed.unreachable,
+    steering: parsed.steering,
+    violations: parsed.violations,
+    unverified: parsed.unverified,
+    partial: parsed.partial,
+    undeclared: parsed.undeclared,
+    serversChecked: parsed.serversChecked,
+    lockPath: parsed.lockfile,
+  } as AuditReport;
+  return { report, exitCode: parsed.exitCode };
+}
