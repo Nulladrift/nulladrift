@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.20.1] - 2026-12-03
+
 ### Security
 
 - **An env file can no longer hide a line from `check`.** `API_KEY="abc" # staging` left the value
@@ -102,7 +106,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   `{tools: {}, logging: {}}` becoming `{tools: {listChanged: true}}` read only "server no longer
   declares logging", low. The change to `tools` is now a `server.capabilities.changed`, medium,
   beside it, and the same holds for an extension's settings.
-
 ## [0.20.0] - 2026-12-02
 
 ### Added
