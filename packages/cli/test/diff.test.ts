@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { diffLockfiles } from "../src/diff";
 import type { Change, ChangeKind } from "../src/diff/types";
+import type { JsonObject } from "../src/lock/types";
 import { configured, http, lockOfTools, lockWith, makeTool, stdio, surface, PROMPT, RESOURCE, TEMPLATE } from "./helpers";
 
 const kinds = (changes: Change[]): ChangeKind[] => changes.map((change) => change.kind);
@@ -260,6 +261,53 @@ describe("surfaces introduced by revision 2026-07-28", () => {
 
     expect(changes[0]?.summary).toContain("extensions/com.example/one");
     expect(changes[0]?.summary).not.toMatch(/declares extensions,|, extensions$/);
+  });
+
+  /*
+   * Only names were compared. A server that dropped one capability and changed another read as a
+   * low narrowing that named the one it dropped, and the change to the one it kept was left in
+   * the JSON for a reviewer to find. Found in a security review.
+   */
+  describe("a capability kept with a different value", () => {
+    const capabilities = (value: JsonObject) => lockWith({ example: { surface: surface({ capabilities: value }) } });
+    const summaries = (changes: Change[]) => changes.map((change) => `${change.severity} ${change.kind}: ${change.summary}`);
+
+    it("is reported beside a capability the server dropped", () => {
+      const changes = diffLockfiles(capabilities({ tools: {}, logging: {} }), capabilities({ tools: { listChanged: true } }));
+      expect(summaries(changes)).toEqual([
+        "medium server.capabilities.changed: server changed what it declares for tools",
+        "low server.capabilities.narrowed: server no longer declares logging",
+      ]);
+    });
+
+    it("is reported beside a capability the server gained", () => {
+      const changes = diffLockfiles(capabilities({ tools: {} }), capabilities({ tools: { listChanged: true }, logging: {} }));
+      expect(summaries(changes)).toEqual([
+        "medium server.capabilities.changed: server changed what it declares for tools",
+        "medium server.capabilities.widened: server now declares logging",
+      ]);
+    });
+
+    it("is named when it is the only change", () => {
+      const changes = diffLockfiles(capabilities({ resources: {} }), capabilities({ resources: { subscribe: true } }));
+      expect(summaries(changes)).toEqual(["medium server.capabilities.changed: server changed what it declares for resources"]);
+    });
+
+    it("is read inside an extension's settings too", () => {
+      const changes = diffLockfiles(
+        capabilities({ tools: {}, extensions: { "com.example/one": {}, "com.example/two": {} } }),
+        capabilities({ tools: {}, extensions: { "com.example/one": { mode: "write" } } }),
+      );
+      expect(summaries(changes)).toEqual([
+        "medium server.capabilities.changed: server changed what it declares for extensions/com.example/one",
+        "low server.capabilities.narrowed: server no longer declares extensions/com.example/two",
+      ]);
+    });
+
+    it("leaves a plain narrowing alone", () => {
+      const changes = diffLockfiles(capabilities({ tools: { listChanged: true }, logging: {} }), capabilities({ tools: { listChanged: true } }));
+      expect(summaries(changes)).toEqual(["low server.capabilities.narrowed: server no longer declares logging"]);
+    });
   });
 });
 

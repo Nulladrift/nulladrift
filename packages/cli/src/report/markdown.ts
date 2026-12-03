@@ -32,7 +32,8 @@ const MARK: Record<Severity, string> = { high: "🔴", medium: "🟠", low: "⚪
  * image, a link and a mention, while a backtick closed the code span around it, because a
  * backslash escapes nothing inside one. So server text is either plain (every Markdown and HTML
  * character escaped, mentions and bare links broken) or code (a fence longer than any backtick it
- * contains). `|` is escaped in both, which a table needs even inside a code span.
+ * contains). `|` is escaped in both, which a table needs even inside a code span. A code span is
+ * never searched for mentions or references, so only plain text needs them broken.
  */
 function plain(text: string): string {
   return visibleControls(text, { multiline: true })
@@ -50,6 +51,15 @@ function plain(text: string): string {
     .replace(/@/g, "@\u200B")
     .replace(/\bwww\./gi, (prefix) => `${prefix.slice(0, 3)}\u200B.`)
     .replace(/:\/\//g, "&#58;//")
+    /*
+     * References, broken the same way. The backslash before `#` escaped nothing that mattered:
+     * GitHub and GitLab find references in the rendered text, so `#12` and `org/repo#3` still
+     * linked those issues and posted a cross-reference event on each. GitLab links `!12` (a merge
+     * request) and `&12` (an epic) the same way, with or without a `group/project` in front, and
+     * GitHub `GH-12`. A zero-width space between the sigil and the number reads the same and
+     * links nothing; a sigil with no number after it is left alone.
+     */
+    .replace(/(\\[#!]|&amp;|\bGH-)(?=\d)/gi, "$1\u200B")
     .trim();
 }
 

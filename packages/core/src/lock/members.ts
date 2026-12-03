@@ -66,9 +66,26 @@ export interface PromptInput {
   _meta?: unknown;
 }
 
-/** Members are stored sorted by name so that a server reordering its list is not a whole-file diff. */
+/**
+ * Members are stored in one order, whatever order the server lists them in, so that a server
+ * reordering its list is not a whole-file diff, nor a new digest: by name, then by URI or URI
+ * template, then by digest for copies that share both.
+ *
+ * By name alone, two resources that shared a name (a server may list `README.md` from two folders)
+ * kept the server's order, so the same two in the other order gave the server another digest, and
+ * `lock` rewrote the file for nothing. A lock written that way still verifies, since its digests are
+ * recomputed in the order it holds, and still compares clean: the comparison takes members as a set.
+ */
 export function byName<T extends { name: string }>(members: readonly T[]): T[] {
-  return [...members].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const field = (member: T, key: string): string => {
+    const value = (member as Record<string, unknown>)[key];
+    return typeof value === "string" ? value : "";
+  };
+  const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return [...members].sort(
+    (a, b) =>
+      order(a.name, b.name) || order(field(a, "uri"), field(b, "uri")) || order(field(a, "uriTemplate"), field(b, "uriTemplate")) || order(field(a, "digest"), field(b, "digest")),
+  );
 }
 
 export function lockIcons(icons: readonly IconInput[] | undefined): LockedIcon[] | undefined {

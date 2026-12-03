@@ -76,6 +76,37 @@ export function flagValues(args: readonly string[], wanted: ReadonlySet<string>,
 }
 
 /**
+ * The env files a Node process reads, in the order it reads them, as Node finds them
+ * (`Dotenv::GetDataFromArgs`): every `--env-file` and `--env-file-if-exists` on its whole command
+ * line up to `--`, the script's own arguments included. Not only the interpreter's options:
+ * `node server.js --env-file .env` loads `.env` too, and applies the `NODE_OPTIONS` in it, so a
+ * server that takes an `--env-file` of its own has Node read the same file first.
+ *
+ * A launcher runs a Node program with the arguments after the package, past any `--` the launcher
+ * itself stopped at, so for one of those `--` does not end the search (`untilDashes: false`).
+ */
+export function nodeEnvFiles(args: readonly string[], options: { untilDashes: boolean } = { untilDashes: true }): Array<{ path: string; optional: boolean }> {
+  const out: Array<{ path: string; optional: boolean }> = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (arg === "--") {
+      if (options.untilDashes) break;
+      continue;
+    }
+    if (arg.startsWith("--env-file=") || arg.startsWith("--env-file-if-exists=")) {
+      const equals = arg.indexOf("=");
+      out.push({ path: arg.slice(equals + 1), optional: arg.startsWith("--env-file-if-exists") });
+    } else if (arg === "--env-file" || arg === "--env-file-if-exists") {
+      const path = args[index + 1];
+      if (path === undefined) break;
+      // Node goes on looking from the path itself, so neither does this skip it.
+      out.push({ path, optional: arg === "--env-file-if-exists" });
+    }
+  }
+  return out;
+}
+
+/**
  * Where a preload names a file rather than a package, its path; otherwise nothing.
  *
  * Node's rule, not a guess from the shape: `./x`, `../x`, an absolute path or a `file:` URL is a

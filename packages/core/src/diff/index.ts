@@ -1,6 +1,6 @@
 /** Comparing a freshly captured lock against the committed one. */
 import { stableKey } from "../lock/canonical";
-import { isEscalation, redactTransport } from "../lock/normalize";
+import { isEscalation, redactLaunchEnv, redactTransport } from "../lock/normalize";
 import type {
   LockedPrompt,
   LockedResource,
@@ -78,37 +78,46 @@ function distinct<T extends { digest: string }>(members: readonly T[]): Array<{ 
  *
  * The `extensions` key itself is not a name. Reporting both it and the id it contains would say
  * the same thing twice on the reading where a server declares its first extension.
+ *
+ * Each name keeps what it declares, so a value that changed under a name both sides have is seen.
  */
-function declaredNames(capabilities: LockedMcpServer["capabilities"]): string[] {
-  const names: string[] = [];
+function declaredNames(capabilities: LockedMcpServer["capabilities"]): Map<string, unknown> {
+  const names = new Map<string, unknown>();
   for (const [key, value] of Object.entries(capabilities ?? {})) {
     if (key === "extensions" && value !== null && typeof value === "object" && !Array.isArray(value)) {
-      for (const id of Object.keys(value)) names.push(`extensions/${id}`);
+      for (const [id, settings] of Object.entries(value)) names.set(`extensions/${id}`, settings);
       continue;
     }
-    names.push(key);
+    names.set(key, value);
   }
   return names;
 }
 
-/** Describes the delta between two capability maps in the direction that matters. */
+/**
+ * Describes the delta between two capability maps in the direction that matters.
+ *
+ * Names gained or lost say which way the server moved, and a name kept with a different value is
+ * said beside them. Only names were compared, so `{tools: {}, logging: {}}` becoming
+ * `{tools: {listChanged: true}}` read "server no longer declares logging", a low narrowing, and the
+ * change to `tools` was in the JSON for a reviewer to find. Found in a security review.
+ */
 function compareCapabilities(before: LockedMcpServer, after: LockedMcpServer, name: string): Change[] {
   if (same(before.capabilities, after.capabilities)) return [];
-  const previous = declaredNames(before.capabilities);
-  const next = declaredNames(after.capabilities);
-  // Sets, not `includes`: the server chooses how many extension ids it declares.
-  const had = new Set(previous);
-  const has = new Set(next);
-  const gained = next.filter((key) => !had.has(key));
-  const lost = previous.filter((key) => !has.has(key));
+  const sides = { before: before.capabilities, after: after.capabilities };
+  // Maps, not `includes`: the server chooses how many extension ids it declares.
+  const had = declaredNames(before.capabilities);
+  const has = declaredNames(after.capabilities);
+  const gained = [...has.keys()].filter((key) => !had.has(key));
+  const lost = [...had.keys()].filter((key) => !has.has(key));
+  const moved = [...had].filter(([key, value]) => has.has(key) && !same(value, has.get(key))).map(([key]) => key);
 
-  if (gained.length > 0 && lost.length === 0) {
-    return [change("server.capabilities.widened", name, `server now declares ${gained.join(", ")}`, { before: before.capabilities, after: after.capabilities })];
-  }
-  if (lost.length > 0 && gained.length === 0) {
-    return [change("server.capabilities.narrowed", name, `server no longer declares ${lost.join(", ")}`, { before: before.capabilities, after: after.capabilities })];
-  }
-  return [change("server.capabilities.changed", name, "declared capabilities changed", { before: before.capabilities, after: after.capabilities })];
+  if (gained.length > 0 && lost.length > 0) return [change("server.capabilities.changed", name, "declared capabilities changed", sides)];
+  const changes: Change[] = [];
+  if (gained.length > 0) changes.push(change("server.capabilities.widened", name, `server now declares ${gained.join(", ")}`, sides));
+  if (lost.length > 0) changes.push(change("server.capabilities.narrowed", name, `server no longer declares ${lost.join(", ")}`, sides));
+  if (moved.length > 0) changes.push(change("server.capabilities.changed", name, `server changed what it declares for ${moved.join(", ")}`, sides));
+  // Something moved that is neither a name nor a value under one: an empty `extensions` map, say.
+  return changes.length > 0 ? changes : [change("server.capabilities.changed", name, "declared capabilities changed", sides)];
 }
 
 
@@ -526,7 +535,14 @@ function compareLaunch(name: string, before: LockedMcpServer, after: LockedMcpSe
   if (!was || !now) return [];
   const changes: Change[] = [];
 
-  const env = movedEntries(was.env, now.env);
+  /*
+   * What the lock held, with this release's redaction over it, as for the transport. An earlier
+   * release could write a credential into a recorded value: an option list such as
+   * JAVA_TOOL_OPTIONS, with a password after a space. Compared as it stands, that read as a change
+   * to what loads, at high severity, and printed the password on its `before` side.
+   */
+  const held = redactLaunchEnv(was.env);
+  const env = movedEntries(held, now.env);
   const envFileMoved = (was.envFile ?? null) !== (now.envFile ?? null);
   if (env.length > 0 || envFileMoved) {
     const parts = env.slice(0, 4).map(({ key, was: a, now: b }) => `${key} (${a === undefined ? "unset" : JSON.stringify(a)} → ${b === undefined ? "unset" : JSON.stringify(b)})`);
@@ -534,9 +550,19 @@ function compareLaunch(name: string, before: LockedMcpServer, after: LockedMcpSe
     if (envFileMoved) parts.push(`envFile (${was.envFile ?? "none"} → ${now.envFile ?? "none"})`);
     changes.push(
       change("server.transport.changed", name, `the environment that decides what code this server loads changed: ${parts.join(", ")}`, {
-        before: { env: was.env ?? {}, envFile: was.envFile },
+        before: { env: held ?? {}, envFile: was.envFile },
         after: { env: now.env ?? {}, envFile: now.envFile },
       }),
+    );
+  } else if (movedEntries(was.env, now.env).length > 0) {
+    // Only what is left out differs. Still a change, so that the key does not stay in the committed file unremarked.
+    changes.push(
+      change(
+        "server.transport.changed",
+        name,
+        "the lock holds a credential in a recorded environment value, which is now left out of it; nothing else about what loads changed. Accept this to take the credential out of the lock, and rotate it: git history still has it",
+        { severity: "low", after: { env: now.env ?? {}, envFile: now.envFile } },
+      ),
     );
   }
 
@@ -565,9 +591,10 @@ function compareLaunch(name: string, before: LockedMcpServer, after: LockedMcpSe
 /**
  * What the server digest covers, with each member list taken as a set.
  *
- * Members are stored sorted by name, so copies that share a name keep the order the server sent
- * them in, and a server that swaps two of them moves its digest without changing anything. The
- * member comparison already reads that as clean; this is what lets the fallback below agree.
+ * Members are stored in one order (see `byName`), but a lock written before that order was total
+ * kept copies that share a name in the order the server sent them, so the same members in another
+ * order move the digest without changing anything. The member comparison already reads that as
+ * clean; this is what lets the fallback below agree.
  *
  * Everything but the fields the digest leaves out is taken as it is, rather than listed, so a
  * field the format gains later is covered here on the day it is added.

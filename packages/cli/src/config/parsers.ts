@@ -6,14 +6,15 @@
  * Copilot, Windsurf) and VS Code's `servers` map, which is the same idea under a different key
  * with a few extra fields.
  */
-import { readRegularFile } from "../lock/files";
 import { resolve } from "node:path";
 import { z } from "zod";
 import { lockTransport } from "../lock/build";
+import { redactArgs } from "../lock/credentials";
 import type { ClientKind, LockedSource, LockedTransport } from "../lock/types";
 import type { ConfiguredServer, ConfiguredTransport } from "./types";
 import type { Expanded, ExpandContext } from "./expand";
 import { expand } from "./expand";
+import { readVsCodeEnvFile } from "./envfile";
 
 /** Lenient on purpose: unknown keys are another client's extension, not our problem. */
 const serverEntrySchema = z.looseObject({
@@ -237,41 +238,23 @@ export function detectMapKey(raw: unknown): "mcpServers" | "servers" | undefined
 }
 
 /**
- * `.env`-style file referenced by VS Code's `envFile`. Values there are usually the server's
- * credentials, and connecting without them can yield a different -- smaller -- tool list than
- * the one actually in use.
+ * `.env`-style file referenced by VS Code's `envFile`, read as VS Code reads it (see `envfile.ts`).
+ * Values there are usually the server's credentials, and connecting without them can yield a
+ * different -- smaller -- tool list than the one actually in use.
  */
 export async function readEnvFile(path: string): Promise<Record<string, string>> {
+  const read = await readVsCodeEnvFile(path);
+  if (!(read instanceof Map)) throw new Error(`it ${read.problem}`);
   const out: Record<string, string> = {};
-  // Bounded, and a regular file only: the path is the config's, and a FIFO there held the audit forever.
-  const text = await readRegularFile(path);
-  if (typeof text !== "string") throw new Error(`it ${text.problem}`);
-  const lines = text.split(/\r?\n/);
-  for (let index = 0; index < lines.length; index += 1) {
-    const trimmed = (lines[index] ?? "").trim();
-    if (trimmed === "" || trimmed.startsWith("#")) continue;
-    const body = trimmed.replace(/^export\s+/, "");
-    const at = body.indexOf("=");
-    if (at <= 0) continue;
-    const key = body.slice(0, at).trim();
-    let value = body.slice(at + 1).trim();
-    const quote = value[0];
-    if (quote === '"' || quote === "'") {
-      // A quoted value can run over several lines: a private key, a service account's JSON.
-      let rest = value.slice(1);
-      const closed = (text: string) => text.endsWith(quote) && !text.endsWith(`\\${quote}`);
-      while (!closed(rest) && index + 1 < lines.length) {
-        index += 1;
-        rest += `\n${lines[index] ?? ""}`;
-      }
-      value = closed(rest) ? rest.slice(0, -1) : rest;
-    }
+  for (const [key, value] of read) {
     /*
-     * Only a variable name is a name. The names are what reach the lock (`envKeys`), and a line
-     * split on its first `=` inside a multi-line value made a fragment of the value a "name": a
-     * service account's private key went into a committed file that way.
+     * Only a variable name is a name. The names are what reach the lock (`envKeys`), and VS Code
+     * reads a value written over several lines one line at a time, so a line of a private key with
+     * `=` in it is a "name" to it: a service account's key went into a committed file that way. A
+     * name that is shaped like a credential is left out for the same reason. No variable that
+     * decides what code loads is left out by either rule.
      */
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || key === "__proto__" || redactArgs([key])[0] !== key) continue;
     out[key] = value;
   }
   return out;
@@ -326,6 +309,8 @@ export async function parseServerMap(
         try {
           // Explicit `env` wins: it is the more specific statement of intent.
           const fromFile = await readEnvFile(resolve(context.workspaceFolder, expanded.value));
+          // And `null` there takes a variable away, as VS Code applies it after the file.
+          for (const [key, value] of Object.entries(entry.data.env ?? {})) if (value === null) delete fromFile[key];
           transport.envFile = { asWritten: entry.data.envFile, keys: Object.keys(fromFile).filter((key) => !Object.hasOwn(transport.env, key)) };
           transport.env = { ...fromFile, ...transport.env };
         } catch (error) {

@@ -41,6 +41,12 @@
  *   loop          - tools/list hands back a cursor it already gave
  *   restless      - says its tools changed during every tools/list
  *   settles       - says so once, during the first tools/list, and then holds still
+ *
+ * Version negotiation:
+ *
+ *   legacy-quiet  - a 2025-era server that ignores a request it does not know, `server/discover`
+ *                   included, instead of answering it with an error
+ *   slow-start    - the base server, reading nothing for its first 1.5 seconds
  */
 import { createInterface } from "node:readline";
 
@@ -163,7 +169,7 @@ function handle(request) {
   const { id, method } = request;
   if (id === undefined) return; // A notification; nothing to answer.
 
-  if (variant === "legacy" || variant === "legacy-undeclared") {
+  if (variant === "legacy" || variant === "legacy-undeclared" || variant === "legacy-quiet") {
     if (method === "initialize") {
       send({
         jsonrpc: "2.0",
@@ -173,7 +179,7 @@ function handle(request) {
       return;
     }
     if (method === "server/discover") {
-      fail(id, -32601, "Method not found");
+      if (variant !== "legacy-quiet") fail(id, -32601, "Method not found");
       return;
     }
   }
@@ -222,11 +228,11 @@ function handle(request) {
       reply(id, { prompts: [{ name: "summarize", description: "Summarize a file.", arguments: [{ name: "path", required: true }] }], ...cacheable });
       return;
     default:
-      fail(id, -32601, `Method not found: ${method}`);
+      if (variant !== "legacy-quiet") fail(id, -32601, `Method not found: ${method}`);
   }
 }
 
-if (variant !== "silent") {
+function listen() {
   createInterface({ input: process.stdin }).on("line", (line) => {
     const trimmed = line.trim();
     if (trimmed === "") return;
@@ -238,5 +244,10 @@ if (variant !== "silent") {
   });
 }
 
+// What arrives meanwhile waits in the pipe, as it would for a server still loading: stdin is not
+// read until then, since a stream that is flowing with nobody listening drops what it reads.
+if (variant === "slow-start") setTimeout(listen, 1_500);
+else if (variant !== "silent") listen();
+
 // Hold the process open even in the silent variant.
-process.stdin.resume();
+if (variant !== "slow-start") process.stdin.resume();

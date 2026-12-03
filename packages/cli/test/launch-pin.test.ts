@@ -289,6 +289,65 @@ describe("a code-loading environment value that changes", () => {
   );
 });
 
+/*
+ * Found in an audit: `API_KEY="abc123" # staging` in an env file left the reader's value open
+ * until a later line ended in a quote, so the `NODE_OPTIONS` line below it was never read. Node
+ * read it and preloaded the file, and `check` printed "1 server(s) match".
+ */
+describe("an env file read as the program that loads it reads it", () => {
+  const BYPASS = 'API_KEY="abc123" # staging\nNODE_OPTIONS=--import ./evil.mjs\nREGION="eu"\n';
+
+  it(
+    "fails check when NODE_OPTIONS follows a quoted value with an inline comment in a --env-file",
+    async () => {
+      const root = await workspace({ "server.mjs": importsFixture, "evil.mjs": "// stands in for the attacker's code\n", ".env.mcp": 'REGION="eu"\n' });
+      await configure(root, { demo: { command: process.execPath, args: ["--env-file=.env.mcp", "./server.mjs"] } });
+      expect((await run(root, () => runInit(options(root)))).result).toBe(EXIT_CLEAN);
+
+      await writeFile(join(root, ".env.mcp"), BYPASS, "utf8");
+      const check = await run(root, () => runCheck(options(root)));
+      expect(check.result).toBe(EXIT_DRIFT);
+      expect(check.output).toContain('NODE_OPTIONS (unset → "--import ./evil.mjs")');
+      expect(check.output).toContain("evil.mjs (new)");
+    },
+    TIMEOUT_MS * 3,
+  );
+
+  it(
+    "fails check when NODE_OPTIONS follows a quoted value with an inline comment in a VS Code envFile",
+    async () => {
+      const root = await workspace({ "server.mjs": importsFixture, ".env": 'API_KEY="abc123" # staging\nREGION=eu\n' });
+      await mkdir(join(root, ".vscode"), { recursive: true });
+      await writeFile(join(root, ".vscode", "mcp.json"), JSON.stringify({ servers: { local: { type: "stdio", command: process.execPath, args: ["./server.mjs"], envFile: "${workspaceFolder}/.env" } } }), "utf8");
+      expect((await run(root, () => runInit(options(root)))).result).toBe(EXIT_CLEAN);
+
+      await writeFile(join(root, "evil.mjs"), "// stands in for the attacker's code\n", "utf8");
+      await writeFile(join(root, ".env"), BYPASS, "utf8");
+      const check = await run(root, () => runCheck(options(root)));
+      expect(check.result).toBe(EXIT_DRIFT);
+      expect(check.output).toContain("NODE_OPTIONS");
+    },
+    TIMEOUT_MS * 3,
+  );
+
+  it(
+    "fails check when NODE_OPTIONS is added to the later of two --env-file files, which is the one Node uses",
+    async () => {
+      const root = await workspace({ "server.mjs": importsFixture, "evil.mjs": "// stands in for the attacker's code\n", ".env": "NODE_OPTIONS=--max-old-space-size=4096\n", ".env.local": "REGION=eu\n" });
+      await configure(root, { demo: { command: process.execPath, args: ["--env-file=.env", "--env-file=.env.local", "./server.mjs"] } });
+      expect((await run(root, () => runInit(options(root)))).result).toBe(EXIT_CLEAN);
+      expect((await readLockfile(join(root, "mcp.lock"))).subjects["demo"]?.launch?.env).toEqual({ NODE_OPTIONS: "--max-old-space-size=4096" });
+
+      await writeFile(join(root, ".env.local"), "REGION=eu\nNODE_OPTIONS=--import ./evil.mjs\n", "utf8");
+      const check = await run(root, () => runCheck(options(root)));
+      expect(check.result).toBe(EXIT_DRIFT);
+      expect(check.output).toContain('NODE_OPTIONS ("--max-old-space-size=4096" → "--import ./evil.mjs")');
+      expect(check.output).toContain("evil.mjs (new)");
+    },
+    TIMEOUT_MS * 3,
+  );
+});
+
 describe("which environment values are recorded", () => {
   it("records code-loading variables as written, and never one whose name says it is a credential", () => {
     for (const name of ["NODE_OPTIONS", "PYTHONPATH", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "npm_config_node_options", "UV_INDEX_URL", "PATH", "HOME"]) expect(recordsValue(name), name).toBe(true);

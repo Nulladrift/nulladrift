@@ -34,6 +34,13 @@ export interface CaptureOptions {
    * configuration asks for exactly the version that was pinned. See `carriedForward`.
    */
   previous?: Lockfile;
+  /**
+   * Keep a file pin the lock holds while the file's bytes still hash to it, though this release
+   * hashes text with CRLF read as LF (see `hashRegularFile`): a lock written from a CRLF checkout
+   * before then still passes where it passed. For `check`, which compares and writes nothing;
+   * `review` and `init` write the pin this release makes, which is the same on every checkout.
+   */
+  keepBytePins?: boolean;
   /** False skips resolving what each server runs. An air-gapped run, or somebody who opted out. */
   provenance?: boolean;
   /** Also read user-level client configs. Off: the lock is the project's, and it is committed. */
@@ -137,7 +144,8 @@ async function provenanceOf(server: ConfiguredServer, options: CaptureOptions): 
    * Where the lock pinned that file, it is now a change.
    */
   if (reference.ecosystem === "file") {
-    const read = await fileArtifact(reference);
+    const kept = options.keepBytePins && previous?.ecosystem === "file" && previous.name === reference.name ? previous.integrity : undefined;
+    const read = await fileArtifact(reference, kept);
     if (!("problem" in read)) return { provenance: read, unverified: false, reasons: [] };
     const why = `${reference.name} ${read.problem}, so the runtime runs something else in its place or nothing`;
     const pinned = previous?.ecosystem === "file" && previous.name === reference.name;
@@ -159,7 +167,8 @@ async function establish(server: ConfiguredServer, options: CaptureOptions): Pro
   const artifact = await provenanceOf(server, options);
   if (server.transport.type !== "stdio") return artifact;
   const reference = referenceOf(server.transport, options.projectRoot);
-  const { launch, gaps } = await launchOf(server.transport, options.projectRoot, reference);
+  const pinned = options.keepBytePins ? own(options.previous?.subjects, server.name)?.launch : undefined;
+  const { launch, gaps } = await launchOf(server.transport, options.projectRoot, reference, pinned);
   // The user's own launcher config: reported, never displacement; see `machineSettings`.
   const machine = reference ? machineSettings(server.transport, reference, { projectRoot: options.projectRoot }) : undefined;
   const more = [...gaps, ...(machine ? [machine] : [])];

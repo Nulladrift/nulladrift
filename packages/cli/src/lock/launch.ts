@@ -24,9 +24,9 @@ import { resolve } from "node:path";
 import { isCredentialName, redactArgs } from "@nulladrift/core";
 import type { ConfiguredStdio } from "../config/types";
 import { portablePath } from "../config/discover";
-import { readEnvFile } from "../config/parsers";
+import { readNodeEnvFile } from "../config/envfile";
 import { hashRegularFile, readRegularFileSync, sha256 } from "./files";
-import { ENV_FILE_FLAGS, PRELOAD_FLAGS, flagValues, preloadPath, splitOptions } from "./node-options";
+import { ENV_FILE_FLAGS, PRELOAD_FLAGS, flagValues, nodeEnvFiles, preloadPath, splitOptions } from "./node-options";
 import {
   EVAL_FLAGS,
   NPM_VALUE_FLAGS,
@@ -203,8 +203,35 @@ function writtenValue(transport: ConfiguredStdio, name: string): string {
   return redactArgs([raw])[0] ?? raw;
 }
 
+/** Commands that are Node programs, which read `--env-file` wherever it stands on their command line. */
+const NODE_PROGRAMS = new Set(["node", "nodejs", "tsx", "ts-node", "ts-node-esm"]);
+/** Launchers that are Node programs, and start one (the package's binary) with the arguments after the package. */
+const NODE_LAUNCHERS = new Set(["npx", "pnpx", "npm", "pnpm", "yarn"]);
+
+/**
+ * The env files a server's command has read before the server runs, in order.
+ *
+ * A Node program reads them as Node finds them, after its script as well as before (see
+ * `nodeEnvFiles`). A launcher is a Node program too, and so is what it starts, so its whole command
+ * line counts. Deno and Bun read only their own options, before the script.
+ */
+function envFilesOf(name: string, args: readonly string[], runArgs: readonly string[]): Array<{ path: string; optional: boolean }> {
+  if (NODE_PROGRAMS.has(name)) return nodeEnvFiles(args);
+  if (NODE_LAUNCHERS.has(name)) return nodeEnvFiles(args, { untilDashes: false });
+  if (name === "deno" || name === "bun") {
+    return flagValues(runArgs, ENV_FILE_FLAGS, RUNNER_VALUE_FLAGS).map(({ flag, value }) => ({ path: value, optional: flag === "--env-file-if-exists" }));
+  }
+  return [];
+}
+
 /** What else decides the code this stdio server runs, and what of it could not be pinned. Never throws. */
-export async function launchOf(transport: ConfiguredStdio, projectRoot: string, reference: ArtifactReference | undefined): Promise<LaunchRecord> {
+export async function launchOf(
+  transport: ConfiguredStdio,
+  projectRoot: string,
+  reference: ArtifactReference | undefined,
+  /** The launch a lock holds, whose file pins are kept while the files' bytes match them; see `hashRegularFile`. */
+  pinned?: LockedLaunch,
+): Promise<LaunchRecord> {
   const base = transport.cwd ?? projectRoot;
   const gaps: string[] = [];
   const env: Record<string, string> = {};
@@ -215,8 +242,8 @@ export async function launchOf(transport: ConfiguredStdio, projectRoot: string, 
 
   const hash = async (written: string, why: string): Promise<void> => {
     const path = resolve(base, written);
-    const read = await hashRegularFile(path);
     const shown = portablePath(path, projectRoot);
+    const read = await hashRegularFile(path, undefined, pinned?.files !== undefined && Object.hasOwn(pinned.files, shown) ? pinned.files[shown] : undefined);
     if ("integrity" in read) files[shown] = read.integrity;
     else gaps.push(`${why} ${shown}, which ${read.problem}`);
   };
@@ -227,24 +254,27 @@ export async function launchOf(transport: ConfiguredStdio, projectRoot: string, 
 
   /*
    * `node --env-file .env server.js` reads variables from a file, and Node honours NODE_OPTIONS
-   * there. Only the code-loading ones are taken, and the configuration's own `env` wins, as it does
-   * for Node: the file does not override what the process was started with.
+   * there. Only the code-loading ones are taken, with Node's precedence: files in the order given,
+   * a later file's value over an earlier one's, and the configuration's own `env` over every file
+   * (an empty value there included), since Node does not override what the process was started
+   * with. The first file's value used to win, so `--env-file=.env --env-file=.env.local` with
+   * NODE_OPTIONS added to `.env.local` passed `check` while Node ran it. Which files: `envFilesOf`.
    */
-  const fromEnvFiles: Record<string, string> = {};
-  if (interpreter) {
-    for (const { flag, value } of flagValues(runArgs, ENV_FILE_FLAGS, RUNNER_VALUE_FLAGS)) {
-      try {
-        for (const [key, fileValue] of Object.entries(await readEnvFile(resolve(base, value)))) {
-          if (recordsValue(key) && !Object.hasOwn(env, key)) {
-            env[key] = redactArgs([fileValue])[0] ?? fileValue;
-            fromEnvFiles[key] = fileValue;
-          }
-        }
-      } catch {
-        // `--env-file-if-exists` is allowed to be missing; `--env-file` stops Node before anything runs.
-        if (flag === "--env-file") gaps.push(`${portablePath(resolve(base, value), projectRoot)} is given to --env-file and could not be read`);
-      }
+  const fromEnvFiles = new Map<string, string>();
+  for (const { path: written, optional } of envFilesOf(name, transport.args, runArgs)) {
+    const file = resolve(base, written);
+    const read = await readNodeEnvFile(file);
+    if (read instanceof Map) {
+      for (const [key, value] of read) fromEnvFiles.set(key, value);
+      continue;
     }
+    // `--env-file-if-exists` may be missing. Any other file stops Node before anything runs, or is one this tool will not read.
+    if (!optional || read.problem !== "does not exist") {
+      gaps.push(`${portablePath(file, projectRoot)} is given to ${optional ? "--env-file-if-exists" : "--env-file"} and ${read.problem}`);
+    }
+  }
+  for (const [key, value] of fromEnvFiles) {
+    if (recordsValue(key) && !Object.hasOwn(transport.env, key)) env[key] = redactArgs([value])[0] ?? value;
   }
 
   // Preloads on the interpreter's own command line.
@@ -256,7 +286,7 @@ export async function launchOf(transport: ConfiguredStdio, projectRoot: string, 
   }
 
   // Preloads in NODE_OPTIONS, which every Node process the server starts reads.
-  const nodeOptions = Object.hasOwn(transport.env, "NODE_OPTIONS") ? transport.env["NODE_OPTIONS"] : fromEnvFiles["NODE_OPTIONS"];
+  const nodeOptions = Object.hasOwn(transport.env, "NODE_OPTIONS") ? transport.env["NODE_OPTIONS"] : fromEnvFiles.get("NODE_OPTIONS");
   if (nodeOptions !== undefined) {
     for (const { value } of flagValues(splitOptions(nodeOptions), PRELOAD_FLAGS, new Set())) {
       const path = preloadPath(value);

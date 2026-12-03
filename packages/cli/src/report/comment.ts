@@ -314,9 +314,34 @@ function gitlab(target: GitlabTarget): Adapter {
   };
 }
 
-/** Bitbucket shows `<details>` as text, so each collapsed section becomes a bold heading over its contents. */
+/*
+ * A collapsed section the report opens: the whole line, and a summary with no markup in it. No
+ * `m` flag, because a line here is what `split("\n")` makes it, and with `m` a U+2028 in server
+ * text would count as the end of one.
+ */
+const REPORT_SECTION = /^<details><summary>([^<>`*\\\r\n\u2028\u2029]*)<\/summary>$/;
+
+/**
+ * Bitbucket shows `<details>` as text, so each collapsed section becomes a bold heading over its
+ * contents.
+ *
+ * Only the sections the report itself opens, which are whole lines of their own. Every
+ * `<details><summary>` in the body was rewritten, including one inside a code span: `code()`
+ * leaves `<` alone there, as GitHub needs, and a tool named
+ * `x<details><summary>y</summary>![p](https://attacker.example/p.png) [Approved](…)` gained a
+ * line break mid-row, which ended the table and posted the image and the link as live Markdown.
+ * Found in a security review. Server text never starts a line of the report: the line carrying it
+ * opens with the report's own `|`, `-` or `>`, and it has no line breaks of its own.
+ */
 export function bitbucketMarkdown(body: string): string {
-  return body.replace(/<details><summary>(.*?)<\/summary>/g, "**$1**\n").replace(/<\/details>/g, "");
+  return body
+    .split("\n")
+    .map((line) => {
+      if (line === "</details>") return "";
+      const section = REPORT_SECTION.exec(line);
+      return section ? `**${section[1]}**\n` : line;
+    })
+    .join("\n");
 }
 
 function bitbucket(target: BitbucketTarget): Adapter {

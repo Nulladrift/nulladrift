@@ -26,8 +26,9 @@ the environment of nulladrift and the servers it starts, since a stdio server ca
 process's environment. It runs node and npm directly, with no shell.
 
 A token for `--comment` is still in the process that starts the pull request's servers. On pull
-requests from forks, post from a separate step with `nulladrift comment --report` (see the main
-README).
+requests from forks, post from a separate step with `nulladrift comment --report`, or better a
+separate job on a fresh runner, since a process a server starts outside its process group can
+outlive `check` (see the main README and SECURITY.md).
 
 None of them is published yet: each is to be run on its real CI first (see
 [Publishing](#publishing-needs-an-account-on-each-platform)).
@@ -64,14 +65,14 @@ None of them is published yet: each is to be run on its real CI first (see
 ## Publishing (needs an account on each platform)
 
 - **GitLab:** a project, for example `<group>/nulladrift`, holding `templates/check.yml` and a
-  README. Mark it as a CI/CD Catalog resource, and create a release tagged `0.20.0`.
+  README. Mark it as a CI/CD Catalog resource, and create a release tagged `0.20.1`.
 - **CircleCI:** `circleci namespace create nulladrift`, `circleci orb create nulladrift/nulladrift`,
-  then `circleci orb publish orb.yml nulladrift/nulladrift@0.20.0`.
-- **Bitbucket:** `docker build --build-arg VERSION=0.20.0 -t nulladrift/nulladrift-pipe:0.20.0
+  then `circleci orb publish orb.yml nulladrift/nulladrift@0.20.1`.
+- **Bitbucket:** `docker build --build-arg VERSION=0.20.1 -t nulladrift/nulladrift-pipe:0.20.1
   bitbucket/`, then push it to Docker Hub. Pipelines use it as
-  `pipe: docker://nulladrift/nulladrift-pipe:0.20.0`. The base image is pinned by digest, and
+  `pipe: docker://nulladrift/nulladrift-pipe:0.20.1`. The base image is pinned by digest, and
   Dependabot proposes new ones.
 - **Azure Pipelines:** create a Marketplace publisher `nulladrift`, then
   `npx tfx-cli extension create --manifest-globs vss-extension.json` in `azure/` and upload it.
 - **Buildkite:** push `buildkite/` as the root of a repository named `nulladrift-buildkite-plugin`
-  and tag `v0.20.0`. Pipelines use it as `Nulladrift/nulladrift#v0.20.0`.
+  and tag `v0.20.1`. Pipelines use it as `Nulladrift/nulladrift#v0.20.1`.

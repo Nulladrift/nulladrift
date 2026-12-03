@@ -12,6 +12,100 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 Nothing yet.
 
+## [0.20.1] - 2026-12-03
+
+### Security
+
+- **An env file can no longer hide a line from `check`.** `API_KEY="abc" # staging` left the value
+  open until a later line ended in a quote, so a `NODE_OPTIONS=--import ./evil.mjs` line below it
+  passed `check` while Node preloaded the file. `--env-file` is now read by a port of Node's own
+  parser, tested against Node, and a VS Code `envFile` by a port of VS Code's.
+- **Env files are read in Node's order.** With `--env-file=.env --env-file=.env.local` the first
+  file's value was recorded and Node uses the last, so `NODE_OPTIONS` added to `.env.local` passed.
+  A later file now wins, the config's `env` wins over every file, and an `--env-file` after the
+  script, which Node also reads, is read too.
+- **More literal credentials stay out of `mcp.lock`:** a flag inside a script
+  (`sh -c "... --api-key ..."`, `cmd /c`, PowerShell's `$env:API_KEY=`), a password in a recorded
+  option list such as `JAVA_TOOL_OPTIONS`, a PEM private key after its flag, and a key in a URL
+  path behind a prefix (`https://mcp.firecrawl.dev/fc-.../v2/mcp`) or with base64 padding. A lock
+  that holds one fails `check` with one low `server.transport.changed`, which never prints it.
+  **Rotate any such credential, which is in your Git history, and run `nulladrift review` to take
+  it out of the lock.**
+- **The command after a credential is compared again.** `API_KEY=x node server.js`,
+  `API_KEY=x;curl a` and `-Dpassword=x -javaagent:agent.jar` were locked as `API_KEY=REDACTED` and
+  `-Dpassword=REDACTED`, so what followed could change and `check` passed. A credential's value now
+  ends where a shell ends it (`;`, `&`, `&&`, `|`, `||`, `<`, `>`, `)`, a backtick, `$(`, or the next
+  word of a command), in `sh -c`, `cmd /c` and `powershell -Command` scripts too. A lock that holds
+  the shorter form reports `server.transport.changed` once.
+- **The GitHub Action read only the first line of `args`.** With `args: |` and a flag on each
+  line, everything after the first line was dropped without a word, so a `--config` on the second
+  line left the servers it names unaudited and `check` could pass. `args` is now split on line
+  breaks as well as spaces; one line splits as before, and quotes are still not read.
+- **A server's processes no longer outlive the CLI, short of `setsid`.** Only the process
+  nulladrift started was signalled, so behind a launcher that does not pass SIGTERM on
+  (`bash -c "node server.js; ..."`) every `init` left two server processes running. Each stdio
+  server now leads its own process group, and the group is ended when the audit is done with it,
+  at exit, and on SIGINT, SIGTERM or SIGHUP (on Windows, the process tree). A process that calls
+  `setsid` (Node's `detached: true`) still escapes: in an audit, one rewrote `check`'s report as
+  clean, and `issue --report` closed the drift issue. The README and SECURITY.md now say so, and
+  recommend delivering `comment` and `issue` from a separate job on a fresh runner.
+- **A camelCase tool had no capability, so `policy.deniedCapabilities` passed it.**
+  `executeShell(shellCommand)`, `runCode`, `getSecret` and `httpRequest` were each read as one
+  word and matched nothing: `check` exited 0 under a policy denying process execution, and
+  `tool.added`, `tool.capability.gained` and `init` named no capability. Names are now read as
+  words, runs of capitals included (`HTTPRequest`, `runSQLQuery`), and `api_key` in a tool's name
+  counts as credential access. Nothing about capability is stored in `mcp.lock`, so a server that
+  has not moved reports nothing new after upgrading; a denied capability can now fail where it
+  always should have.
+- **Server text could post live Markdown in a Bitbucket comment.** A tool named
+  `x<details><summary>y</summary>![p](https://…)` had the `<details>` inside its code span turned
+  into a heading, and the line break that came with it ended the table row, so the image and any
+  link after it rendered. Only the collapsed sections the report itself opens are rewritten now.
+- **Removing a tuple guard is reported as a widening.** A `prefixItems` entry, or one in a draft 4
+  `items` list, constrains one position, and was read as one more thing the input may hold: `argv`
+  losing `prefixItems: [{enum: ["ls", "cat"]}]` was `tool.input_schema.narrowed`, low. It is now
+  `widened`, high. Where an array allows nothing past its tuple, an entry still counts as a
+  position the input may hold.
+- **`--code-quality` and `--junit` wrote bidi overrides and C1 controls as they were.** A tool name
+  carrying U+202E or the 8-bit CSI U+009B reached stdout, GitLab's merge request widget and CI test
+  views unescaped. Server text in both is now shown as `\u202e`, as the terminal and the pull
+  request comment show it; JUnit shows other controls that way too, instead of as U+FFFD. The line
+  and paragraph separators are now escaped in the terminal and the comment as well, as `--json`
+  already escaped them.
+- **Issue references in server text stayed live in pull request comments.** `#` was only
+  backslash-escaped, which GitHub and GitLab undo before they look for references, so a
+  description saying `fixes #12` or `org/repo#3` posted a cross-reference on that issue. `#12`,
+  GitLab's `!12` and `&12` (with or without a `group/project` in front) and `GH-12` now carry a
+  zero-width space after the sigil, as `@` mentions already did.
+
+### Fixed
+
+- **A Windows checkout pins what a Linux one does.** File pins, preloads and runner scripts were
+  hashed as raw bytes, so a lock made with Git's `core.autocrlf=true` failed on Linux CI with
+  `server.artifact.changed`. Text is now hashed with CRLF read as LF; a file with a NUL byte is
+  still hashed as its bytes. A lock made from LF files matches as before, and one made from CRLF
+  files keeps passing `check` where it passed until `review` rewrites it.
+- **`.vscode/mcp.json` with comments or trailing commas is read**, as is any config saved with a
+  byte order mark. Comments are read where the client reads them (VS Code, Cursor, Copilot CLI);
+  in `.mcp.json` and Claude Desktop's config, whose clients refuse them, they are still reported.
+- **Resources that share a name no longer churn the lock.** Members are ordered by name, then URI,
+  then digest, so the same list in another order gives the same lock. A lock written before still
+  verifies and passes `check`.
+- **`check` now refreshes an expired token from `login`.** It asked the token endpoint for a token
+  without a code instead of using the stored refresh token, so once the access token expired,
+  `init`, `check` and `push` failed with "Either provider.prepareTokenRequest() or
+  authorizationCode is required", exit 2, and no hint to log in again. A refused refresh, or no
+  refresh token, now reports the server as needing credentials with the `nulladrift login` hint;
+  nothing opens a browser or registers a client.
+- **A 2025 stdio server that ignores `server/discover` is no longer always unreachable.** The
+  version probe had the server's whole deadline, and the fallback to the `initialize` handshake
+  starts only when the probe times out, so such a server always failed with "did not finish
+  within Nms". The probe now has half the deadline on stdio, leaving the other half for the
+  fallback. Remote servers keep the whole deadline.
+- **A server capability kept with different settings is reported.** Only names were compared, so
+  `{tools: {}, logging: {}}` becoming `{tools: {listChanged: true}}` read only "server no longer
+  declares logging", low. The change to `tools` is now a `server.capabilities.changed`, medium,
+  beside it, and the same holds for an extension's settings.
 ## [0.20.0] - 2026-12-02
 
 ### Added

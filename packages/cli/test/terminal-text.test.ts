@@ -18,6 +18,8 @@ import { runCheck } from "../src/commands/check";
 import { runInit } from "../src/commands/init";
 import { runLogin } from "../src/commands/login";
 import { renderHumanReport } from "../src/report/human";
+import { renderMarkdownReport } from "../src/report/markdown";
+import { bitbucketMarkdown } from "../src/report/comment";
 import { truncate, visibleControls, visibleLines } from "../src/lib/ui";
 import type { AuditReport } from "../src/report/types";
 
@@ -94,6 +96,38 @@ describe("the human report", () => {
     const text = renderHumanReport(report({ unreachable: [{ server: "demo", reason: "closed\n  server stderr: \u001b[2Jcleared", kind: "unreachable" }] }));
     expect(text).not.toContain("\u001b[2J");
     expect(text).toContain("\\u001b[2Jcleared");
+  });
+
+  /*
+   * Checked after `--code-quality` and `--junit` were found to write a right-to-left override and
+   * the C1 CSI as they were: every field of the readable report and of the pull request comment,
+   * with all of them at once. The line and paragraph separators were the one gap; `--json` already
+   * escaped them.
+   */
+  it("shows every C1 control, bidi character and line separator, in every field, here and in the comment", () => {
+    const hostile = `x${String.fromCodePoint(0x202e, 0x9b)}2J${String.fromCodePoint(0x2028, 0x2066, 0x85, 0x2029, 0xad)}y`;
+    const raw = (text: string) =>
+      [...text].filter((character) => {
+        const code = character.codePointAt(0) ?? 0;
+        return (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029 || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069) || code === 0xad;
+      });
+    const everything = report({
+      changes: [
+        { kind: "tool.description.changed", severity: "high", server: hostile, member: hostile, summary: hostile, before: hostile, after: hostile },
+        { kind: "server.instructions.changed", severity: "high", server: hostile, summary: hostile, before: hostile, after: hostile },
+      ],
+      steering: [{ server: hostile, signals: [{ kind: "model-directive", quote: hostile, field: hostile }] }],
+      violations: [{ server: hostile, tool: hostile, kind: "process-exec", severity: "critical", evidence: hostile }],
+      unreachable: [{ server: hostile, reason: hostile, kind: "auth" }],
+      unverified: [hostile],
+      unverifiedReasons: { [hostile]: [hostile] },
+      floating: [{ server: hostile, asked: hostile, name: hostile, ecosystem: "npm", exact: hostile }] as never,
+      partial: [{ server: hostile, reasons: [hostile] }],
+      undeclared: [{ server: hostile, lists: ["tools"] }],
+    });
+    expect(raw(renderHumanReport(everything))).toEqual([]);
+    expect(raw(renderMarkdownReport(everything) ?? "")).toEqual([]);
+    expect(raw(bitbucketMarkdown(renderMarkdownReport(everything) ?? ""))).toEqual([]);
   });
 });
 

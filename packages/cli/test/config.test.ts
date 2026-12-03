@@ -254,6 +254,80 @@ describe("telling one config format from another", () => {
   });
 });
 
+/*
+ * Found in an audit: every config went through JSON.parse, which refuses a byte order mark, so a
+ * `.vscode/mcp.json` saved by an editor on Windows was "not valid JSON", and so was one with the
+ * comments and trailing commas VS Code reads in it. Each format is read the way its own client
+ * reads it.
+ */
+describe("config files with comments, trailing commas or a byte order mark", () => {
+  const VSCODE = [
+    "// Servers for this workspace.",
+    "{",
+    '  "servers": {',
+    "    /* the docs server */",
+    '    "docs": { "type": "http", "url": "https://docs.example.com/mcp", },',
+    '    "local": { "type": "stdio", "command": "node", "args": ["/* not a comment */", "// nor this"], },',
+    "  },",
+    "}",
+  ].join("\n");
+
+  async function project(files: Record<string, string>): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), "mcp-jsonc-"));
+    for (const [name, text] of Object.entries(files)) {
+      await mkdir(join(root, name, ".."), { recursive: true });
+      await writeFile(join(root, name), text, "utf8");
+    }
+    return root;
+  }
+
+  it("reads comments and trailing commas in .vscode/mcp.json, and keeps strings as written", async () => {
+    const root = await project({ ".vscode/mcp.json": VSCODE });
+    try {
+      const discovery = await discoverServers(root);
+      expect(discovery.problems).toEqual([]);
+      const byName = Object.fromEntries(discovery.servers.map((server) => [server.name, server.transport]));
+      expect(byName["docs"]).toMatchObject({ type: "http", url: "https://docs.example.com/mcp" });
+      expect(byName["local"]).toMatchObject({ type: "stdio", args: ["/* not a comment */", "// nor this"] });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reads them in Cursor's file too, and in a file named with --config that is in VS Code's format", async () => {
+    const root = await project({ ".cursor/mcp.json": '{ "mcpServers": { "c": { "command": "node", "args": ["c.js"], }, }, }', "named.json": VSCODE });
+    try {
+      const discovery = await discoverServers(root, ["named.json"]);
+      expect(discovery.problems).toEqual([]);
+      expect(discovery.servers.map((server) => server.name).sort()).toEqual(["c", "docs", "local"]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("strips a byte order mark from every format", async () => {
+    const root = await project({ ".mcp.json": '\uFEFF{ "mcpServers": { "a": { "command": "node", "args": ["a.js"] } } }', ".vscode/mcp.json": `\uFEFF${VSCODE}` });
+    try {
+      const discovery = await discoverServers(root);
+      expect(discovery.problems).toEqual([]);
+      expect(discovery.servers.map((server) => server.name).sort()).toEqual(["a", "docs", "local"]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("still reports a comment in .mcp.json, which Claude Code refuses", async () => {
+    const root = await project({ ".mcp.json": '{ "mcpServers": { // a comment\n "a": { "command": "node" } } }' });
+    try {
+      const discovery = await discoverServers(root);
+      expect(discovery.problems).toHaveLength(1);
+      expect(discovery.problems[0]?.reason).toContain("not valid JSON");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("envFile", () => {
   it("parses comments, exports and quoting", async () => {
     const env = await readEnvFile(join(FIXTURES, "envfile", ".env"));
@@ -265,19 +339,42 @@ describe("envFile", () => {
    * value made a fragment of the value a name, and a service account's private key reached a
    * committed file that way.
    */
-  it("reads a quoted value over several lines, and never takes a piece of a value for a name", async () => {
+  it("never takes a piece of a value written over several lines for a name", async () => {
     const dir = await mkdtemp(join(tmpdir(), "mcp-envfile-"));
     try {
       const file = join(dir, ".env");
       await writeFile(
         file,
-        ['PLAIN=1', 'SA_JSON=\'{', '  "type": "service_account",', '  "private_key": "-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC==",', '  "x": "y"', '}\'', 'AFTER=2'].join("\n"),
+        [
+          "PLAIN=1",
+          "SA_JSON='{",
+          '  "type": "service_account",',
+          '  "private_key": "-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC==",',
+          "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7Xq2==",
+          '  "x": "y"',
+          "}'",
+          "AFTER=2",
+        ].join("\n"),
         "utf8",
       );
+      // VS Code reads one line at a time, so `SA_JSON` is `'{` to it, and every other line is a line of its own.
       const env = await readEnvFile(file);
       expect(Object.keys(env).sort()).toEqual(["AFTER", "PLAIN", "SA_JSON"]);
-      expect(env["SA_JSON"]).toContain('"private_key"');
+      expect(env["SA_JSON"]).toBe("'{");
       for (const key of Object.keys(env)) expect(key).toMatch(/^[A-Za-z_][A-Za-z0-9_]*$/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("lets `null` in env take away a variable the file sets, as VS Code does", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mcp-envfile-"));
+    try {
+      await writeFile(join(dir, ".env"), "KEEP=1\nDROP=2\n", "utf8");
+      const raw = { servers: { s: { type: "stdio", command: "node", args: ["s.js"], envFile: "${workspaceFolder}/.env", env: { DROP: null } } } };
+      const parsed = await parseServerMap(raw, "servers", { client: "vscode", file: ".vscode/mcp.json" }, { workspaceFolder: dir, env: {} });
+      const transport = parsed.servers[0]?.transport;
+      expect(transport?.type === "stdio" ? transport.env : undefined).toEqual({ KEEP: "1" });
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

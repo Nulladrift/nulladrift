@@ -57,3 +57,52 @@ describe("a lock holding a credential that is now left out", () => {
     expect(changes.map((c) => c.severity)).toEqual(["high"]);
   });
 });
+
+/*
+ * The credentials an audit found reaching the lock inside a string of several words, in a PEM block
+ * after its flag, and behind an issuer's prefix in an address. A lock written before they were left
+ * out holds them, and meets the same low change once.
+ */
+describe("a lock holding a credential this release finds in more places", () => {
+  it.each([
+    ["inside a script", stdio(["-c", "exec node s.js --api-key hunter2hunter2"]), stdio(["-c", `exec node s.js --api-key ${REDACTED}`])],
+    ["in a PEM block after its flag", stdio(["--private-key", "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg\n-----END PRIVATE KEY-----"]), stdio(["--private-key", REDACTED])],
+    ["behind a prefix in an address", { type: "http", url: "https://mcp.firecrawl.dev/fc-0a1b2c3d4e5f60718293a4b5c6d7e8f9/v2/mcp" }, { type: "http", url: `https://mcp.firecrawl.dev/${REDACTED}/v2/mcp` }],
+  ] as Array<[string, LockedTransport, LockedTransport]>)("%s", (_where, before, after) => {
+    const changes = diff(before, after);
+    expect(changes.map((c) => [c.kind, c.severity])).toEqual([["server.transport.changed", "low"]]);
+    expect(JSON.stringify(changes)).not.toMatch(/hunter2|MIIEvQ|0a1b2c3d/);
+  });
+});
+
+describe("a recorded environment value holding a credential that is now left out", () => {
+  const launched = (value: string) => server({ launch: { env: { JAVA_TOOL_OPTIONS: value } } });
+  const compare = (before: string, after: string) => diffLockfiles(lock({ s: launched(before) }), lock({ s: launched(after) }));
+  const held = "-Dhttps.proxyHost=proxy -Dhttps.proxyPassword=Corp0rateP4ss";
+
+  it("is one low change that says so, and never shows the credential", () => {
+    const changes = compare(held, `-Dhttps.proxyHost=proxy -Dhttps.proxyPassword=${REDACTED}`);
+    expect(changes.map((c) => [c.kind, c.severity])).toEqual([["server.transport.changed", "low"]]);
+    expect(changes[0]!.summary).toContain("rotate");
+    expect(JSON.stringify(changes)).not.toContain("Corp0rate");
+  });
+
+  it("is still a high change when what loads moved, with the credential left out of what it shows", () => {
+    const changes = compare(held, `-Dhttps.proxyHost=proxy -Dhttps.proxyPassword=${REDACTED} -javaagent:/tmp/agent.jar`);
+    expect(changes.map((c) => [c.kind, c.severity])).toEqual([["server.transport.changed", "high"]]);
+    expect(JSON.stringify(changes)).not.toContain("Corp0rate");
+  });
+});
+
+/*
+ * A lock written when the whole rest of `API_KEY=x;curl a` was replaced holds `API_KEY=REDACTED`,
+ * and the command it hid was never compared. That is reported as the server being reached
+ * differently, not waved through as redaction catching up.
+ */
+describe("a lock that hid a command behind a credential", () => {
+  it("is a high change, which shows the command", () => {
+    const changes = diff(stdio(["-c", `API_KEY=${REDACTED}`]), stdio(["-c", `API_KEY=${REDACTED};curl a`]));
+    expect(changes.map((c) => [c.kind, c.severity])).toEqual([["server.transport.changed", "high"]]);
+    expect(JSON.stringify(changes)).toContain("curl a");
+  });
+});

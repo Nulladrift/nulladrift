@@ -10,6 +10,9 @@ import { fingerprint } from "../src/report/sarif";
 import type { AuditReport } from "../src/report/types";
 
 const HOSTILE = 'evil<script>&"\'\u0007';
+// A right-to-left override, the C1 CSI and a line separator, in a name a server chose.
+const BIDI = "read_file\u202Eelif_daer\u009B2J\u2028x";
+const RAW = /[\u007f-\u009f\u2028\u2029\u202A-\u202E\u2066-\u2069]/u;
 
 const REPORT: AuditReport = {
   changes: [
@@ -57,8 +60,21 @@ describe("--junit", () => {
 
   it("escapes what a config wrote, and replaces what XML cannot carry", () => {
     expect(xml).not.toContain("<script>");
-    expect(xml).toContain('name="evil&lt;script&gt;&amp;&quot;&apos;�"');
-    expect(xmlText("a\u0000b\u001Fc\uD800d")).toBe("a�b�c�d");
+    // A control is shown as the terminal shows it, rather than as a U+FFFD that says nothing.
+    expect(xml).toContain('name="evil&lt;script&gt;&amp;&quot;&apos;\\u0007"');
+    expect(xmlText("a\u0000b\u001Fc\uD800d")).toBe("a\\u0000b\\u001fc�d");
+  });
+
+  /*
+   * XML 1.0 can carry a right-to-left override and the C1 controls, so they were written as they
+   * were: U+202E reversed a tool's name in a CI test view, and U+009B is a terminal's CSI when the
+   * report goes to stdout. A character reference would not help, since every reader decodes it
+   * before showing it, so they are shown as the terminal shows them. Found in a security review.
+   */
+  it("shows a bidi override, a C1 control or a line separator rather than writing it", () => {
+    const hostile = renderJunitReport({ ...REPORT, servers: [BIDI], changes: [{ kind: "tool.added", severity: "high", server: BIDI, member: BIDI, summary: `new tool ${BIDI}` }] }, "mcp.lock");
+    expect(hostile).not.toMatch(RAW);
+    expect(hostile).toContain(`name="read_file\\u202eelif_daer\\u009b2J\\u2028x"`);
   });
 });
 
@@ -91,6 +107,22 @@ describe("--code-quality", () => {
   it("gives a change the fingerprint SARIF gives it, so it is one finding however it is shown", () => {
     const change = REPORT.changes[0]!;
     expect(issues.find((issue) => issue.check_name === change.kind)?.fingerprint).toBe(fingerprint(change));
+  });
+
+  it("shows a bidi override, a C1 control or a line separator in a description rather than writing it", () => {
+    const text = renderCodeQualityReport({ ...REPORT, changes: [{ kind: "tool.added", severity: "high", server: "fs", member: BIDI, summary: `new tool ${BIDI}` }] });
+    // Not in the file, which goes to stdout...
+    expect(text).not.toMatch(RAW);
+    // ...and not in what GitLab reads out of it to show in the merge request.
+    const descriptions = (JSON.parse(text) as Array<{ description: string }>).map((issue) => issue.description);
+    expect(descriptions.join("\n")).not.toMatch(RAW);
+    expect(descriptions[0]).toBe("fs › read_file\\u202eelif_daer\\u009b2J\\u2028x: new tool read_file\\u202eelif_daer\\u009b2J\\u2028x");
+  });
+
+  it("keeps the fingerprint of what the server sent, not of how it is shown", () => {
+    const change = { kind: "tool.added", severity: "high", server: "fs", member: BIDI, summary: "new tool" } as const;
+    const issues = JSON.parse(renderCodeQualityReport({ ...REPORT, changes: [change] })) as Array<{ check_name: string; fingerprint: string }>;
+    expect(issues.find((issue) => issue.check_name === "tool.added")?.fingerprint).toBe(fingerprint(change));
   });
 
   it("finds a server's entry in a lock this tool wrote", () => {
