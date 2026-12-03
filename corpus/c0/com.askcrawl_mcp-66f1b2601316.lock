@@ -81,10 +81,67 @@
         {
           "name": "ask",
           "title": "Collect AI answers",
-          "description": "Send prompts to AI engines, with repeated samples, and get a job ID at once. Answers take from seconds to over an hour: check with job, and don't wait in a loop. The maximum cost is held now; each answer is charged only when it succeeds, and failures are released. Set quote_only to see the maximum cost without starting anything.",
+          "description": "Send prompts to AI engines, with repeated samples, and get a job ID at once. Answers take from seconds to over an hour: check with job, and don't wait in a loop. For engines that answer within seconds (perplexity.api, claude.api, deepseek.api, bing.copilot_search, perplexity.web, xiaohongshu.diandian), set wait (up to 50 seconds) to get the finished job and its answers in this same call. The maximum cost is held now; each answer is charged only when it succeeds, and failures are released. Set quote_only to see the maximum cost without starting anything. Give brands (yours and competitors', free) to get, on each answer, which of them it mentions and in what order.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
+              "brands": {
+                "description": "Brands to track: yours and your competitors'. Each answer's brands lists which of them it mentions, in what order, and whether it cites their domains. Only these brands are recognised; no others are guessed. A name or alias (ignoring case, full-width forms and spaces) can belong to only one brand. Free, and it does not change the price",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "aliases": {
+                      "description": "Other ways the brand is written",
+                      "items": {
+                        "maxLength": 100,
+                        "minLength": 1,
+                        "pattern": "\\S",
+                        "type": "string"
+                      },
+                      "maxItems": 20,
+                      "type": "array",
+                      "uniqueItems": true
+                    },
+                    "brand": {
+                      "description": "The brand name. The matching rules are returned in a report's method.brand_rules",
+                      "maxLength": 100,
+                      "minLength": 1,
+                      "pattern": "\\S",
+                      "type": "string"
+                    },
+                    "domains": {
+                      "description": "Domains that count as this brand's, subdomains included",
+                      "items": {
+                        "maxLength": 253,
+                        "minLength": 3,
+                        "pattern": "^[^/\\s]+\\.[^/\\s]+$",
+                        "type": "string"
+                      },
+                      "maxItems": 20,
+                      "minItems": 1,
+                      "type": "array",
+                      "uniqueItems": true
+                    },
+                    "exclude": {
+                      "description": "Phrases that contain the brand name but are not the brand, such as “apple pie” for the brand “Apple”",
+                      "items": {
+                        "maxLength": 100,
+                        "minLength": 1,
+                        "pattern": "\\S",
+                        "type": "string"
+                      },
+                      "maxItems": 20,
+                      "type": "array",
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": ["brand"],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "minItems": 1,
+                "type": "array"
+              },
               "country": {
                 "description": "Two-letter ISO 3166 code. Only countries in every engine's region.verified or region.default are accepted",
                 "pattern": "^[A-Z]{2}$",
@@ -190,6 +247,20 @@
                 "description": "Every engine has to offer this tier",
                 "enum": ["basic", "full"],
                 "type": "string"
+              },
+              "wait": {
+                "default": 0,
+                "description": "Wait up to this many seconds before replying. If the job ends in time, the reply is the finished job; read its answers with GET /v1/answers?job_id=. If not, the reply is the usual one and you check again later. Useful for engines that answer within seconds. Ignored by quotes",
+                "maximum": 50,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "webhook_url": {
+                "description": "When the job ends (every answer has an outcome), a signed job.completed event is POSTed here, without the answers themselves. A public https URL on port 443. Retried until a 2xx, at most 6 attempts in all. Free",
+                "maxLength": 2000,
+                "minLength": 12,
+                "pattern": "^https://",
+                "type": "string"
               }
             },
             "required": ["engines", "prompts"],
@@ -207,7 +278,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:7ec604a2e90f01bcd7c24a85cb9bd6f90057734d4b3d08eb3488abcd797a2e00"
+          "digest": "sha256:1b45a92475074c727c21a92431a34751bd6244abde0124ae1e4fb36afa9c13f4"
         },
         {
           "name": "call",
@@ -357,7 +428,7 @@
         {
           "name": "report",
           "title": "Measure visibility",
-          "description": "Measure how often a brand is mentioned or a domain is cited, with 95% intervals, or compare two sets of jobs. Give exactly one of visibility or compare. Don't rank brands or claim a change when the result is not_clear, not_enough or single_prompt.",
+          "description": "Measure how often a brand is mentioned or a domain is cited, with 95% intervals, or compare two sets of jobs. Give exactly one of visibility or compare. With visibility.competitors, each row's brands also gives every brand's mention rate and first_share (how often it is mentioned first), with intervals. Don't rank brands or claim a change when the result is not_clear, not_enough or single_prompt, or when intervals overlap.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -461,7 +532,7 @@
                     "type": "object"
                   },
                   "brand": {
-                    "description": "The brand name. The matching rules are returned in method.brand_rules",
+                    "description": "The brand name. The matching rules are returned in a report's method.brand_rules",
                     "maxLength": 100,
                     "minLength": 1,
                     "pattern": "\\S",
@@ -504,6 +575,9 @@
                   },
                   {
                     "required": ["domains"]
+                  },
+                  {
+                    "required": ["competitors"]
                   }
                 ],
                 "properties": {
@@ -520,11 +594,55 @@
                     "uniqueItems": true
                   },
                   "brand": {
-                    "description": "The brand name. The matching rules are returned in method.brand_rules",
+                    "description": "The brand name. The matching rules are returned in a report's method.brand_rules",
                     "maxLength": 100,
                     "minLength": 1,
                     "pattern": "\\S",
                     "type": "string"
+                  },
+                  "competitors": {
+                    "description": "Competitors. Each row's brands then gives the mention rate of brand and of each competitor, and the share of answers where each is mentioned first (first_share). A name or alias (ignoring case, full-width forms and spaces) can belong to only one of brand and the competitors",
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "aliases": {
+                          "description": "Other ways the brand is written",
+                          "items": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "pattern": "\\S",
+                            "type": "string"
+                          },
+                          "maxItems": 20,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "brand": {
+                          "description": "The brand name. The matching rules are returned in a report's method.brand_rules",
+                          "maxLength": 100,
+                          "minLength": 1,
+                          "pattern": "\\S",
+                          "type": "string"
+                        },
+                        "exclude": {
+                          "description": "Phrases that contain the brand name but are not the brand, such as “apple pie” for the brand “Apple”",
+                          "items": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "pattern": "\\S",
+                            "type": "string"
+                          },
+                          "maxItems": 20,
+                          "type": "array",
+                          "uniqueItems": true
+                        }
+                      },
+                      "required": ["brand"],
+                      "type": "object"
+                    },
+                    "maxItems": 20,
+                    "minItems": 1,
+                    "type": "array"
                   },
                   "domains": {
                     "description": "Domains that count as yours, subdomains included",
@@ -601,10 +719,10 @@
             "openWorld": true,
             "readOnly": true
           },
-          "digest": "sha256:5219e567ec4d6f10258bbeaaed57525a9c8a41c881bc0eb0811439967863223f"
+          "digest": "sha256:68e26f7bf0aa38a4f2b2324e3ae591f8a714b5ff43858144e3366d0830c68df7"
         }
       ],
-      "digest": "sha256:60c4734a43bc162dfd1650b67fa6b8d536a0ed9982a325abd90219a2303f2630"
+      "digest": "sha256:d3f87178518062d1daedf2e332872958907bed081a3edbc02a2009842c2972f7"
     }
   }
 }

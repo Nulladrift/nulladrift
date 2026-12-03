@@ -44,7 +44,7 @@
           "listChanged": false
         }
       },
-      "instructions": "Foresight Planner checks whether retirement savings are likely to last, using simulations built from more than a century of global market history. Use retirement_quick_check for a quick answer; send people to the full plan for taxes, CPP/OAS, pensions and anything personal.",
+      "instructions": "Foresight Planner checks whether retirement savings are likely to last, using simulations built from more than a century of global market history. Choose the tool by what the person tells you. retirement_quick_check is only for a bare question of savings, spending and years: it leaves out taxes, CPP/OAS or Social Security, pensions, other income, account types and a partner. When the person gives any of those, run their plan with run_plan (if it isn't listed, send them to the full plan). Start with one run of their main scenario. Plan runs are limited (15 a year on the Free plan), so ask before running more variants, and answer a what-if with one extra run.",
       "tools": [
         {
           "name": "get_plan_result",
@@ -86,14 +86,14 @@
               },
               "benefits": {
                 "items": {
-                  "description": "One benefit program, or all employer pensions together, paid within the plan.\n\n`start_ages` maps each claimant paid within the plan (person label) to their start\nage (their earliest, for pensions). `amounts` is the household's amount from each year\na claim starts, a pension ends or a claimant's own fixed horizon ends, in order.",
+                  "description": "One benefit program, or all employer pensions together, paid within the plan.\n\n`start_ages` maps each claimant paid within the plan (person label) to their start\nage (their earliest, for pensions). `claims` is each person's own amount. `amounts` is\nthe household's total from each year a claim starts, a pension ends or a claimant's own\nfixed horizon ends, in order.",
                   "properties": {
                     "amounts": {
                       "items": {
-                        "description": "The source's household amount from a calendar year on, until the next event.",
+                        "description": "The source's household total from a calendar year on, until the next event.",
                         "properties": {
                           "annual_amount": {
-                            "description": "The household's amount that year, in today's dollars (mean across paths). It holds until the next event, except that an unindexed pension falls in today's dollars each year and a benefit that steps up at an age rises then.",
+                            "description": "The household's total for the source that year, both partners together for a couple, in today's dollars, averaged over the paths still running that year, including paths where a claimant has died (counted as $0). Not any one person's benefit: see claims for that. It holds until the next event, except that an unindexed pension falls in today's dollars each year and a benefit that steps up at an age rises then.",
                             "title": "Annual Amount",
                             "type": "integer"
                           },
@@ -134,7 +134,72 @@
                       "title": "Amounts",
                       "type": "array"
                     },
+                    "claims": {
+                      "items": {
+                        "description": "One person's own claim on a source: a benefit program, or one of their pensions.",
+                        "properties": {
+                          "amounts": {
+                            "description": "The person's own yearly amount while they're alive, as the plan pays it: from the first year paid in the plan, and again from each age it steps up (OAS rises 10% at 75). Today's dollars, except an unindexed pension's, which are the dollars it pays. Empty when the claim pays nothing (OAS under the residence minimum).",
+                            "items": {
+                              "description": "A claimant's own yearly amount from an age on, while they're alive.",
+                              "properties": {
+                                "age": {
+                                  "title": "Age",
+                                  "type": "integer"
+                                },
+                                "annual_amount": {
+                                  "title": "Annual Amount",
+                                  "type": "integer"
+                                }
+                              },
+                              "required": ["age", "annual_amount"],
+                              "title": "AmountFromAge",
+                              "type": "object"
+                            },
+                            "title": "Amounts",
+                            "type": "array"
+                          },
+                          "end_age": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "When a pension stops; null for life.",
+                            "title": "End Age",
+                            "type": ["number", "null"]
+                          },
+                          "indexed": {
+                            "description": "False for a pension that isn't indexed: it pays the same dollar amount every year, so it is worth less in today's dollars as prices rise.",
+                            "title": "Indexed",
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "description": "The pension's name, or the benefit program.",
+                            "title": "Name",
+                            "type": "string"
+                          },
+                          "person": {
+                            "title": "Person",
+                            "type": "string"
+                          },
+                          "start_age": {
+                            "title": "Start Age",
+                            "type": "number"
+                          }
+                        },
+                        "required": ["amounts", "end_age", "indexed", "name", "person", "start_age"],
+                        "title": "PersonClaim",
+                        "type": "object"
+                      },
+                      "title": "Claims",
+                      "type": "array"
+                    },
                     "lifetime_total": {
+                      "description": "The household's total over the plan, both partners together: each path's sum, averaged over every path, in today's dollars.",
                       "title": "Lifetime Total",
                       "type": "integer"
                     },
@@ -150,7 +215,7 @@
                       "type": "object"
                     }
                   },
-                  "required": ["amounts", "lifetime_total", "source", "start_ages"],
+                  "required": ["amounts", "claims", "lifetime_total", "source", "start_ages"],
                   "title": "BenefitIncome",
                   "type": "object"
                 },
@@ -397,7 +462,7 @@
                 "type": ["integer", "null"]
               },
               "household_totals": {
-                "description": "True for a couple: benefit and pension amounts cover both partners together.",
+                "description": "True for a couple: the household figures (benefits' amounts and lifetime_total, the cash flow) cover both partners together; benefits' claims are each person's own.",
                 "title": "Household Totals",
                 "type": "boolean"
               },
@@ -612,7 +677,7 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:4152fe36ccb9350f7dbedb6a944abe859e6ec7971b61a3556b878a1b83221f8e"
+          "digest": "sha256:cbbad16d889b9f5de2d6d12a4bc3e1e445e08dfddbad64a291db88cd866827b9"
         },
         {
           "name": "retirement_quick_check",
@@ -779,7 +844,7 @@
         {
           "name": "run_plan",
           "title": "Run a retirement plan",
-          "description": "Runs a full Foresight Planner retirement plan for a person or couple living in Canada (outside Quebec) or the US, on the person's Foresight Planner account. It returns the chance the money lasts, from simulations on global market history; income tax in the first retirement year and over the whole plan (federal, provincial or state, and the OAS clawback; the whole-plan figure is each path's total, as a mean over the paths); each government benefit (CPP and OAS, or Social Security) and employer pension with its start age and yearly amount from each year a claim starts or a pension ends, as household totals for a couple; spending in the first retirement year and the cash flow that adds up to it: benefits and pensions, employment and other income, dividends and interest, and withdrawals from accounts, less tax and any amount reinvested (withdrawals alone are not the spending), with withdrawals split by account and the year's taxable income before credits, the rent each property earned, what was paid on each property, and the rest of the spending (the spending goal plus the plan's expenses); and portfolio value percentiles at key ages (at the end of life on a life-expectancy horizon), all in today's dollars. Use it when a question turns on benefit start ages, pensions, taxes, account types, a home, rental or other property (with its mortgage, costs, rent or sale), or income and expenses in future years; to compare options, call it once per option. Property costs, mortgage payments and expenses are paid on top of withdrawal_amount, so don't count them in it too. If the person hasn't said their age, province or state, savings or spending, ask; don't guess. Pass only what the person said: inputs left out take the plan's defaults, which the result lists as assumptions. Each call uses one of the account's plan runs (the same inputs again within 15 minutes are free), and the result says how many are left. A plan that takes longer than about 40 seconds returns a run_id instead: get its result with get_plan_result. The result links the saved plan on https://foresightplanner.com, where the person sees the year-by-year detail and can change any input.",
+          "description": "Runs a full Foresight Planner retirement plan for a person or couple living in Canada (outside Quebec) or the US, on the person's Foresight Planner account. It returns the chance the money lasts, from simulations on global market history; income tax in the first retirement year and over the whole plan (federal, provincial or state, and the OAS clawback; the whole-plan figure is each path's total, as a mean over the paths); each government benefit (CPP and OAS, or Social Security) and employer pension, with each person's start age and own yearly amount while they're alive, and the household's yearly total from each year a claim starts or a pension ends; spending in the first retirement year and the cash flow that adds up to it: benefits and pensions, employment and other income, dividends and interest, and withdrawals from accounts, less tax and any amount reinvested (withdrawals alone are not the spending), with withdrawals split by account and the year's taxable income before credits, the rent each property earned, what was paid on each property, and the rest of the spending (the spending goal plus the plan's expenses); and portfolio value percentiles at key ages (at the end of life on a life-expectancy horizon), all in today's dollars. Use it when the person gives CPP/OAS or Social Security, a pension, account types, a partner or taxes, or a question turns on benefit start ages, a home, rental or other property (with its mortgage, costs, rent or sale), or income and expenses in future years. Property costs, mortgage payments and expenses are paid on top of withdrawal_amount, so don't count them in it too. If the person hasn't said their age, province or state, savings or spending, ask; don't guess. Pass only what the person said: inputs left out take the plan's defaults, which the result lists as assumptions. Each call uses one of the account's plan runs (15 a year on the Free plan; the same inputs again within 15 minutes are free), and the result says how many are left. So run the person's main scenario once and ask before running more variants; answer a what-if with one extra run. A plan that takes longer than about 40 seconds returns a run_id instead: get its result with get_plan_result. The result links the saved plan on https://foresightplanner.com, where the person sees the year-by-year detail and can change any input.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -1639,6 +1704,7 @@
                         "additionalProperties": false,
                         "properties": {
                           "arrival_age": {
+                            "description": "Age the person moved to Canada, which sets their years of residence for OAS (counted from the later of this and 18). 0 means born in Canada, so full residence: it is not an age, so say \"born in Canada\" rather than an arrival age of 0. Someone who lived outside Canada after 18 adds those years to the later of this age and 18: born in Canada with 5 years abroad after 18 is 23.",
                             "maximum": 100,
                             "minimum": 0,
                             "title": "Arrival Age",
@@ -1825,6 +1891,7 @@
                         "additionalProperties": false,
                         "properties": {
                           "arrival_age": {
+                            "description": "Age the person moved to Canada, which sets their years of residence for OAS (counted from the later of this and 18). 0 means born in Canada, so full residence: it is not an age, so say \"born in Canada\" rather than an arrival age of 0. Someone who lived outside Canada after 18 adds those years to the later of this age and 18: born in Canada with 5 years abroad after 18 is 23.",
                             "maximum": 100,
                             "minimum": 0,
                             "title": "Arrival Age",
@@ -2018,6 +2085,7 @@
                     "type": "string"
                   },
                   "province": {
+                    "description": "The province (Canada) or state (US) the household is taxed in, as its 2-letter code (\"ON\", \"CA\"). Empty for other countries.",
                     "maxLength": 128,
                     "title": "Province",
                     "type": "string"
@@ -2074,14 +2142,14 @@
               },
               "benefits": {
                 "items": {
-                  "description": "One benefit program, or all employer pensions together, paid within the plan.\n\n`start_ages` maps each claimant paid within the plan (person label) to their start\nage (their earliest, for pensions). `amounts` is the household's amount from each year\na claim starts, a pension ends or a claimant's own fixed horizon ends, in order.",
+                  "description": "One benefit program, or all employer pensions together, paid within the plan.\n\n`start_ages` maps each claimant paid within the plan (person label) to their start\nage (their earliest, for pensions). `claims` is each person's own amount. `amounts` is\nthe household's total from each year a claim starts, a pension ends or a claimant's own\nfixed horizon ends, in order.",
                   "properties": {
                     "amounts": {
                       "items": {
-                        "description": "The source's household amount from a calendar year on, until the next event.",
+                        "description": "The source's household total from a calendar year on, until the next event.",
                         "properties": {
                           "annual_amount": {
-                            "description": "The household's amount that year, in today's dollars (mean across paths). It holds until the next event, except that an unindexed pension falls in today's dollars each year and a benefit that steps up at an age rises then.",
+                            "description": "The household's total for the source that year, both partners together for a couple, in today's dollars, averaged over the paths still running that year, including paths where a claimant has died (counted as $0). Not any one person's benefit: see claims for that. It holds until the next event, except that an unindexed pension falls in today's dollars each year and a benefit that steps up at an age rises then.",
                             "title": "Annual Amount",
                             "type": "integer"
                           },
@@ -2122,7 +2190,72 @@
                       "title": "Amounts",
                       "type": "array"
                     },
+                    "claims": {
+                      "items": {
+                        "description": "One person's own claim on a source: a benefit program, or one of their pensions.",
+                        "properties": {
+                          "amounts": {
+                            "description": "The person's own yearly amount while they're alive, as the plan pays it: from the first year paid in the plan, and again from each age it steps up (OAS rises 10% at 75). Today's dollars, except an unindexed pension's, which are the dollars it pays. Empty when the claim pays nothing (OAS under the residence minimum).",
+                            "items": {
+                              "description": "A claimant's own yearly amount from an age on, while they're alive.",
+                              "properties": {
+                                "age": {
+                                  "title": "Age",
+                                  "type": "integer"
+                                },
+                                "annual_amount": {
+                                  "title": "Annual Amount",
+                                  "type": "integer"
+                                }
+                              },
+                              "required": ["age", "annual_amount"],
+                              "title": "AmountFromAge",
+                              "type": "object"
+                            },
+                            "title": "Amounts",
+                            "type": "array"
+                          },
+                          "end_age": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "When a pension stops; null for life.",
+                            "title": "End Age",
+                            "type": ["number", "null"]
+                          },
+                          "indexed": {
+                            "description": "False for a pension that isn't indexed: it pays the same dollar amount every year, so it is worth less in today's dollars as prices rise.",
+                            "title": "Indexed",
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "description": "The pension's name, or the benefit program.",
+                            "title": "Name",
+                            "type": "string"
+                          },
+                          "person": {
+                            "title": "Person",
+                            "type": "string"
+                          },
+                          "start_age": {
+                            "title": "Start Age",
+                            "type": "number"
+                          }
+                        },
+                        "required": ["amounts", "end_age", "indexed", "name", "person", "start_age"],
+                        "title": "PersonClaim",
+                        "type": "object"
+                      },
+                      "title": "Claims",
+                      "type": "array"
+                    },
                     "lifetime_total": {
+                      "description": "The household's total over the plan, both partners together: each path's sum, averaged over every path, in today's dollars.",
                       "title": "Lifetime Total",
                       "type": "integer"
                     },
@@ -2138,7 +2271,7 @@
                       "type": "object"
                     }
                   },
-                  "required": ["amounts", "lifetime_total", "source", "start_ages"],
+                  "required": ["amounts", "claims", "lifetime_total", "source", "start_ages"],
                   "title": "BenefitIncome",
                   "type": "object"
                 },
@@ -2385,7 +2518,7 @@
                 "type": ["integer", "null"]
               },
               "household_totals": {
-                "description": "True for a couple: benefit and pension amounts cover both partners together.",
+                "description": "True for a couple: the household figures (benefits' amounts and lifetime_total, the cash flow) cover both partners together; benefits' claims are each person's own.",
                 "title": "Household Totals",
                 "type": "boolean"
               },
@@ -2600,7 +2733,7 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:42965b156972aeffe895af7190e6133cf49c6cba433d81e01774864e3942c32b"
+          "digest": "sha256:1a8208b78af8b9eca06c68d9fda455fb69a8dbcea86df5318510415ba8243e64"
         },
         {
           "name": "send_feedback",
@@ -2658,7 +2791,7 @@
           "digest": "sha256:bfb13a74f47ff7582a6ab7a4e258d73bc7c07a97abb18c1533d7797076d8f1e9"
         }
       ],
-      "digest": "sha256:091259080e6a54a1414ddb4d295cca8f2f13ea6d83d5635f46318a22ec58b3ff"
+      "digest": "sha256:b8933c35505f88660dcee4b7564099f0a5faa3d2cf5d096cbc39dbaf3606eede"
     }
   }
 }

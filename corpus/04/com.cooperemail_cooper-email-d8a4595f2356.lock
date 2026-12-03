@@ -912,6 +912,9 @@
               "cursor": {
                 "description": "Committed position of the consumer."
               },
+              "enabled": {
+                "description": "False while polling is paused. Events keep accruing."
+              },
               "id": {
                 "description": "Event consumer id."
               },
@@ -926,6 +929,9 @@
               },
               "object": {
                 "description": "Object type name, such as list, message, or thread."
+              },
+              "paused_at": {
+                "description": "ISO-8601 time polling was paused, or null while enabled."
               },
               "types": {
                 "description": "Event types this consumer reads."
@@ -949,7 +955,7 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:d2844abb32ae8c39bcd130d4f2a3a77b00239cf1516e71c4cca49a09b367d811"
+          "digest": "sha256:355cdc07d40686d49c27f90adbddc8ff22f0aceebd572405d6f9a0d3e27c2d4e"
         },
         {
           "name": "cooper_confirm_owner",
@@ -5543,7 +5549,7 @@
         {
           "name": "cooper_list_event_consumers",
           "title": "List durable event consumers",
-          "description": "Use this to see the durable event consumers on this account. Read-only; requires auth and message_read. No inputs. Returns {object:\"list\", data:[{object:\"event_consumer\", id, client_id, inbox_id, types, cursor, created_at, updated_at, last_polled_at, last_committed_at}]}. An inbox-scoped key sees only consumers pinned to its inbox. Another account's consumers are not listed.",
+          "description": "Use this to see the durable event consumers on this account. Read-only; requires auth and message_read. No inputs. Returns {object:\"list\", data:[{object:\"event_consumer\", id, client_id, inbox_id, types, cursor, created_at, updated_at, last_polled_at, last_committed_at, enabled, paused_at}]}. enabled false means polling is paused. paused_at is when it was paused, or null. An inbox-scoped key sees only consumers pinned to its inbox. Another account's consumers are not listed.",
           "inputSchema": {
             "properties": {},
             "type": "object"
@@ -5565,6 +5571,9 @@
                     "cursor": {
                       "description": "Committed position of the consumer."
                     },
+                    "enabled": {
+                      "description": "False while polling is paused. Events keep accruing."
+                    },
                     "id": {
                       "description": "Event consumer id."
                     },
@@ -5579,6 +5588,9 @@
                     },
                     "object": {
                       "description": "Object type name, such as list, message, or thread."
+                    },
+                    "paused_at": {
+                      "description": "ISO-8601 time polling was paused, or null while enabled."
                     },
                     "types": {
                       "description": "Event types this consumer reads."
@@ -5609,7 +5621,7 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:5d196758e9b0471afe3638ac374fd986fdcfc7e81ee9b4f0c8a60f5b3373037d"
+          "digest": "sha256:40ac757b7d73a1aedd09d09189a7004c71fc245b1038107085cc2b48312c0fd2"
         },
         {
           "name": "cooper_list_event_subscriptions",
@@ -7614,7 +7626,7 @@
         {
           "name": "cooper_poll_events",
           "title": "Poll durable events",
-          "description": "Use this when a scheduled agent needs Cooper events without a public webhook URL and without storing a cursor. Requires auth and message_read (a full-access key or OAuth token can call it). Creates a durable event consumer for client_id on first use. start defaults to now, so only events after this call are pending. Pass start oldest or an ISO-8601 timestamp on the first call to begin earlier. The same client_id later returns the existing consumer and does not move its cursor. A different types list or inbox returns HTTP 409 consumer_conflict. Inputs: client_id (required, 1–64 characters: letters, digits, and . _ : -), types (optional array or comma-separated event types), inbox (optional inbox id, username, or email), start (optional now, oldest, or ISO-8601; used only when the consumer is created), limit (optional, default 50, maximum 100), wait (optional, 0–25 seconds), commit (optional evc1 cursor). When commit is set, that cursor is committed before the poll. An older cursor does not move the position backwards. Returns {object:\"list\", data:[{id, type, inbox_id, created_at, data}], commit_cursor, has_more, events_may_have_expired, consumer}. data matches GET /api/v1/events. Reading does not advance the cursor. Pass commit_cursor to the next commit after you process the page. events_may_have_expired is true when the committed cursor is older than the events this consumer was guaranteed to keep. For an active consumer that floor is the later of 90 days ago and 7 days before the consumer was created. A consumer with no create, poll, or commit for 90 days only guarantees 7 days, does not pin events, and is not deleted. Nothing is kept longer than 90 days. An account with no consumers still keeps 7 days. An account can store at most 50 consumers (HTTP 409 consumer_limit, a technical limit, not a plan limit). Fails with 400 invalid_client_id, 400 invalid_event_type, 400 invalid_start, 400 invalid_cursor, 400 invalid_limit, 400 invalid_wait, or 404 inbox_not_found.",
+          "description": "Use this when a scheduled agent needs Cooper events without a public webhook URL and without storing a cursor. Requires auth and message_read. Creates a durable event consumer for client_id on first use. start defaults to now. The same client_id later returns the existing consumer, does not move its cursor, and does not change enabled. A different types list or inbox is HTTP 409 consumer_conflict. Inputs: client_id (required, 1–64 characters: letters, digits, and . _ : -), types (optional), inbox (optional id, username, or email), start (optional now, oldest, or ISO-8601; create only), limit (optional, default 50, maximum 100), wait (optional, 0–25 seconds), commit (optional evc1 cursor), enabled (optional boolean). enabled false pauses and returns the consumer without a page. enabled true resumes, then polls. Omit enabled to leave it as stored. Polling a paused consumer is HTTP 409 consumer_paused and does not set last_polled_at. Commit and reset still work while paused. Events keep accruing from the committed cursor. A paused consumer pins events the same way as an active one. When commit is set, that cursor is committed before the poll. An older cursor does not move backwards. Returns {object:\"list\", data, commit_cursor, has_more, events_may_have_expired, consumer}, or the consumer when enabled is false. events_may_have_expired is true when the cursor is older than the events this consumer was guaranteed to keep (90 days while active, not before 7 days before it was created; 7 days when stale). Nothing is kept longer than 90 days. At most 50 consumers (HTTP 409 consumer_limit, a technical limit, not a plan limit). Fails with 400 invalid_client_id, invalid_event_type, invalid_start, invalid_cursor, invalid_limit, or invalid_wait, or 404 inbox_not_found.",
           "inputSchema": {
             "properties": {
               "client_id": {
@@ -7624,6 +7636,10 @@
               "commit": {
                 "description": "Optional evc1 cursor to commit before this poll. An older cursor does not move backwards.",
                 "type": "string"
+              },
+              "enabled": {
+                "description": "Optional. false pauses polling and returns the consumer. true resumes, then polls. Omit to leave enabled as stored. POST with the same client_id does not turn a paused consumer back on.",
+                "type": "boolean"
               },
               "inbox": {
                 "description": "Optional inbox id, username, or email. An inbox-scoped key is pinned to its own inbox.",
@@ -7672,6 +7688,9 @@
                   "cursor": {
                     "description": "Committed position of the consumer."
                   },
+                  "enabled": {
+                    "description": "False while polling is paused. Events keep accruing."
+                  },
                   "id": {
                     "description": "Event consumer id."
                   },
@@ -7686,6 +7705,9 @@
                   },
                   "object": {
                     "description": "Object type name, such as list, message, or thread."
+                  },
+                  "paused_at": {
+                    "description": "ISO-8601 time polling was paused, or null while enabled."
                   },
                   "types": {
                     "description": "Event types this consumer reads."
@@ -7743,7 +7765,7 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:d9f59128474f0f7c9fb541300722bb133d8336a20dc4c52f9543c02b8ad6fc7b"
+          "digest": "sha256:1d98fd0a44dc8bc093144d43700a65e84502c69f4bfd342d3ba84430134b35d2"
         },
         {
           "name": "cooper_provision_phone_number",
@@ -12762,7 +12784,7 @@
           "digest": "sha256:2b256e105aac8c96ea0c49778c62941233640df7afb35ea92d77de3d9229249f"
         }
       ],
-      "digest": "sha256:520388a5d2b012e1841a4f6365fe9c241cd761a06f559b8bf8eab759ee22d454"
+      "digest": "sha256:e2018b844487d15726527d9c480020c81c7f03c82d92abbac37764e2aae037f7"
     }
   }
 }

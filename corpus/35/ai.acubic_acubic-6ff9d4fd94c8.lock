@@ -3616,6 +3616,10 @@
                     },
                     "type": ["object", "null"]
                   },
+                  "base_fingerprint": {
+                    "description": "Hash of the saved rules: send it as base_fingerprint to acubic_update_strategy for a ranking, count, allocation, limits or sizing change.",
+                    "type": "string"
+                  },
                   "correlation_limit": {
                     "type": ["number", "null"]
                   },
@@ -3640,6 +3644,10 @@
                       "rules": {
                         "items": {
                           "properties": {
+                            "buffer": {
+                              "description": "Hysteresis; present only when set.",
+                              "type": "number"
+                            },
                             "display": {
                               "type": "string"
                             },
@@ -3860,7 +3868,7 @@
             },
             "ui/resourceUri": "ui://acubic/strategy-card.83936ec0a01f.html"
           },
-          "digest": "sha256:97da6016270d2825fb302e87a740587deb8820d1be3b0284b5da24b82ad123da"
+          "digest": "sha256:d9964985db2cd9e69e6f41ddfddca9284f30f99fbffe98c28eb21cd166363f8e"
         },
         {
           "name": "acubic_get_strategy_history",
@@ -8329,13 +8337,18 @@
         {
           "name": "acubic_update_strategy",
           "title": "Update an agent",
-          "description": "Updates the name, description, filter rules, include lists or Exclude list of one saved strategy, and lists each previous value. Holdings are not recomputed. It cannot change the ranking, weighting, limits or sizes: for that build a new strategy with acubic_create_strategy. A strategy with a broker connection accepts name and description only.",
+          "description": "Updates the name, description, filter rules, include lists, Exclude list, ranking (rank_method or the whole rank_blend), asset count, weighting, allocation limits or position sizes of one saved strategy, and lists each previous value. Ranking, limits and sizes are Advanced options. Read before write: send settings.base_fingerprint from acubic_get_strategy as base_fingerprint with any of ranking, asset_count, allocation, selection_limits or position_sizing; a stale or missing one is refused with the current value. Holdings are not recomputed: to rebuild them, or to try another weighting on a ranked list, use acubic_create_strategy. A strategy with a broker connection accepts name and description only.",
           "inputSchema": {
             "$defs": {
-              "FilterRule": {
+              "FilterRuleEdit": {
                 "additionalProperties": false,
-                "description": "One rule: metric op value.",
+                "description": "A rule on an edit: as read from acubic_get_strategy (``buffer`` included), so read, change and write back keeps it.",
                 "properties": {
+                  "buffer": {
+                    "description": "Hysteresis in the metric's unit: an existing holding stays while it is within the buffer of the threshold. Omit to keep the saved rule's buffer (0 for a new rule).",
+                    "minimum": 0,
+                    "type": "number"
+                  },
                   "metric": {
                     "description": "A filter metric id (acubic_list_strategy_options, section filters).",
                     "pattern": "^[a-z][a-z0-9_]{1,40}$",
@@ -8352,10 +8365,170 @@
                 },
                 "required": ["metric", "op", "value"],
                 "type": "object"
+              },
+              "McpBlendEntry": {
+                "additionalProperties": false,
+                "description": "One factor of a blend.",
+                "properties": {
+                  "factor": {
+                    "description": "A ranking factor id (acubic_list_strategy_options).",
+                    "pattern": "^[a-z][a-z0-9_]{1,40}$",
+                    "type": "string"
+                  },
+                  "weight": {
+                    "description": "Relative; normalised to sum to 1.",
+                    "exclusiveMinimum": 0,
+                    "type": "number"
+                  },
+                  "window_days": {
+                    "description": "Look-back in days (per factor).",
+                    "enum": [7, 30, 90, 180, 365, 730, 1095],
+                    "type": "integer"
+                  }
+                },
+                "required": ["factor", "weight"],
+                "type": "object"
+              },
+              "McpDefaultMax": {
+                "additionalProperties": false,
+                "properties": {
+                  "countries": {
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "sectors": {
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "McpGroupBound": {
+                "additionalProperties": false,
+                "description": "Share of the selection by count, percent.",
+                "properties": {
+                  "max_pct": {
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "min_pct": {
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "McpRankingEdit": {
+                "additionalProperties": false,
+                "description": "The ranking of an Advanced agent on an edit: rank_method (one factor) or rank_blend (weighted factors), and the\nlook-back. A rank_method replaces a blend: the agent then ranks by that one factor.",
+                "properties": {
+                  "lookback_months": {
+                    "description": "Look-back in months for a ranking that uses the shared window.",
+                    "enum": [3, 6, 12, 24, 36],
+                    "type": "integer"
+                  },
+                  "rank_blend": {
+                    "description": "The whole new blend: 2 to 20 weighted factors (weights are relative).",
+                    "items": {
+                      "$ref": "#/$defs/McpBlendEntry",
+                      "type": "object"
+                    },
+                    "maxItems": 20,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "rank_method": {
+                    "description": "One ranking method id (replaces a saved blend).",
+                    "pattern": "^[a-z][a-z0-9_]{1,40}$",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "McpSelectionLimits": {
+                "additionalProperties": false,
+                "description": "Group names as acubic_rank_candidates rows show them.",
+                "properties": {
+                  "asset_classes": {
+                    "additionalProperties": {
+                      "$ref": "#/$defs/McpGroupBound",
+                      "type": "object"
+                    },
+                    "propertyNames": {
+                      "enum": ["equities", "etfs", "commodities", "bonds", "crypto"]
+                    },
+                    "type": "object"
+                  },
+                  "countries": {
+                    "additionalProperties": {
+                      "$ref": "#/$defs/McpGroupBound",
+                      "type": "object"
+                    },
+                    "description": "e.g. United States",
+                    "maxProperties": 80,
+                    "type": "object"
+                  },
+                  "default_max_pct": {
+                    "$ref": "#/$defs/McpDefaultMax",
+                    "description": "Default max percent for every sector or country without its own cap.",
+                    "type": "object"
+                  },
+                  "sectors": {
+                    "additionalProperties": {
+                      "$ref": "#/$defs/McpGroupBound",
+                      "type": "object"
+                    },
+                    "description": "e.g. Technology",
+                    "maxProperties": 40,
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              },
+              "McpSizing": {
+                "additionalProperties": false,
+                "description": "Weight per asset, percent.",
+                "properties": {
+                  "max_weight_pct": {
+                    "description": "1 to 100, step 1; at most 60 unless the lowest asset count is 1 (then 100).",
+                    "maximum": 100,
+                    "minimum": 1,
+                    "type": "number"
+                  },
+                  "min_weight_pct": {
+                    "description": "0 to 20, step 0.5 (2.5 is 2.5%).",
+                    "maximum": 20,
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "required": ["max_weight_pct", "min_weight_pct"],
+                "type": "object"
               }
             },
             "additionalProperties": false,
             "properties": {
+              "allocation": {
+                "description": "Weighting id (acubic_list_strategy_options, weighting). Needs base_fingerprint.",
+                "enum": ["hrp", "mvo", "cvar", "equal", "rank", "rank_equal", "cap_10", "cap_20", "cap_rank_10", "cap_rank_20", "cap_score_tilt", "erc"],
+                "type": "string"
+              },
+              "asset_count": {
+                "description": "Number of holdings. Needs base_fingerprint.",
+                "maximum": 50,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "base_fingerprint": {
+                "description": "settings.base_fingerprint from acubic_get_strategy. Required with ranking, asset_count, allocation, selection_limits or position_sizing: the write is refused if the rules changed since you read them. Refused for an agent with a broker connection.",
+                "maxLength": 64,
+                "minLength": 8,
+                "type": "string"
+              },
               "description": {
                 "anyOf": [
                   {
@@ -8379,8 +8552,9 @@
                 "type": "array"
               },
               "filter_rules": {
+                "description": "The whole new rule list; each rule as acubic_get_strategy shows it (a rule keeps its saved buffer unless you give one).",
                 "items": {
-                  "$ref": "#/$defs/FilterRule",
+                  "$ref": "#/$defs/FilterRuleEdit",
                   "type": "object"
                 },
                 "maxItems": 20,
@@ -8440,10 +8614,25 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "position_sizing": {
+                "$ref": "#/$defs/McpSizing",
+                "description": "Default: the sizes recommended for the number of assets.",
+                "type": "object"
+              },
+              "ranking": {
+                "$ref": "#/$defs/McpRankingEdit",
+                "description": "Advanced agents: rank_method or the whole new rank_blend, and lookback_months. Needs base_fingerprint.",
+                "type": "object"
+              },
               "response_format": {
                 "default": "concise",
                 "enum": ["concise", "detailed"],
                 "type": "string"
+              },
+              "selection_limits": {
+                "$ref": "#/$defs/McpSelectionLimits",
+                "description": "Min/max share of the selection per sector, country or asset class.",
+                "type": "object"
               },
               "strategy_id": {
                 "description": "The strategy to change.",
@@ -8632,7 +8821,7 @@
                     "after": {},
                     "before": {},
                     "field": {
-                      "enum": ["name", "description", "filter_rules", "excluded_symbols", "include"],
+                      "enum": ["name", "description", "filter_rules", "excluded_symbols", "include", "ranking", "asset_count", "allocation", "selection_limits", "position_sizing"],
                       "type": "string"
                     }
                   },
@@ -8684,7 +8873,7 @@
             },
             "ui/resourceUri": "ui://acubic/strategy-card.83936ec0a01f.html"
           },
-          "digest": "sha256:3928a3698f05b75bbbe49e821d0757f46bd64194ec1339b92b3a1e058ab53918"
+          "digest": "sha256:176ce6e3dd8d202832cf11406708ae41dd0d4aa2c493ce6b22ef5b6851bea2f9"
         }
       ],
       "resources": [
@@ -8950,7 +9139,7 @@
           "digest": "sha256:96dc365718912a19dfa1b86328e41a2385f457856c74a1ed80a93891af806081"
         }
       ],
-      "digest": "sha256:d7b36f368c09d3249d3336b33df4fb72fad09b7be3cad624d2bbe7d91db4f3e8"
+      "digest": "sha256:0002f2658087b64b61401c9723bb4eb6f53c657effc6b37b81115bdfb3408d23"
     }
   }
 }
