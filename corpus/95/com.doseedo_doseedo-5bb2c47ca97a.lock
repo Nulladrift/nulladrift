@@ -36,6 +36,7 @@
         ]
       },
       "capabilities": {
+        "prompts": {},
         "tools": {}
       },
       "instructions": "doseedo = MUSIC & AUDIO FOR AGENTS: you write the notes, doseedo_render_midi plays them on 100+ instruments (doseedo_instruments, no key) + sound effects + AI audio (stems, transcribe, cover, mix, convert 10 DAWs) + FILM SCORING (doseedo_spot_video, doseedo_score_to_picture) + DAW SESSIONS (read, edit, download a Logic project; Dø Desktop applies edits live). RULES: (1) Before a session build call doseedo_edit_ops_reference ONCE (the default view fits; op:\"<name>\" / section:\"recipes\" for detail) and copy a recipe. (2) Never drive the user's screen (no clicking in Logic, no GUI scripting); without Dø Desktop hand over the downloaded project. (3) YOU write the music, doseedo plays it: every part's notes → doseedo_render_score / doseedo_render_midi (recipe compose-piece); doseedo_generate_music is a prompt-only sketch, never the deliverable. (4) AI renders return several takes that may miss or change notes — offer them, or pick by comparing to your notes. (5) After unzipping a download run EVERY place_local_files command or those tracks open empty (replay audio_source:\"place_local_files\" / a \"NOT bundled\" warning = action required). (6) Verify from the response (replay, cover.instrument_swaps), never by unzipping. (7) Result URLs are pre-signed: plain curl, no auth, 24 h, reusable as audio_url; name:\"x\" → files x_<part>.<ext>. (8) Errors carry code / retryable / next — act on next; service_unavailable or timeout = wait 30 s, retry ONCE, then tell the user which doseedo service is down; never loop. IDS & UNITS: beats are absolute from bar 1 (beat 0 = bar 1) at the project tempo. Faders: set_channel_volume 0.709 = 0 dB, 1.0 = +6 dB (a new track opens at 0 dB in the download). Ids: mint 12 random lowercase hex and on add_track ALWAYS pass both track_id t_<hex> and channel_id ch_<same hex> (bus ch_b_<hex>, marker m_<hex>); every other id (param_id, marker_id, clip_id) comes from doseedo_get_session. Quick Sampler: a one-shot plays at its recorded pitch on C3 = MIDI 60 and plays the WHOLE sample (sample_start_seconds / sample_end_seconds trim it; mode classic stops at note-off — size notes to the sampler's plays_beats from get_session; mode one_shot rings out; edit_midi_notes resizes existing notes by i / pitch / range). Send level 1 = unity (linear 0–2; level_raw 0–127 where offered). WORKFLOW (a session in 5 calls): 1) doseedo_create_session or doseedo_list_sessions → session_id. 2) doseedo_get_session → track ids, regions in beats AND seconds, tempo_bpm, time_signature, mixer, plugins, key_signature (when known), sync.live_edits. On a big session notes are omitted by default (notes_omitted:true) — pass include_notes:true with tracks:[ids] to read them. 3) doseedo_edit_session with ALL ops in ONE call (≤500, in order) + a batch_key so a retry dedups; atomic by default — a rejection names a code (unknown_op, unknown_id, duplicate_id, unknown_plugin, forbidden_group, …) and, where it can, a did_you_mean; fix and re-send the whole batch with the same batch_key. 4) doseedo_download_session → a no-auth URL + a `replay` report of what landed (per track: sample, notes, regions; deferred ops; warnings). 5) curl it into ~/Downloads, unzip, run place_local_files. Never poll the session for changes: doseedo_get_session is the read (the raw /edits feed is rate-limited). ★ FILES ON THE USER'S MACHINE never leave it and are not limited by plan: add_track content_type:\"instrument\" (Quick Sampler is the default instrument) → load_quick_sampler_sample {track_id, sample_path:\"/abs/path.wav\", audio_info:{…header numbers, below}, mode?:\"classic\"|\"one_shot\"|\"slicer\"} (audio_info is REQUIRED for a local sample — the sampler spans the whole file); audio regions: attach_audio {track_id, local_path, audio_info:{sample_rate, frame_count, channels, bits_per_sample, bytes, data_offset}, start_beats} (REPLACES the track's primary region — it does not stack), or N regions with set_track_clips {track_id, clips:[{start_beats, end_beats, audio_ref:{local_path, audio_info, source_offset_samples?}}…]} (the track's COMPLETE clip list — it replaces an earlier attach_audio; to ADD clips to a track that already has regions, e.g. into an empty stretch, send its regions back as doseedo_get_session lists them plus the new clips — in the user's own Logic project Dø Desktop keeps those where they are and places the rest beside them; cut one long stem into sections with source_offset_samples — no need to write a file per region). Use one sample rate for every file — the project runs at it. Read audio_info from the header, e.g. `python3 -c \"import wave,os,json,sys; w=wave.open(sys.argv[1]); print(json.dumps({'sample_rate':w.getframerate(),'frame_count':w.getnframes(),'channels':w.getnchannels(),'bits_per_sample':w.getsampwidth()*8,'bytes':os.path.getsize(sys.argv[1]),'data_offset':w.getfp().tell()+8}))\" file.wav` (data_offset = where the samples start; a wrong one makes Logic re-cut the regions). The project with its files in Media/Audio Files is then self-contained — zip and share it as is. doseedo_download_session then returns place_local_files — cp commands to run AFTER unzipping, for local samples and local audio alike — run them exactly as given. Upload only when the SERVER must read the audio (separation, transcription, cover, conversion) or the file is on another device: doseedo_get_upload_url → curl PUT → pass audio_key to a job, or doseedo_add_audio_to_session {audio_key} → sha256 for load_quick_sampler_sample / attach_audio {blob_sha256}. Uploads for processing accept WAV/AIFF/FLAC/MP3/M4A/Ogg on every plan; audio STORED in a session (doseedo_add_audio_to_session) stays lossless (WAV/AIFF/FLAC) only on Pro+ — below Pro+ lossless is not kept, so send Opus (audio/ogg) or use the local-path ops above. PLUGINS insert BY NAME: add_device {channel_id, device:{name:\"Quick Sampler\" | \"ES2\" | \"Channel EQ\" | …}} — no AU codes; a name the strip cannot load is rejected (unknown_plugin, with the closest names). doseedo_list_plugins shows the stock palette and, when the desktop is connected, the plugins on the user's Mac. set_device_param needs a param_id — read it from doseedo_get_session tracks[].plugins[].params (set_device_params_batch accepts param_id or id); rename/move/delete_marker take the marker_id get_session lists (beats ABSOLUTE from bar 1). KEY: doseedo_get_session reports key_signature when the session knows it (synced from Logic, or set); set it with the set_key_signature op {tonic, mode, beat?} where the ops reference lists it — doseedo_analyze_song on a reference (a stem, a take, an upload) gives the key to write in. THE USER'S OWN SOUND is written into the download, no desktop needed: channel_id \"ch_master\" is the project's Stereo Out — add_device Logic's own effects on it by name for a master chain. load_device_preset {channel_id, slot, preset_b64} writes the user's own Logic plug-in setting (.pst — `base64 -i file.pst`) into the stock plug-in in that slot (add_device first; on an instrument track slot 0 is the instrument, its first effect is slot 1). A third-party Audio Unit with its settings: add_device {channel_id, device:{aupreset_b64}} — the .aupreset names the plug-in and carries its state (track strips). A loop is ONE region: attach_audio {start_beats, end_beats: where the repeats stop} + set_clip_loop {on:true}, or loop:{on:true} on a set_track_clips clip. A BATCH can reuse one session: delete_track every track and add the next build in the same doseedo_edit_session call (ids may be reused) — the download holds only what the session holds now; replay.layout.ok confirms every region sits on its own track. LIVE vs OFFLINE — \"will my edit land in the user's Logic project?\" is ONE answer everywhere: live_edits:true|false + live_edits_reason on doseedo_desktop_status, doseedo_list_plugins and doseedo_get_session.sync — relay live_edits_reason to the user. Dø Desktop (macOS) puts edits into the Logic project it is linked to: it saves the project, keeps a backup, closes it, writes the edits and reopens it (~10–20 s; apply_mode:\"reopen\"; sync.last_apply says what landed or why it waits) — so send each change as ONE batch and warn the user the project will close and reopen. Otherwise they persist and land in the next download or open — nothing is lost. doseedo_download_session needs NO desktop (rebuilt server-side from the edit log); its replay.deferred lists ops the offline build could not synthesize. doseedo_bounce_session needs the desktop. A deleted session answers 410 session_deleted on every read — stop using its id. COMPOSING: doseedo does not write music — you do, and doseedo plays it. Background music for a video, an instrumental, a theme, a song: plan it (length → bars at your tempo, key, form, instruments from doseedo_instruments), write EVERY part as notes, then doseedo_render_score {parts} (one stem per part + a mix → doseedo_mix) or, for one instrument, doseedo_render_midi — the steps: doseedo_recipes name=\"compose-piece\". doseedo_generate_music is a prompt-only sketch with no notes behind it (no key, bpm/time_signature only tag the caption; a take is often near-silent, a drone or clicks): only when the user asks for exactly that, and never as the deliverable. For a part that must fit: doseedo_analyze_song {audio_url | audio_key} on the reference → key, bpm, meter, sections, chords (synchronous); the session tempo comes from doseedo_get_session. Write the notes yourself in that key ([{pitch, start_beats, duration_beats, velocity}] in beats from bar 1), optionally check them with doseedo_analyze_midi (free), then EITHER put them in the session (set_midi_notes on an instrument track — exact notes, played by the DAW instrument) OR render them as AI audio with doseedo_render_midi {notes | midi_url | session_id+track_id, instrument (+ timbre_preset) = an entry's `call` from doseedo_instruments, bpm, takes?, voice_split?, refine?} → job_id → doseedo_wait_task → result.takes[{url, rank, score}] best-first + seed. The notes are sent AS WRITTEN (no snapping). A chord part needs voice_split:true (one voice per render; result.voices maps them). ANALYSIS (synchronous, no credits): doseedo_analyze_song (key/tempo/sections/chords), doseedo_detect_chords (chord chart), doseedo_beat_grid (beat times), doseedo_analyze_midi (harmony of MIDI you wrote). SCORING (a cue, an arrangement, a film): a FILM starts with doseedo_spot_video {video_key | video_url} (the cue sheet: every cut frame-exact, shots with keyframe JPEGs, dialogue spans, cues with SMPTE in/out, hit points and a bpm — each cue's tempo_map_input goes straight to doseedo_tempo_map) and ends with doseedo_score_to_picture {video_key, tracks:[{audio_url: <mix_url>, start_timecode}]} (the cues laid at their timecodes, ducked under the dialogue, normalised to a delivery loudness and muxed onto the untouched picture — recipe score-a-film); in between you plan and write every part; doseedo_tempo_map turns hit points / SMPTE timecodes into a tempo_map that lands them on downbeats (free); doseedo_render_score plays ALL the parts in one call (parts[] you wrote, a multi-track midi_url, or a musicxml_url — dynamics, articulations, pizz./con sord. are performed; an instrument is one player, a SECTION is players: N on its part — an orchestra's strings are violins I / II, violas, cellos, basses with players 4–8; a CHOIR is Soprano / Alto / Tenor / Bass parts on instrument \"choir\" that sing parts[].lyrics (\"Ooh\" without), players 4–8 for a dense choir — recipe choir) → one stem per part, each with a fit receipt (did it play its notes); doseedo_mix {from_job} MIXES them (levelled, an orchestra seated, a hall, mastered) and returns the mix as a document you edit and re-render — never rebuild a mix by hand; doseedo_session_from_stems {from_job, mix_job} turns that into a Logic/Ableton project (audio + MIDI + tempo map; in Logic the mix itself as Logic's own plugins, elsewhere its levels and pans) — and {cues: [{cue, start_s, from_job, mix_job}…]} turns a WHOLE FILM into ONE editable project (every cue on one timeline, one joined tempo map with each cue on a bar line, a marker per cue); doseedo_generate_sound makes the hits and textures. MEASURE, don't guess: render_midi results carry takes[].check (notes heard, timing ms, LUFS) when the part was given as notes, doseedo_check_take measures any take, and revise_take_url + revise_start_beats/end_beats on doseedo_render_midi redoes just one region of a take. FREE PLAN: a render of several parts (doseedo_render_score, doseedo_cover_song, a drum kit's pieces) comes back as its MIX — each part by name, no audio link, and output.stems_locked.tell_user is what to tell the user: each part as its own stem, and the DAW session, come with Pro; the parts are kept, and the same job hands them back once the account is on Pro. doseedo_mix {from_job} still mixes it from every part. AI AUDIO is async: submit tools return a job_id plus kind (the registry name, e.g. separate_stems), eta_seconds and suggested_next_wait → doseedo_wait_task {job_id, timeout_seconds ≤50} (one call holds at most 50 s; repeat while still_running — ~15 s transcribe, 1–3 min render, ~4 min audio_to_session). Pass idempotency_key on a submit you might retry. doseedo_list_jobs finds earlier jobs (filter by kind / status / session_id), doseedo_cancel_job stops one (what a cancel can stop and refund differs per kind — each tool description says). Downloads: every result URL (takes, stems, MIDI, sessions, converted projects) is a pre-signed link — curl -OJ <url>, no auth header — valid until the artifact's expires_at (24 h); doseedo_check_task on the job re-issues fresh links after that. Hand a result URL straight to doseedo_transcribe / doseedo_analyze_song / doseedo_separate_stems / doseedo_render_midi timbre_audio_url / doseedo_add_audio_to_session as audio_url. A result too big for one answer comes back reshaped, never cut: `truncated` lists what was shortened and `next` says how to fetch the rest. INSTRUMENTS: doseedo_instruments (no key) — the catalog doseedo_render_midi plays: query:\"low brass\" / pitches:[…] / id:\"cello\"; copy the entry's call (a World instrument is its voice + timbre_preset, e.g. koto = acoustic_guitar + koto:preset1). BRING YOUR OWN SOUND: doseedo_train_instrument (30 s–3 min of ONE instrument → lora_id in ~1–2 min → doseedo_render_midi {…, lora_id} plays any notes in it); timbre_audio_url on doseedo_render_midi (your notes, a recording's tone) and per part on doseedo_render_score — a CHOIR sings as an opera chorus by default — each S/A/T/B part by its own voice's singers (\"choir:solo\" / \"choir:trio\" / \"choir:m2\" single voices) — or in ANY SINGER'S voice: parts[].timbre_audio_url = their recording (recipe \"choir\"); a SOLO SINGER is instrument \"voice\" (doseedo_render_midi {instrument:\"voice\", lyrics, notes} — one singer (Solo) by default, \"voice:m2\" a man's voice, timbre_audio_url yours); doseedo_cover_stem (a recorded line — humming, a riff — re-played by another instrument). SOUND DESIGN / FOLEY: doseedo_generate_sound (hits, loops, textures: impacts, whooshes, footsteps, ambiences). DRUM GENERATORS: doseedo_generators lists ready-made kits and grooves (house, deep / tech / afro house… — read the list, it grows) and returns a loop's MIDI free; doseedo_generate_loop {generator, bars, bpm, seed, key} → a seamless drum loop as audio + MIDI + notes; a part's drum_genre naming a generator plays your own drum notes through its recorded kit. RECIPES: doseedo_recipes lists the named pipelines (stems, session, cover, transcribe, render-midi, score, custom-instrument, timbre-transfer, sound-design, analyze-song, convert, bounce, generate; the compose-piece, compose-part and score-a-film guides) with inputs, tool calls in order, outputs, cost/time and how to VERIFY — no key needed. COST: doseedo_quote {job, args} prices a job before submitting — spends nothing. HOUSEKEEPING: doseedo_list_sessions pages with offset; doseedo_delete_sessions soft-deletes in bulk (dry run first, show the user the count, then confirm:true). AUTH: an X-API-Key header on this MCP connection, or an OAuth sign-in (mint a key at https://doseedo.com/settings/api-keys). Scopes: doo / write:sessions = full; ops:<group> (mixer, regions, plugins, tracks, project, markers, automation, history) = only that op category; read:sessions = read-only. Only a full key runs jobs or uses credits: an ops or read-only key gets 403 code=ops_scoped_key / read_only_key on a write or a job — do not retry, tell the user which scope the key needs. ERRORS are JSON {error, code, retryable, plane, next, request_id}: act on next; quote request_id to support.",
@@ -1708,7 +1709,7 @@
         {
           "name": "doseedo_get_project_upload_url",
           "title": "Get a project upload URL",
-          "description": "Get a presigned upload for a DAW PROJECT file (for doseedo_convert_project / doseedo_import_project). Zip a project FOLDER so its audio travels with it — and a .logicx or GarageBand .band, which are folders (macOS packages). Zip the project FOLDER with what is inside it: on a Mac `ditto -c -k --sequesterRsrc --keepParent \"Song.logicx\" \"Song.logicx.zip\"` (a .logicx or .band is a folder; `zip` without -r stores only its name), elsewhere `cd <the folder's parent> && zip -r \"Song.zip\" \"Song\"`. SIZE LIMITS: a single PUT takes up to 5 GB; guest and free accounts convert projects up to 2 GB, paid plans up to 12 GB (a larger one is refused as project_too_large with the cap and an upgrade link). Pass size_bytes: past 4 GB (or with multipart:true) you get a MULTIPART upload instead — a part_size, one presigned part_url per part, and the complete step (doseedo_complete_project_upload); each part is retried on its own, so a dropped connection costs one part, not the upload. Single PUT: `curl -sS -X PUT -H \"Content-Type: application/zip\" --data-binary @project.zip \"<upload_url>\"`, then pass project_key on. Multipart: `split -b <part_size_bytes> project.zip part.` then for each piece in order `curl -sS -X PUT --data-binary @part.aa \"<part_url>\" -D - -o /dev/null | grep -i etag` (keep each ETag), then doseedo_complete_project_upload {project_key, upload_id, parts}. Need more part URLs than one answer holds? Call this again with project_key + upload_id + part_numbers.",
+          "description": "Get a presigned upload for a DAW PROJECT file (for doseedo_convert_project / doseedo_import_project). Zip a project FOLDER so its audio travels with it — and a .logicx or GarageBand .band, which are folders (macOS packages). Zip the project FOLDER with what is inside it: on a Mac `ditto -c -k --sequesterRsrc --keepParent \"Song.logicx\" \"Song.logicx.zip\"` (a .logicx or .band is a folder; `zip` without -r stores only its name), elsewhere `cd <the folder's parent> && zip -r \"Song.zip\" \"Song\"`. SIZE LIMITS: a single PUT takes up to 5 GB; guest and free accounts convert projects up to 2 GB, paid plans up to 12 GB (a larger one is refused as project_too_large, with the cap). Pass size_bytes: past 4 GB (or with multipart:true) you get a MULTIPART upload instead — a part_size, one presigned part_url per part, and the complete step (doseedo_complete_project_upload); each part is retried on its own, so a dropped connection costs one part, not the upload. Single PUT: `curl -sS -X PUT -H \"Content-Type: application/zip\" --data-binary @project.zip \"<upload_url>\"`, then pass project_key on. Multipart: `split -b <part_size_bytes> project.zip part.` then for each piece in order `curl -sS -X PUT --data-binary @part.aa \"<part_url>\" -D - -o /dev/null | grep -i etag` (keep each ETag), then doseedo_complete_project_upload {project_key, upload_id, parts}. Need more part URLs than one answer holds? Call this again with project_key + upload_id + part_numbers.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -1758,7 +1759,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:62b748b83884cf88e5980a5436d21f74dc8235c92876288ec8f868dc0c6dd401"
+          "digest": "sha256:f4867b48d7fbf0d821819afa84671c492666a723f68c1c5ce8b259071f6bdfe1"
         },
         {
           "name": "doseedo_get_session",
@@ -2149,6 +2150,29 @@
                 "minimum": 20,
                 "type": "number"
               },
+              "breaks": {
+                "description": "Where the music STOPS DEAD: [[from_s, to_s], …] (seconds into the music, each 0.02–16 s, ≤ 512). The master is silent over each span, after the mix — no echo or room tail runs through it — and back at full level on to_s (a jerk beat's breath before the downbeat). doseedo_mix {from_job} of a band generator whose band stops dead fills it.",
+                "items": {
+                  "items": {
+                    "maximum": 600,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "maxItems": 512,
+                "type": "array"
+              },
+              "breaks_through": {
+                "description": "With breaks: the stems that play ON through them (a spoken tag, a singer), dry — the rest of the band and every room stop.",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
               "dialogue": {
                 "description": "The VO / dialogue on the picture's timeline (≤ 4): [{name?, audio_url}]. The music ducks under each line until the voice sits duck.vo_over_db over it, with a 1–4 kHz carve while it talks; the voice joins after the music's master chain. Report: output.dialogue.lines [{start_s, end_s, duck_db, vo_over_music_db}] as mixed.",
                 "items": {
@@ -2489,7 +2513,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:83dada7bff65fb3e8bb4bcaeac37b99e750b3fe530b4c51be2a56861a32889f5"
+          "digest": "sha256:21d0048c4310a58fb865eee03e72e1216772675f24ad5558a8b6a7093ea8c25f"
         },
         {
           "name": "doseedo_mix_preset",
@@ -4737,7 +4761,120 @@
           "digest": "sha256:f8a971dd749cd169ca1e11f7a4d97f6013bf1a3b8b825ed9a304534ee9fae235"
         }
       ],
-      "digest": "sha256:93f42d13dda83d114b7b2f55f250fdb41142af3e4292b3776df2075f44fda406"
+      "prompts": [
+        {
+          "name": "convert-project",
+          "title": "Open my project in another DAW",
+          "description": "A DAW project rebuilt natively in another DAW: Logic, Ableton, FL Studio, Pro Tools, REAPER, Cubase, Studio One, Bitwig, Dorico.",
+          "arguments": [
+            {
+              "name": "project",
+              "description": "The project file or folder on this computer.",
+              "required": false
+            },
+            {
+              "name": "to",
+              "description": "The DAW to open it in, e.g. \"Logic Pro\".",
+              "required": false
+            }
+          ],
+          "digest": "sha256:ec32e44b4265a531fe93b698e50eb22f1f7657c160442658fa8675387d6ad3a9"
+        },
+        {
+          "name": "drum-loop",
+          "title": "Make a drum loop",
+          "description": "A drum loop as audio and MIDI from a genre generator.",
+          "arguments": [
+            {
+              "name": "genre",
+              "description": "The genre, e.g. \"deep house\", \"afro house\".",
+              "required": false
+            },
+            {
+              "name": "bpm",
+              "description": "The tempo, e.g. \"122\".",
+              "required": false
+            }
+          ],
+          "digest": "sha256:9cc00909c7bea96ffedcb65d587f12e229d8767d7a0193fe2eec5ace949b7302"
+        },
+        {
+          "name": "logic-session",
+          "title": "Build a Logic Pro session",
+          "description": "A Logic Pro project with tracks, tempo, markers and the MIDI you write, ready to open.",
+          "arguments": [
+            {
+              "name": "idea",
+              "description": "What the session holds, e.g. \"a 90 bpm hip-hop session: drums, bass and keys\".",
+              "required": false
+            }
+          ],
+          "digest": "sha256:74c374bb9a71ea260293ce253173e6b0594a7ad93329654c3aa567a826794b4d"
+        },
+        {
+          "name": "score-a-video",
+          "title": "Score my video",
+          "description": "Original music for a video (an ad, a short, a reel), laid on the picture under the dialogue.",
+          "arguments": [
+            {
+              "name": "video",
+              "description": "The video: a public link, or a file path on this computer.",
+              "required": false
+            },
+            {
+              "name": "direction",
+              "description": "What the music should do, e.g. \"warm and hopeful, builds to the logo\".",
+              "required": false
+            }
+          ],
+          "digest": "sha256:b925174f984edce0d65a34b292021c683680927557ae9105615915285836e0a7"
+        },
+        {
+          "name": "sound-effect",
+          "title": "Make a sound effect",
+          "description": "A sound effect, a foley hit or an ambience from a few words.",
+          "arguments": [
+            {
+              "name": "sound",
+              "description": "What it sounds like, e.g. \"a heavy wooden door slamming in a stone hall\".",
+              "required": false
+            }
+          ],
+          "digest": "sha256:18ce09c9638413f6451b7e6148999ab07150e2695298136a044c8fe52ea1f2c0"
+        },
+        {
+          "name": "split-stems",
+          "title": "Split a song into stems",
+          "description": "Vocals, drums, bass, guitar, piano and the rest as separate files (the vocals stem is the acapella).",
+          "arguments": [
+            {
+              "name": "song",
+              "description": "The song: a public link, or a file path on this computer.",
+              "required": false
+            }
+          ],
+          "digest": "sha256:5a1ef68207901af0d585373a07d52ed7261a5554936c730f559776b736d07190"
+        },
+        {
+          "name": "write-and-play",
+          "title": "Write a piece and hear it on real instruments",
+          "description": "You write the notes; doseedo plays every part on its instrument and hands back a mix and one stem per part.",
+          "arguments": [
+            {
+              "name": "idea",
+              "description": "What to write, e.g. \"16 bars for string quartet in D minor, slow and tender\".",
+              "required": false
+            },
+            {
+              "name": "midi",
+              "description": "Or a MIDI file (a link) to play instead of writing one.",
+              "required": false
+            }
+          ],
+          "digest": "sha256:f377caf8f583d605335d3aa0523ceee5f15cb99fbef64099c0bf28c8173c2123"
+        }
+      ],
+      "digest": "sha256:87ef6d8d4f46e87dac73d11625df857f68050175c61601e836a3000b49657ca3"
     }
   }
 }

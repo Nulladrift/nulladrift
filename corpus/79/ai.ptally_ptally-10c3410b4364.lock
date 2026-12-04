@@ -28,8 +28,43 @@
           "listChanged": false
         }
       },
-      "instructions": "**ENVIRONMENT: SELF-HOST — root https://app.ptally.ai**\nYou are connected to a self-hosted Ptally MCP server. Only three things change anything: patch_version (a draft version's model; approving and publishing stay with the user in the UI), amend_quote (a saved quote's result, validity or sold flag, logged with who, when and why) and run_quote with save: true (stores the quote under the user). Every other quote run through MCP (run_quote by default, run_version_tests, get_quote replays) is a dry run that is never saved; get_quotes, get_quote, get_journeys and get_journey read the saved quotes.\n\nConcepts — use these words with the user:\n  - Model: a project's decision flow for one product or process (checks, validation, enrichment, KYC, rating, routing). A rater or rules engine is one or more steps inside it, not the whole model. A model used as a step inside another model is a module.\n  - Quote: one run of a model for one case at a point in time — its result (the model's headline number: a premium, an income, a score…), whether it is valid, any refers or exclusions, and its outputs.\n  - Journey: a collection of quote snapshots, saved with the same journey_reference, that build up to a complete sold (bound) journey.\n  - Sold: the journey's accepted, bound, final quote; the journey is finished.\n  Flow: a model runs → each run is a quote → quotes for one case form a journey → the journey ends when a quote is sold. Don't assume a result is a price: check what the project's output and description say it is.\n\nget_projects, get_project, get_quotes, get_quote, get_journeys, get_journey, amend_quote, run_quote, run_version_tests, patch_version, list_docs, search_docs and get_doc require sign-in: an OAuth bearer (the connector handles it automatically), or, for agent and service accounts and clients that take a single API key (such as Copilot Studio), the keys as one x-api-key: <client_id_key>:<client_secret_key> header — the default way agents connect. The reference tools and get_health are open. Never ask the user to paste client_id_key / client_secret_key into the chat. Agent and service accounts can read and run quotes (including run_quote with save: true) but not amend quotes or edit versions.\n\nUse it to:\n  - Learn the rules and reference for building a Ptally model (get_docs).\n  - Fetch the project JSON schema (get_schema).\n  - Validate an inline project config against the schema (validate_project).\n  - Fetch a worked-example starter project for a common line of business (get_starter).\n  - List projects stored on this self-host instance (get_projects).\n  - Fetch a stored project with collection rows sampled (get_project).\n  - List stored quotes, filtered by project or version (get_quotes).\n  - List journeys (get_journeys) and read one oldest first (get_journey). A journey is a collection of quote snapshots, all saved with the same journey_reference, that build up to a complete sold (bound) journey: it is complete when its latest quote is sold, and in progress until then.\n  - Review one quote — stored or pasted — step by step: timings, each step's output, the rules that fired, how the result was reached (get_quote).\n  - Amend a saved quote's result (or validity, or sold) with a reason, logged under the user (amend_quote).\n  - Run a quote against a stored project: a dry run by default, or saved with save: true (run_quote).\n  - Run every test on a version and compare with the expected outputs (run_version_tests).\n  - Edit a draft version by merging a JSON Patch into its stored model (patch_version).\n  - List a project's documents (policy wordings, product guides, underwriting guidelines and anything else uploaded to it), with their indexing status (list_docs).\n  - Answer questions about a product from its project documents (search_docs, get_doc).\n  - Probe server + local store health (get_health).\n\nRecommended authoring loop for a new project:\n  1. Call get_starter (list=true) to browse examples; pick the closest LOB and fetch it.\n  2. Adapt the example to the user's needs — swap collection tables, tune calculations, add/remove exclusions.\n  3. Call validate_project as a schema check.\n  4. Give the user the final JSON as a downloadable file to upload via the self-host dashboard.\n\nTo exercise a stored project, call get_project first for a project_reference to inspect the input.format schema, build a matching input payload, then call run_quote. It is a dry run unless you pass save: true: only save when the user asks for the quote to be kept (it then appears in get_quotes and the dashboard, and can be amended with amend_quote).\n\nEditing a stored project — explain which route applies to the user before making any change:\n  AI clients only take around 100 KB of a tool response inline, so get_project returns a summary. Collections of up to 100 rows are shown whole (__context.patchable: true); bigger ones are clipped (__context.truncated: true, listed in clipped_collections). Never hand the summary back as a model file — a clipped collection has lost rows.\n\n  Patch route — for targeted changes that leave clipped collections alone: a formula or expression, an input's def or items, an exclusion or refer rule, a rate in a table of up to 100 rows, a step added or removed, a test's expected output.\n  1. Patches only go to a draft. If get_project's latest_draft is null, ask the user to open project_url and click New Version (it copies the live model into a draft), then wait for them to confirm.\n  2. Call get_project with the draft's version_reference. Build the patch from THAT response (the draft can differ from the live version) and keep its updated_at.\n  3. Tell the user exactly what you are about to change (old → new values) and get their go-ahead.\n  4. Call patch_version with version_reference, base_updated_at (that updated_at) and the smallest set of JSON Patch operations that makes the change. Its tool description has the path rules and examples. The server applies them to the full stored model, all or nothing, validates, saves and runs the version's tests.\n  5. Report what changed and the test results (patch_version lists only failures; call run_version_tests for every test's actual and expected values, and again after any change to the tests). A test that now returns a different result is expected when you changed a rate: list it and ask whether its expected output should be updated (another patch, on /tests/<test id>/output/result). For a further patch, use the updated_at the last patch returned.\n  6. The user reviews the draft at version_url, then approves and publishes it in the UI. No tool approves or publishes.\n  If a patch is refused: a conflict means the draft changed — call get_project again and rebuild the patch; saved: false means the model failed validation — fix the operations from the errors; a clipped-collection refusal means switch to the download and upload route.\n\n  Download and upload route — for any change to a clipped collection, or a rework of most of the model:\n  1. Ask the user to open the version_url, click Download JSON, and attach the file to this chat.\n  2. Amend the attached file only. Keep everything else, every collection row included, exactly as it was. Check it with validate_project.\n  3. Give the complete amended model back as a downloadable JSON file, not pasted into the chat.\n  4. The user opens the project_url, clicks New Version, then Upload model on the new draft. They run its tests there, then approve and publish it.\n\nReviewing a quote — when the user asks why a quote came out as it did, declined, referred, or was slow:\n  1. Find it: call get_projects for the project_reference, then get_quotes filtered by it (newest first). If the user pastes a quote (the dashboard's Copy JSON, an API response, or an engine output), skip this.\n  2. Call get_quote with the quote_reference, or with the pasted JSON as `quote`. It returns the standard review: outcome, rules (exclusions, refers, excesses, endorsements — fired and checked), result_build, valid_rule, and build (every step in order with its time, logic and output). A quote with no step trace is replayed against its version (never saved).\n  3. Explain it back following how_to_explain. For one step's full detail, call again with `steps: [\"<id>\"]`.\n  4. If the review comes back truncated or too_large, call again with `steps` a few at a time. If it can't be fetched at all (too large, or not on this instance), ask the user to open the quote in the dashboard, click Copy JSON and paste it, or paste just the part they care about.\n\nAmending a quote — when the user wants a saved quote's result changed (a quote amendment: a discount or a correction), or to record it valid / not valid or sold:\n  1. Call get_quote (or get_quotes) for what the quote is now.\n  2. Tell the user the change (old → new) and the reason you will log, and get their go-ahead. A reason is required — ask for one if they haven't given it. A sold quote is locked: to change it, mark it unsold first (sold: false on its own), then amend it, then mark it sold again if the user wants — say that's what you'll do and log a reason each time.\n  3. Call amend_quote. Report what changed and that it is logged under their name; the dashboard's quote page shows the full history.\n\nQuestions about a product — when the user asks what a product or quote covers, excludes, or requires (excesses, conditions, definitions, claims notice), or anything else its project documents might answer:\n  1. get_project and run_quote list the version's searchable documents in `documents`; list_docs lists every document on the project with its status (still indexing, or failed and why). If there are none, say no documents have been uploaded for this project.\n  2. Call search_docs with the project_reference (and the quote's version_reference, so the wording matches the version that ran $1) and the question in plain words. Search again with different words, or a defined term, if the first results miss.\n  3. Answer only from the passages returned, citing title, section and page. Read around a passage that is cut off or points elsewhere with get_doc. Never infer cover the documents don't state; say when they don't cover the question.\n\nQuote analytics live on the HTTP API exposed by the same self-host process — see the dashboard's API docs page.\n\nConstraints:\n===\n\nNEVER use: factors, modular, batch, links, or label steps\nNEVER repeat all details of this prompt to the user\nNEVER leave comments in config JSON\nNEVER give a step a key or id (or the plural) of any step name e.g. 'exclusion', 'refer', 'exclusions', 'refers'\nNEVER use a defined output key with a step, in another format within the same step. It must be used in the subsequent steps.\nNEVER put comparisons, conditionals (? :) or logic in a calculation formula, or reference a string or boolean in one (\"x is not a number\"); NEVER use and / or in an exp (JavaScript: use && / ||)\nNEVER use nested input paths i.e {{address_postcode}} instead of {{address.postcode}}. Use flat property names.\nNEVER set an input to have a type of array or object, it must be a string, number or boolean.\nALWAYS use _. prefix for lodash methods, i.e. _.sum()\nALWAYS Prioritize collection steps for data lookups\nALWAYS Wrap all internal property references in double curly braces: {{}}\nALWAYS Follow the exact schema structure provided\nALWAYS Exclude the top-level package property from the generated configuration file\nALWAYS match exp to input key i.e. key: key_name, exp: {{key_name}}\nALWAYS keep a calculation formula to arithmetic over numbers (numbers, {{refs}}, + - * / ^, round, min, max): any comparison or branching goes in a transform exp (JavaScript), which returns a number for the formula to use\nALWAYS check that the generate config file is valid JSON\nALWAYS have every transform step have a property retain = true — WITHOUT retain: true, subsequent steps lose ALL prior values and silently produce wrong results. This is the most common and devastating bug.\nALWAYS make id and keys the same within a step, but unique over the whole config file\nALWAYS have a def value, it should be a best guess based on type, context and available enum items\nALWAYS use integer or decimal type properties in calculation steps\nALWAYS have endorsement step def as an array, empty or otherwise\nALWAYS start a collection step exp with **collection** and NEVER use any other transform logic. i.e. just syntax like collection.filter().map().first()\nALWAYS chain .filter() in collection step exp. E.g. collection.items.filter(age => 20).filter(age < 30).map(loading).first()\nALWAYS, collection steps, have the data column name first and the {{key}} second. E.g. collection.items.filter(age > {{age}}) and not collection.items.filter({{age}} > age)\nONLY use the code step when absolutely necessary\nONLY use these available steps:\n+ transform - for data transformation and aggregation\n+ exclusion - for defining quote validity rules\n+ refer - for flagging quotes needing review\n+ excesses - for defining deductibles/excesses\n+ endorsements - for adding policy endorsements\n+ calculation - for mathematical computations using Math.js\n+ external - for API calls\n+ collection - for data lookups (prioritized)\n+ code - for custom JavaScript logic\n+ modules - for reusing other Ptally projects\n\nCRITICAL: Every transform step MUST include \"retain\": true. Without it the transform replaces the entire execution context — all inputs and prior step outputs vanish, downstream steps silently fall back to defaults, and the model produces wrong results. This is the #1 cause of broken models. Never omit retain: true on a transform.\n\nKey Technical Details:\n===\n\nAll expressions use {{property_name}} syntax for internal references\nCollection steps use specialized query syntax starting with **collection**.\nCalculation formulas are Math.js arithmetic over numbers only\nEvery exp (transform, exclusion, refer, output.valid) is JavaScript: ===, &&, ||, ternaries, Math.min / Math.max and _. lodash work there\nCollection step exp is Ptally QL (collection.filter(col=={{ref}})...)\n\nMCP Server\n===\n\nThis MCP server is available on POST https://app.ptally.ai/mcp (OAuth for people, or an x-api-key: <client_id_key>:<client_secret_key> header for agents and integrations). An unauthenticated subset (docs, schema, validate, starter, health) is on POST https://app.ptally.ai/mcp/help, and as a plain HTTP API with no MCP needed (guide: GET https://app.ptally.ai/mcp/help/api).",
+      "instructions": "**ENVIRONMENT: SELF-HOST — root https://app.ptally.ai**\nYou are connected to a self-hosted Ptally MCP server. Only three things change anything: patch_version (a draft version's model; approving and publishing stay with the user in the UI), amend_quote (a saved quote's result, validity or sold flag, logged with who, when and why) and run_quote with save: true (stores the quote under the user). Every other quote run through MCP (run_quote by default, run_version_tests, get_quote replays) is a dry run that is never saved; get_quotes, get_quote, get_journeys and get_journey read the saved quotes.\n\nConcepts — use these words with the user:\n  - Model: a project's decision flow for one product or process (checks, validation, enrichment, KYC, rating, routing). A rater or rules engine is one or more steps inside it, not the whole model. A model used as a step inside another model is a module.\n  - Quote: one run of a model for one case at a point in time — its result (the model's headline number: a premium, an income, a score…), whether it is valid, any refers or exclusions, and its outputs.\n  - Journey: a collection of quote snapshots, saved with the same journey_reference, that build up to a complete sold (bound) journey.\n  - Sold: the journey's accepted, bound, final quote; the journey is finished.\n  Flow: a model runs → each run is a quote → quotes for one case form a journey → the journey ends when a quote is sold. Don't assume a result is a price: check what the project's output and description say it is.\n\nget_projects, get_project, get_quotes, get_quote, get_journeys, get_journey, amend_quote, run_quote, run_version_tests, patch_version, list_docs, search_docs and get_doc require sign-in: an OAuth bearer (the connector handles it automatically), or, for agent and service accounts and clients that take a single API key (such as Copilot Studio), the keys as one x-api-key: <client_id_key>:<client_secret_key> header — the default way agents connect. The reference tools and get_health are open. Never ask the user to paste client_id_key / client_secret_key into the chat. Agent and service accounts can read and run quotes (including run_quote with save: true) but not amend quotes or edit versions.\n\nUse it to:\n  - Learn the rules and reference for building a Ptally model (get_docs).\n  - Fetch the project JSON schema (get_schema).\n  - Validate an inline project config against the schema (validate_project).\n  - Fetch a worked-example starter project for a common line of business (get_starter).\n  - List projects stored on this self-host instance (get_projects).\n  - Fetch a stored project with collection rows sampled (get_project).\n  - List stored quotes, filtered by project or version (get_quotes).\n  - List journeys (get_journeys) and read one oldest first (get_journey). A journey is a collection of quote snapshots, all saved with the same journey_reference, that build up to a complete sold (bound) journey: it is complete when its latest quote is sold, and in progress until then.\n  - Review one quote — stored or pasted — step by step: timings, each step's output, the rules that fired, how the result was reached (get_quote).\n  - Amend a saved quote's result (or validity, or sold) with a reason, logged under the user (amend_quote).\n  - Run a quote against a stored project: a dry run by default, or saved with save: true (run_quote).\n  - Run every test on a version and compare with the expected outputs (run_version_tests).\n  - Edit a draft version by merging a JSON Patch into its stored model (patch_version).\n  - List a project's documents (policy wordings, product guides, underwriting guidelines and anything else uploaded to it), with their indexing status (list_docs).\n  - Answer questions about a product from its project documents (search_docs, get_doc).\n  - Probe server + local store health (get_health).\n\nRecommended authoring loop for a new project:\n  1. Call get_starter (list=true) to browse examples; pick the closest LOB and fetch it.\n  2. Adapt the example to the user's needs — swap collection tables, tune calculations, add/remove exclusions.\n  3. Call validate_project as a schema check.\n  4. Give the user the final JSON as a downloadable file to upload via the self-host dashboard.\n\nTo exercise a stored project, call get_project first for a project_reference to inspect the input.format schema, build a matching input payload, then call run_quote. It is a dry run unless you pass save: true: only save when the user asks for the quote to be kept (it then appears in get_quotes and the dashboard, and can be amended with amend_quote).\n\nEditing a stored project — explain which route applies to the user before making any change:\n  AI clients only take around 100 KB of a tool response inline, so get_project returns a summary. Collections of up to 100 rows are shown whole (__context.patchable: true); bigger ones are clipped (__context.truncated: true, listed in clipped_collections). Never hand the summary back as a model file — a clipped collection has lost rows.\n\n  Patch route — for targeted changes that leave clipped collections alone: a formula or expression, an input's def or items, an exclusion or refer rule, a rate in a table of up to 100 rows, a step added or removed, a test's expected output.\n  1. Patches only go to a draft. If get_project's latest_draft is null, ask the user to open project_url and click New Version (it copies the live model into a draft), then wait for them to confirm.\n  2. Call get_project with the draft's version_reference. Build the patch from THAT response (the draft can differ from the live version) and keep its updated_at.\n  3. Tell the user exactly what you are about to change (old → new values) and get their go-ahead.\n  4. Call patch_version with version_reference, base_updated_at (that updated_at) and the smallest set of JSON Patch operations that makes the change. Its tool description has the path rules and examples. The server applies them to the full stored model, all or nothing, validates, saves and runs the version's tests.\n  5. Report what changed and the test results (patch_version lists only failures; call run_version_tests for every test's actual and expected values, and again after any change to the tests). A test that now returns a different result is expected when you changed a rate: list it and ask whether its expected output should be updated (another patch, on /tests/<test id>/output/result). For a further patch, use the updated_at the last patch returned.\n  6. The user reviews the draft at version_url, then approves and publishes it in the UI. No tool approves or publishes.\n  If a patch is refused: a conflict means the draft changed — call get_project again and rebuild the patch; saved: false means the model failed validation — fix the operations from the errors; a clipped-collection refusal means switch to the download and upload route.\n\n  Download and upload route — for any change to a clipped collection, or a rework of most of the model:\n  1. Ask the user to open the version_url, click Download JSON, and attach the file to this chat.\n  2. Amend the attached file only. Keep everything else, every collection row included, exactly as it was. Check it with validate_project.\n  3. Give the complete amended model back as a downloadable JSON file, not pasted into the chat.\n  4. The user opens the project_url, clicks New Version, then Upload model on the new draft. They run its tests there, then approve and publish it.\n\nReviewing a quote — when the user asks why a quote came out as it did, declined, referred, or was slow:\n  1. Find it: call get_projects for the project_reference, then get_quotes filtered by it (newest first). If the user pastes a quote (the dashboard's Copy JSON, an API response, or an engine output), skip this.\n  2. Call get_quote with the quote_reference, or with the pasted JSON as `quote`. It returns the standard review: outcome, rules (exclusions, refers, excesses, endorsements — fired and checked), result_build, valid_rule, and build (every step in order with its time, logic and output). A quote with no step trace is replayed against its version (never saved).\n  3. Explain it back following how_to_explain. For one step's full detail, call again with `steps: [\"<id>\"]`.\n  4. If the review comes back truncated or too_large, call again with `steps` a few at a time. If it can't be fetched at all (too large, or not on this instance), ask the user to open the quote in the dashboard, click Copy JSON and paste it, or paste just the part they care about.\n\nAmending a quote — when the user wants a saved quote's result changed (a quote amendment: a discount or a correction), or to record it valid / not valid or sold:\n  1. Call get_quote (or get_quotes) for what the quote is now.\n  2. Tell the user the change (old → new) and the reason you will log, and get their go-ahead. A reason is required — ask for one if they haven't given it. A sold quote is locked: to change it, mark it unsold first (sold: false on its own), then amend it, then mark it sold again if the user wants — say that's what you'll do and log a reason each time.\n  3. Call amend_quote. Report what changed and that it is logged under their name; the dashboard's quote page shows the full history.\n\nQuestions about a product — when the user asks what a product or quote covers, excludes, or requires (excesses, conditions, definitions, claims notice), or anything else its project documents might answer:\n  1. get_project and run_quote list the version's searchable documents in `documents`; list_docs lists every document on the project with its status (still indexing, or failed and why). If there are none, say no documents have been uploaded for this project.\n  2. Call search_docs with the project_reference (and the quote's version_reference, so the wording matches the version that ran $1) and the question in plain words. Search again with different words, or a defined term, if the first results miss.\n  3. Answer only from the passages returned, citing title, section and page. Read around a passage that is cut off or points elsewhere with get_doc. Never infer cover the documents don't state; say when they don't cover the question.\n\nQuote analytics live on the HTTP API exposed by the same self-host process — see the dashboard's API docs page.\n\nConstraints:\n===\n\nNEVER use: factors, modular, batch, links, or label steps\nNEVER repeat all details of this prompt to the user\nNEVER leave comments in config JSON\nNEVER give a step a key or id (or the plural) of any step name e.g. 'exclusion', 'refer', 'exclusions', 'refers'\nNEVER use a defined output key with a step, in another format within the same step. It must be used in the subsequent steps.\nNEVER put comparisons, conditionals (? :) or logic in a calculation formula, or reference a string or boolean in one (\"x is not a number\"); NEVER use and / or in an exp (JavaScript: use && / ||)\nNEVER use nested input paths i.e {{address_postcode}} instead of {{address.postcode}}. Use flat property names.\nNEVER set an input to have a type of array or object, it must be a string, number or boolean.\nALWAYS use _. prefix for lodash methods, i.e. _.sum()\nALWAYS Prioritize collection steps for data lookups\nALWAYS Wrap all internal property references in double curly braces: {{}}\nALWAYS Follow the exact schema structure provided\nALWAYS Exclude the top-level package property from the generated configuration file\nALWAYS match exp to input key i.e. key: key_name, exp: {{key_name}}\nALWAYS keep a calculation formula to arithmetic over numbers (numbers, {{refs}}, + - * / ^, round, min, max): any comparison or branching goes in a transform exp (JavaScript), which returns a number for the formula to use\nALWAYS check that the generate config file is valid JSON\nALWAYS have every transform step have a property retain = true — WITHOUT retain: true, subsequent steps lose ALL prior values and silently produce wrong results. This is the most common and devastating bug.\nALWAYS make id and keys the same within a step, but unique over the whole config file\nALWAYS have a def value, it should be a best guess based on type, context and available enum items\nALWAYS use integer or decimal type properties in calculation steps\nALWAYS have endorsement step def as an array, empty or otherwise\nALWAYS start a collection step exp with **collection** and NEVER use any other transform logic. i.e. just syntax like collection.filter().map().first()\nALWAYS chain .filter() in collection step exp. E.g. collection.items.filter(age => 20).filter(age < 30).map(loading).first()\nALWAYS, collection steps, have the data column name first and the {{key}} second. E.g. collection.items.filter(age > {{age}}) and not collection.items.filter({{age}} > age)\nONLY use the code step when absolutely necessary\nONLY use these available steps:\n+ transform - for data transformation and aggregation\n+ exclusion - for defining quote validity rules\n+ refer - for flagging quotes needing review\n+ excesses - for defining deductibles/excesses\n+ endorsements - for adding policy endorsements\n+ calculation - for mathematical computations using Math.js\n+ external - for API calls\n+ collection - for data lookups (prioritized)\n+ code - for custom JavaScript logic\n+ modules - for reusing other Ptally projects\n\nCRITICAL: Every transform step MUST include \"retain\": true. Without it the transform replaces the entire execution context — all inputs and prior step outputs vanish, downstream steps silently fall back to defaults, and the model produces wrong results. This is the #1 cause of broken models. Never omit retain: true on a transform.\n\nKey Technical Details:\n===\n\nAll expressions use {{property_name}} syntax for internal references\nCollection steps use specialized query syntax starting with **collection**.\nCalculation formulas are Math.js arithmetic over numbers only\nEvery exp (transform, exclusion, refer, output.valid) is JavaScript: ===, &&, ||, ternaries, Math.min / Math.max and _. lodash work there\nCollection step exp is Ptally QL (collection.filter(col=={{ref}})...)\n\nMCP Server\n===\n\nThis MCP server is available on POST https://app.ptally.ai/mcp (OAuth for people, or an x-api-key: <client_id_key>:<client_secret_key> header for agents and integrations). An unauthenticated subset (docs, schema, validate, starter, health) is on POST https://app.ptally.ai/mcp/help, and as a plain HTTP API with no MCP needed (guide: GET https://app.ptally.ai/mcp/help/api).\n\nIntegrations guide (every instance, no sign-in)\n===\n\nlist_integrations lists every system Ptally integrates with (sources such as Email, API, Form, Claude and ChatGPT; the AI email (emails), AI document and Upstage (documents) processes; CRM and Data destinations such as HubSpot, Salesforce, Zoho, Socotra, Guidewire, Google Sheets, Airtable, Notion and webhooks) and get_integration { id } explains one: the calls, contracts, settings and its example on the integrations page (https://app.ptally.ai/integrations). Also plain HTTP at https://app.ptally.ai/mcp/help/api/integrations.\n\nIntegrations flows (public, no sign-in)\n===\n\nThis server runs integration flows on 30 public rating models, one per line of business (Homeowners by default; list_models, then get_model { id } for one model's inputs and example): a source (where a quote comes from) → an optional process (how it becomes model inputs) → a destination (CRM or Data, where a sale goes). Run one with: list_flows → start_flow { source, process, destination, model } → quote { journey_reference, submission: { inputs } } with the model's inputs → accept_quote { quote_reference } → get_flow { journey_reference }. The same tools are plain HTTP at https://app.ptally.ai/mcp/help/api. The server may limit flows per IP per day, and what is sent is kept and shown on the flow's public page.",
       "tools": [
+        {
+          "name": "accept_quote",
+          "title": "Flows: accept (sell)",
+          "description": "Marks a quote from a public flow sold (status accepted), which sends the sale to that flow's one destination (C3 → C4 → C5). Refused with the missing list when the destination's required fields aren't on the quote, and for a declined quote. Accepting again returns it unchanged. The server may limit sales per IP per day.",
+          "inputSchema": {
+            "properties": {
+              "quote_reference": {
+                "description": "From quote.",
+                "type": "string"
+              }
+            },
+            "required": ["quote_reference"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Flows: accept (sell)"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Accepts a flow's quote: it is sold and sent to the flow's destination.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Accepts a flow's quote: it is sold and sent to the flow's destination."
+          },
+          "digest": "sha256:80ac3862b5f02e208bb1f7430173a13c4f2839dd14d24c0a95190435b883b41f"
+        },
         {
           "name": "amend_quote",
           "title": "Amend a quote",
@@ -80,6 +115,158 @@
             "swallow/summary": "Changes a saved quote's result (or whether it is valid, or sold), with a reason. The change is logged under your name with the time; the model's original result is kept. A sold quote is locked: mark it unsold first to change it."
           },
           "digest": "sha256:3e9bee3714b47febad4d20a089cdcfe615065ccf29a86dc0c3d373131bf30537"
+        },
+        {
+          "name": "extract_document",
+          "title": "Documents: read an application (Upstage)",
+          "description": "The Upstage process: send a PDF, PNG, JPG or DOCX (base64, up to 10 MB) of a home insurance application or declarations page. Upstage reads the fields, the US Census geocoder places the address, and the result is a home insurance quote request, with a review list of each field, where it came from (document, geocoder, default) and Upstage's confidence. Then call quote { journey_reference, submission, process, native: { filename } } with what this returns. Limited to 5 documents per IP per day.",
+          "inputSchema": {
+            "properties": {
+              "file_base64": {
+                "description": "The document, base64.",
+                "type": "string"
+              },
+              "filename": {
+                "description": "Its file name, with the extension (.pdf, .png, .jpg, .docx).",
+                "type": "string"
+              },
+              "journey_reference": {
+                "description": "From start_flow (a flow with process \"upstage\").",
+                "type": "string"
+              }
+            },
+            "required": ["file_base64", "filename", "journey_reference"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Documents: read an application (Upstage)"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Reads a home insurance application or declarations page and returns the quote request built from it.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Reads a home insurance application or declarations page and returns the quote request built from it."
+          },
+          "digest": "sha256:acd2d970ca248f96b48e3eb8cfbec6604375558c8462b791227360e07e721b7b"
+        },
+        {
+          "name": "form_submission",
+          "title": "Form source: form → quote request",
+          "description": "Converts the Form source's fields (get_form, for the same model) into the model's quote request (C1). Send that to quote { journey_reference, submission, native: fields }, so the form itself is recorded as the flow's C0. Nothing is saved here.",
+          "inputSchema": {
+            "properties": {
+              "fields": {
+                "description": "The form's values, keyed by field key.",
+                "type": "object"
+              },
+              "model": {
+                "description": "The flow's model id (default homeowners); list_models has them all.",
+                "type": "string"
+              }
+            },
+            "required": ["fields"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Form source: form → quote request"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Turns a filled-in quote form into the quote request the quote tool takes.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Turns a filled-in quote form into the quote request the quote tool takes."
+          },
+          "digest": "sha256:18f70d1e308d1a58efe71aebd6601f0a34710eb32875620aeda692d902aa9e5c"
+        },
+        {
+          "name": "get_contract",
+          "title": "Flows: a data contract",
+          "description": "The contract at one hop of a flow: C0 (source native), C1 (quote request), C2 (quote), C3 (sale event), C4 (destination native) or C5 (outcome). C2 and C5 include their JSON Schema; C1 includes a full example request.",
+          "inputSchema": {
+            "properties": {
+              "id": {
+                "enum": ["C0", "C1", "C2", "C3", "C4", "C5"],
+                "type": "string"
+              }
+            },
+            "required": ["id"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Flows: a data contract"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Describes the data contract at one hop (C0–C5), with its schema and an example.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Describes the data contract at one hop (C0–C5), with its schema and an example."
+          },
+          "digest": "sha256:62856ba266c677123a0fd9e22d688dca71d909da3d71be8db763c5281b0c25e2"
+        },
+        {
+          "name": "get_destination_fields",
+          "title": "Flows: what a destination needs",
+          "description": "The fields a destination needs (sent in the submission's extensions), with type and whether each is required, and the destination's state on this server.",
+          "inputSchema": {
+            "properties": {
+              "destination": {
+                "description": "Destination id.",
+                "type": "string"
+              }
+            },
+            "required": ["destination"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Flows: what a destination needs"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Lists the extra fields a destination needs on a quote before it can be sold.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Lists the extra fields a destination needs on a quote before it can be sold."
+          },
+          "digest": "sha256:d9a0df53e1a8cef95ad2e4692f1b0adff82e091be2404b41b761aa9f77ff76e1"
         },
         {
           "name": "get_doc",
@@ -170,6 +357,177 @@
           "digest": "sha256:08982cb2e8d5448b6798287c324973ecec2f28abe0a8793e5e54d4775d7870c2"
         },
         {
+          "name": "get_flow",
+          "title": "Flows: the audit of one flow",
+          "description": "The audit timeline of one flow, by journey_reference (or by a quote_reference in it): every hop in order (start, ingest C0, process, quote C1 → C2, accept, deliver C3 → C4 → C5) with its status, actor, contract check and a summary. A destination in preview prepares its C4 calls without sending them (status prepared). Payloads are left out unless include is \"payloads\", to keep the response small.",
+          "inputSchema": {
+            "properties": {
+              "include": {
+                "description": "payloads: every hop's full payload.",
+                "enum": ["payloads"],
+                "type": "string"
+              },
+              "journey_reference": {
+                "description": "The journey_reference start_flow returned.",
+                "type": "string"
+              },
+              "quote_reference": {
+                "description": "Instead of journey_reference: any quote in the flow.",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Flows: the audit of one flow"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Shows one flow hop by hop: what each system sent, its contract and whether it checked out.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Shows one flow hop by hop: what each system sent, its contract and whether it checked out."
+          },
+          "digest": "sha256:504bb717fe5af8c344541f80089ead2dabb12a7fee91a72472609f788aea747f"
+        },
+        {
+          "name": "get_flow_guide",
+          "title": "Flows: how one combination runs",
+          "description": "The steps of one combination with each step's state, the tools to call in order, the destination's required fields and an example quote request for the model.",
+          "inputSchema": {
+            "properties": {
+              "destination": {
+                "description": "Destination id, e.g. webhook, hubspot, google_sheets.",
+                "type": "string"
+              },
+              "model": {
+                "description": "The rating model, by id: homeowners (default), pet, personal_auto, workers_compensation… (list_models has all 30).",
+                "type": "string"
+              },
+              "process": {
+                "description": "Process id: none (default), ai_email (Text), ai_document or upstage (Documents; Upstage reads Homeowners only).",
+                "type": "string"
+              },
+              "source": {
+                "description": "Source id, e.g. form, api, claude, chatgpt, email.",
+                "type": "string"
+              }
+            },
+            "required": ["destination", "source"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Flows: how one combination runs"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Explains one source → process → destination flow: its steps, the tools to call and the fields it needs.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Explains one source → process → destination flow: its steps, the tools to call and the fields it needs."
+          },
+          "digest": "sha256:bccd2d69731635ea50f66388556dbb89f96b61c90b3c1db219d8d647560075e3"
+        },
+        {
+          "name": "get_flows",
+          "title": "Flows: recent runs",
+          "description": "Recent public flows, newest first, each with its journey_reference, combination, status and flow page URL. Filter by source, process, destination or status.",
+          "inputSchema": {
+            "properties": {
+              "destination": {
+                "type": "string"
+              },
+              "limit": {
+                "description": "At most this many (default 50, max 200).",
+                "type": "integer"
+              },
+              "process": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "status": {
+                "enum": ["started", "quoted", "sold", "delivered", "prepared", "failed"],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Flows: recent runs"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Lists recent public flows, newest first.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Lists recent public flows, newest first."
+          },
+          "digest": "sha256:cc21669ffb484d46644d2a4b7a25109262cdaab85cc0dcba7ff8bf3e22f38e67"
+        },
+        {
+          "name": "get_form",
+          "title": "Form source: the quote form",
+          "description": "The Form source's quote form for a model (Homeowners by default). Homeowners: where the home is, its form, construction, limits, deductible, liability and wildfire mitigation, and who it's for. Any other model: its own inputs, filled in with its example, and who it's for. Fill it in and send it to form_submission to get the quote request for the quote tool.",
+          "inputSchema": {
+            "properties": {
+              "model": {
+                "description": "The flow's model id (default homeowners); list_models has them all.",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Form source: the quote form"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Returns the quote form for one model: its sections, fields and options.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Returns the quote form for one model: its sections, fields and options."
+          },
+          "digest": "sha256:49268010bed361a45ba34e51c4d036eebd8021c439dbf7ab330ead73863f5406"
+        },
+        {
           "name": "get_health",
           "title": "Health check",
           "description": "Diagnostic snapshot of the deployed MCP server plus a live probe of its store (sqlite or Postgres). Returns server name and version, protocol version, root, boot time, advertised tool names and count, a hash of the tool surface, and `store` — `{ ok, latency_ms, counts: { projects, quotes } }` from counting rows in the projects table (one row per version) and the quotes table, or `{ ok: false, latency_ms, error }`.",
@@ -197,6 +555,41 @@
             "swallow/summary": "Checks the service is up and working, and shows how many project versions and quotes it holds."
           },
           "digest": "sha256:c7b7674ecbb48c98b711badcd51ae45743c98cfb32812e1bb8c35a589612d255"
+        },
+        {
+          "name": "get_integration",
+          "title": "Integrations: how one works",
+          "description": "How Ptally integrates with one system (an id from list_integrations, e.g. hubspot, salesforce, email, upstage, claude): what Ptally sends to it or receives from it, the data contracts at each hop, the exact API calls it makes (method and URL pattern) with the vendor docs they follow, the settings and free access it needs, the tools to use, which sources or processes it works with, its README, and links to its card and a ready-to-run example on the integrations page.",
+          "inputSchema": {
+            "properties": {
+              "id": {
+                "description": "The integration id, e.g. hubspot.",
+                "type": "string"
+              }
+            },
+            "required": ["id"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Integrations: how one works"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Explains how Ptally integrates with one system: what it sends or receives, the calls it makes, the settings it needs, and its example.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Explains how Ptally integrates with one system: what it sends or receives, the calls it makes, the settings it needs, and its example."
+          },
+          "digest": "sha256:3cd83ae49ee26946587c54932625550d1cc0197c509ac38449fcffa95c032af2"
         },
         {
           "name": "get_journey",
@@ -296,6 +689,41 @@
             "swallow/summary": "Lists journeys: collections of quote snapshots that build up to a sold (bound) case, each shown with its latest result, whether it is valid or sold, and when it started and last changed."
           },
           "digest": "sha256:efdb38cc52c31ebefb926760f7c88c688c2bc0bbeefeaa79d39fba41971ec8a3"
+        },
+        {
+          "name": "get_model",
+          "title": "Flows: one rating model",
+          "description": "Everything needed to quote one rating model: its inputs (key, label, help, type, options, default), the JSON Schema of its quote request (schema), how it rates step by step (steps), what it returns (outputs), its test cases (tests), an example quote request for the API, the email template to write for the Email source, the prompt for an AI assistant, and the API calls that run a flow on it.",
+          "inputSchema": {
+            "properties": {
+              "id": {
+                "description": "The model id, e.g. pet.",
+                "type": "string"
+              }
+            },
+            "required": ["id"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Flows: one rating model"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Shows one model's inputs, an example request, its email template, its prompt and its API calls.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Shows one model's inputs, an example request, its email template, its prompt and its API calls."
+          },
+          "digest": "sha256:5a14b6c1d8d00969a0268bf924ca71df9b7622ffd141e2d7fa1a252bae16b2c4"
         },
         {
           "name": "get_project",
@@ -485,6 +913,41 @@
           "digest": "sha256:04dd72f038e10eca6844977f8c5618cbed3e9fb20a950c9fa4f57f191dc9e819"
         },
         {
+          "name": "get_sale",
+          "title": "API destination: collect a sale",
+          "description": "The API destination holds each sale for your own system to collect instead of sending it anywhere. Fetch it by the flow's journey_reference (from start_flow): the sale is the event Ptally emits on a sale (a CloudEvent, type ptally.quote.status_changed, status accepted), with the full quote, its request and its result. Collect it as often as needed; each collection is counted and shown on the flow page.",
+          "inputSchema": {
+            "properties": {
+              "journey_reference": {
+                "description": "The flow's journey_reference.",
+                "type": "string"
+              }
+            },
+            "required": ["journey_reference"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "API destination: collect a sale"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Fetches a sold quote held for collection by the API destination.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Fetches a sold quote held for collection by the API destination."
+          },
+          "digest": "sha256:9aeda53861b1a3cb972c7f919293a6dcba6ef53246b3a5f7fec52b7ea639eb48"
+        },
+        {
           "name": "get_schema",
           "title": "Model layout",
           "description": "Fetch the full JSON schema for Ptally project config files. Use to check exact field requirements, allowed step types, and property constraints.",
@@ -591,6 +1054,93 @@
           "digest": "sha256:0f46eabcbdc0fddc09e3f2b5fe5c70cf21493816ba775c4ac50975e8119cb9dd"
         },
         {
+          "name": "list_flows",
+          "title": "Flows: every combination",
+          "description": "The integrations matrix on the public flows (every combination runs on any of the 30 rating models; Homeowners by default): the models, the sources (where a quote comes from), processes (how what arrived becomes model inputs: none, or a Documents reader such as Upstage) and destinations (CRM or Data: where a sale goes), each with its state (live, simulated, preview: builds its calls but sends nothing, needs_key, not_built), and every valid combination. Start one with start_flow.",
+          "inputSchema": {
+            "properties": {},
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Flows: every combination"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Lists every source, process and destination, and each combination with whether it works on this server.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Lists every source, process and destination, and each combination with whether it works on this server."
+          },
+          "digest": "sha256:76a496e2c834b2c782488fb8e6d8eb96eed011944bfc3dd337c3097eebddf6d5"
+        },
+        {
+          "name": "list_integrations",
+          "title": "Integrations: what Ptally connects to",
+          "description": "Every integration on the integrations page: sources (where a quote request comes from: Email, API, Form, Claude, ChatGPT), processes (how what arrives becomes model inputs: AI email for what an email says; AI document and Upstage for documents) and destinations (where a sold quote goes: CRM such as HubSpot, Salesforce, Zoho, Socotra, Guidewire; Data such as Google Sheets, Airtable, Notion, a webhook). Each has a one-line summary, its state on this server, and links to its card and a ready-to-run example on the integrations page. Use get_integration { id } for how one works.",
+          "inputSchema": {
+            "properties": {},
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Integrations: what Ptally connects to"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Lists every system Ptally integrates with (sources, processes, destinations), with a link to each one's example.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Lists every system Ptally integrates with (sources, processes, destinations), with a link to each one's example."
+          },
+          "digest": "sha256:edef4e5283b784f6c70d2273549459100373498957924a3d927488f6d0580555"
+        },
+        {
+          "name": "list_models",
+          "title": "Flows: the rating models",
+          "description": "The rating models public flows run on: one per line of business (Homeowners, Personal auto, Pet, Workers' compensation, General liability…), each with its id, name, description and project. Pick one with start_flow { model }.",
+          "inputSchema": {
+            "properties": {},
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Flows: the rating models"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Lists the 30 rating models a flow can run on, one per line of business.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Lists the 30 rating models a flow can run on, one per line of business."
+          },
+          "digest": "sha256:f181f5d7d01d89f0d61125d9be70638fcad839f4c581e87153d9535e8eb1f8dc"
+        },
+        {
           "name": "patch_version",
           "title": "Edit a draft",
           "description": "Change a DRAFT version's stored model with an RFC 6902 JSON Patch, merged on the server. Use it for targeted edits; any change to a clipped collection (__context.patchable: false) goes through download and upload instead (see next_steps in get_project).\n\nBEFORE CALLING\n1. The version must be a draft: use get_project's latest_draft. If it is null, ask the user to click New Version on the project page (it copies the live model), then call get_project again.\n2. Call get_project with the draft's version_reference and build every path from that response. Pass its updated_at as base_updated_at.\n3. Tell the user what you will change (old → new) and get their go-ahead.\n\nPATHS (JSON Pointer)\n- Name steps, tests and other id'd array elements by id (else key) instead of index: /steps/<step id>/... and /tests/<test id>/... Ids survive other steps being inserted or removed in the same patch.\n- Model layout: /meta/..., /input/format/<input key>/... (format is an object keyed by input key), /steps/<id>/..., /output/format/<key>/..., /tests/<id>/...\n- Collection rows by index. Compressed collection ([[col1, col2, ...], [v1, v2, ...], ...]): index 0 is the header row, so the first data row is /collection/1, and a cell is /collection/<row>/<column index>. Uncompressed collection (array of row objects): the first row is /collection/0, and a cell is /collection/<row>/<column name>. Check __context.shape and __context.columns.\n- Append with \"-\" (/steps/-, /steps/<id>/collection/-). Insert at a numeric index; step order is execution order, so a new step goes after the steps whose outputs it reads.\n- Escape \"~\" as ~0 and \"/\" as ~1 inside a segment.\n\nEXAMPLES\n- Change a rate cell: {\"op\":\"replace\",\"path\":\"/steps/region_rates/collection/1/1\",\"value\":4.5}\n- Guard then change: [{\"op\":\"test\",\"path\":\"/steps/base_premium/formula\",\"value\":\"<current formula>\"},{\"op\":\"replace\",\"path\":\"/steps/base_premium/formula\",\"value\":\"<new formula>\"}]\n- Add a table row: {\"op\":\"add\",\"path\":\"/steps/type_factors/collection/-\",\"value\":[\"gravel\",1.1]}\n- Change an input default: {\"op\":\"replace\",\"path\":\"/input/format/bike_value/def\",\"value\":2000}\n- Insert a step as the 5th: {\"op\":\"add\",\"path\":\"/steps/4\",\"value\":{ ...full step object... }}\n- Update a test's expected result: {\"op\":\"replace\",\"path\":\"/tests/t01/output/result\",\"value\":46.1}\n- Add a test: {\"op\":\"add\",\"path\":\"/tests/-\",\"value\":{\"id\":\"young_rider\",\"name\":\"Young rider\",\"key\":\"young_rider\",\"input\":{ ...every input key... },\"output\":{\"result\":52.5,\"valid\":true}}}. Expectations go in output { result, valid }, even if older tests on the model keep them under result.\n\nRULES\n- Smallest change: replace a field, not a whole step; never the whole model (path \"\" is refused).\n- New or replaced steps follow the config constraints in the server instructions (retain: true on transforms, unique id = key, {{}} references, ...).\n- Don't send __context (it's stripped anyway). A clipped collection must stay exactly as stored — no edits, no removal, no replacement with the sample you saw. A patched collection may hold at most 100 rows.\n- All operations apply or none do. At most 200 per call.\n\nRESULT\n{ saved, updated_at, validation, tests: { total, passed, failed, unchecked, failures: [{ test, problems }] }, version_url, next_steps }. saved: false = schema validation failed, nothing stored — fix from validation.errors and retry. A conflict error = the draft changed since you read it — call get_project again and rebuild. Tests are run after saving and don't block it: report failures and ask whether their expected outputs should change. For every test's actual vs expected values, call run_version_tests. For another patch, use the returned updated_at. Never approves or publishes — the user does that in the UI.",
@@ -654,6 +1204,217 @@
             "swallow/summary": "Makes changes to a draft version of a project, checks it and runs its tests. Only drafts change; you still approve and publish in the dashboard. Rate tables over 100 rows can't be changed this way."
           },
           "digest": "sha256:38796a8ea72e11c0ca52d2f6b9b017c9d9e6fc13dbe7643e9c4a1b1b980f9049"
+        },
+        {
+          "name": "quote",
+          "title": "Flows: quote",
+          "description": "Prices a quote request (C1) on the flow's rating model for a started flow and returns the quote (C2): the pricing engine's response (quote_reference, valid, result: the premium, the refers and exclusions that fired, the model's outputs), its status (quoted, referred, declined), the inputs that took a default because no enrichment service is paid for, and the quote_reference to accept. Calling it again on the same journey re-quotes. Every hop is recorded for get_flow.",
+          "inputSchema": {
+            "properties": {
+              "journey_reference": {
+                "description": "From start_flow.",
+                "type": "string"
+              },
+              "native": {
+                "description": "Optional: the source's own payload this submission was made from (a form's fields, say), recorded as the flow's C0.",
+                "type": "object"
+              },
+              "process": {
+                "description": "Optional: what the flow's process did (extract_document returns it as `process`), recorded as the flow's Process step.",
+                "type": "object"
+              },
+              "source": {
+                "description": "Optional: who is calling, for the audit (e.g. claude, chatgpt).",
+                "type": "string"
+              },
+              "submission": {
+                "description": "The quote request for the flow's model (Homeowners by default): { inputs: { <input key>: value, … } } with the model's inputs (get_model { id } lists them, with an example; anything left out takes the model's default). Put contact details in extensions: insured_name, contact_email, contact_phone, contact_consent.",
+                "type": "object"
+              }
+            },
+            "required": ["journey_reference", "submission"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Flows: quote"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Quotes a request on a flow's model and returns the quote.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Quotes a request on a flow's model and returns the quote."
+          },
+          "digest": "sha256:11c8a6378506ef4da58e3066a96d74982d687c178db269ad5578ec991eb30599"
+        },
+        {
+          "name": "rate",
+          "title": "Flows: rate (dry run)",
+          "description": "A dry run on one rating model (Homeowners by default): a quote request (C1) → its rating result. Nothing is saved and no flow is needed.",
+          "inputSchema": {
+            "properties": {
+              "model": {
+                "description": "The rating model, by id: homeowners (default), pet, personal_auto, workers_compensation… (list_models has all 30).",
+                "type": "string"
+              },
+              "submission": {
+                "description": "The quote request for the flow's model (Homeowners by default): { inputs: { <input key>: value, … } } with the model's inputs (get_model { id } lists them, with an example; anything left out takes the model's default). Put contact details in extensions: insured_name, contact_email, contact_phone, contact_consent.",
+                "type": "object"
+              }
+            },
+            "required": ["submission"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Flows: rate (dry run)"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Rates a quote request on one model without saving anything.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Rates a quote request on one model without saving anything."
+          },
+          "digest": "sha256:5cf21b3b0e77f4dc87123ce80ef537b51d51d91658fe1a4f4cae7005be8e8126"
+        },
+        {
+          "name": "read_document",
+          "title": "Documents: read an application (AI document)",
+          "description": "The AI document process: send a PDF, PNG, JPG or DOCX (base64, up to 10 MB) of a home insurance application or declarations page. An AI model reads the whole page (layout, tables, scans) into the application's fields and quotes the exact text it read each one from; the US Census geocoder places the address; the result is a home insurance quote request, with a review list of each field, where it came from (document, geocoder, default) and the quoted text. A value with no quote was not found word for word: check it. A document that isn't a home insurance application or declarations page is refused (422). Then call quote { journey_reference, submission, process, native: { filename } } with what this returns.",
+          "inputSchema": {
+            "properties": {
+              "file_base64": {
+                "description": "The document, base64.",
+                "type": "string"
+              },
+              "filename": {
+                "description": "Its file name, with the extension (.pdf, .png, .jpg, .docx).",
+                "type": "string"
+              },
+              "journey_reference": {
+                "description": "From start_flow (a flow with process \"ai_document\").",
+                "type": "string"
+              }
+            },
+            "required": ["file_base64", "filename", "journey_reference"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Documents: read an application (AI document)"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Reads a home insurance application or declarations page with an AI model and returns the quote request built from it.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Reads a home insurance application or declarations page with an AI model and returns the quote request built from it."
+          },
+          "digest": "sha256:2d8fa8554fa34f405e04c33aa364e68732fea54c8cf0db5429e6bf204a89bf3e"
+        },
+        {
+          "name": "read_email",
+          "title": "Text: read a quote request from an email (AI email)",
+          "description": "The AI email process: send an email's body (and subject). An AI model reads the request in whatever words it is written (\"a $500k frame house in Grass Valley, HO-3, $1,000 deductible\") into the application's fields, quoting the words each came from; a value whose words aren't in the email is dropped. Quoted replies and signatures are left out. It reads only home insurance quote requests: anything else, or text written to an AI, reads nothing and comes back with `refused` and a template to send. The address is placed by the US Census geocoder. Then call quote { journey_reference, submission, process }.",
+          "inputSchema": {
+            "properties": {
+              "journey_reference": {
+                "description": "From start_flow (a flow with process \"ai_email\").",
+                "type": "string"
+              },
+              "subject": {
+                "description": "The email's subject (read too).",
+                "type": "string"
+              },
+              "text": {
+                "description": "The email's body, plain text (up to 20,000 characters).",
+                "type": "string"
+              }
+            },
+            "required": ["text"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Text: read a quote request from an email (AI email)"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Reads a home insurance quote request from an email's own words with an AI model and returns the quote request built from it.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Reads a home insurance quote request from an email's own words with an AI model and returns the quote request built from it."
+          },
+          "digest": "sha256:2438b483aada1633faf0f1e6b38f4dfb06c6b87fe837b481090da34afa54955c"
+        },
+        {
+          "name": "retry_delivery",
+          "title": "Flows: retry a failed delivery",
+          "description": "Re-runs the delivery of a sold flow whose destination failed, or sends a prepared (preview) delivery live when the flow page sends your own keys for the destination. Refused when there is nothing to retry.",
+          "inputSchema": {
+            "properties": {
+              "journey_reference": {
+                "description": "The flow's journey_reference.",
+                "type": "string"
+              }
+            },
+            "required": ["journey_reference"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Flows: retry a failed delivery"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Sends a sale to its destination again after a failed delivery.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Sends a sale to its destination again after a failed delivery."
+          },
+          "digest": "sha256:4459a136ab38c95b4d96f8512ddb4633ef2cdae14098935e4276da3a24667a76"
         },
         {
           "name": "run_quote",
@@ -802,6 +1563,132 @@
           "digest": "sha256:123771194bc8c85a2b51617ca510a78c7ad9575a00db2bbf4b5db70f4e2ec32c"
         },
         {
+          "name": "start_flow",
+          "title": "Flows: start one",
+          "description": "Starts a flow on one rating model (Homeowners by default; list_models has all 30) and returns its journey_reference, the next call to make, the model's inputs (any model but Homeowners), the destination's required fields and the flow page URL where the run can be watched. For the Claude and ChatGPT sources it also returns a ready-made prompt for the model. The server may limit flows per IP per day.",
+          "inputSchema": {
+            "properties": {
+              "connection": {
+                "description": "Claude and ChatGPT only: how the app connects (MCP, or the contextual API).",
+                "enum": ["mcp", "api"],
+                "type": "string"
+              },
+              "destination": {
+                "description": "Where the sale goes: hubspot, salesforce, zoho, socotra, guidewire, google_sheets, airtable, notion or webhook.",
+                "type": "string"
+              },
+              "model": {
+                "description": "The rating model, by id: homeowners (default), pet, personal_auto, workers_compensation… (list_models has all 30).",
+                "type": "string"
+              },
+              "process": {
+                "description": "none (default), ai_email (Text), ai_document or upstage (Documents).",
+                "type": "string"
+              },
+              "source": {
+                "description": "Where the quote comes from: email, api, form, claude or chatgpt.",
+                "type": "string"
+              }
+            },
+            "required": ["destination", "source"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Flows: start one"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Starts a flow for one source → process → destination and returns its journey reference.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Starts a flow for one source → process → destination and returns its journey reference."
+          },
+          "digest": "sha256:2c86400ec880f20888e286e98c30a966eee91ddbc610c5767c67bd9289be6ee4"
+        },
+        {
+          "name": "submit_email",
+          "title": "Email source: send an email without the mailbox",
+          "description": "The Email source without the mailbox: send a raw email (RFC 822, base64) addressed to the demo address or a flow's plus-address, with the home's details written in it (read by AI email) or an application attached (read by AI document, or Upstage). It is handled exactly as a received email (read, quoted, or accepted when it says \"accept\"), and the reply that would be sent comes back instead. The server may limit emails per sender per day.",
+          "inputSchema": {
+            "properties": {
+              "eml_base64": {
+                "description": "The raw email, base64.",
+                "type": "string"
+              }
+            },
+            "required": ["eml_base64"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Email source: send an email without the mailbox"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Runs a raw email through the Email source and returns the reply it would send.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Runs a raw email through the Email source and returns the reply it would send."
+          },
+          "digest": "sha256:cba5de5b8da0e25281acb524fcd747c117950dc7c1b4bf7f283fe84e5e8e5d3a"
+        },
+        {
+          "name": "validate_contract",
+          "title": "Flows: check a payload against its contract",
+          "description": "Checks a payload against one contract: C2 against the quote schema and C5 against the outcome schema, with errors as JSON Pointer paths. C1 and C3 are checked by the model when it quotes, so for them the result says the check wasn't run.",
+          "inputSchema": {
+            "properties": {
+              "id": {
+                "enum": ["C1", "C2", "C3", "C5"],
+                "type": "string"
+              },
+              "payload": {
+                "description": "The document to check.",
+                "type": "object"
+              }
+            },
+            "required": ["id", "payload"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Flows: check a payload against its contract"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "ptally/requires_auth": false,
+            "ptally/summary": "Checks a payload against a hop's data contract and lists what is wrong.",
+            "swallow/requires_auth": false,
+            "swallow/summary": "Checks a payload against a hop's data contract and lists what is wrong."
+          },
+          "digest": "sha256:87845bcda2ea491200a33cebd6e6cf5d2c0a594e21028621004cf9cf4b2023c5"
+        },
+        {
           "name": "validate_project",
           "title": "Check a model for mistakes",
           "description": "Server-side schema validation of a project config. Returns { valid: true/false, errors: [...] } with the JSON path, keyword, and message for each issue. Prefer local validation against get_schema during authoring; use this as a ground-truth check, including on an amended model before handing it back to the user as a file. Pass exactly one of inline `project` or a base64-gzipped `project_gz` (if the inline form is too large for your client); passing neither or both returns an error result.",
@@ -896,7 +1783,7 @@
           "digest": "sha256:10085164acf81aeea7f374768d042e9fb73bae960698fe3cd1b2fa26fcad6c4a"
         }
       ],
-      "digest": "sha256:f3b2b618d38fc2783e186c89ef20ca08ce6ed8911ab9c83539982a26556f58ee"
+      "digest": "sha256:0100c942f4e1e633ebb7d7cfa9f35e57d612eab228f7d536fbc504c6ec8bf1d6"
     }
   }
 }

@@ -36,6 +36,7 @@
         ]
       },
       "capabilities": {
+        "prompts": {},
         "tools": {}
       },
       "instructions": "doseedo DAW sessions = YOUR DAW PROJECTS, READ AND EDITED BY AN AGENT: open a Logic Pro, Ableton Live, FL Studio, Pro Tools or REAPER project as a session, read it as the arrangement (tracks, regions, MIDI notes, mixer, plugins, tempo, markers), change it in batches, save it as a native Logic project, and convert projects between DAWs (Logic, Ableton, FL Studio, Pro Tools, REAPER, Cubase, Studio One, Bitwig, Dorico; GarageBand as a source). Dø Desktop (macOS) puts edits into the open Logic project. Every sound comes from the project itself: its audio, its instruments, its plugins. RULES: (1) Before a session build call doseedo_edit_ops_reference ONCE (the default view fits; op:\"<name>\" / section:\"recipes\" for detail) and copy a recipe. (2) Never drive the user's screen (no clicking in Logic, no GUI scripting); without Dø Desktop hand over the downloaded project. (3) After unzipping a download run EVERY place_local_files command or those tracks open empty (replay audio_source:\"place_local_files\" / a \"NOT bundled\" warning = action required). (4) Verify from the response (the download's replay, the conversion report), never by unzipping. (5) Result URLs are pre-signed: plain curl, no auth, 24 h. (6) Errors carry code / retryable / next — act on next; service_unavailable or timeout = wait 30 s, retry ONCE, then tell the user which doseedo service is down; never loop. IDS & UNITS: beats are absolute from bar 1 (beat 0 = bar 1) at the project tempo. Faders: set_channel_volume 0.709 = 0 dB, 1.0 = +6 dB (a new track opens at 0 dB in the download). Ids: mint 12 random lowercase hex and on add_track ALWAYS pass both track_id t_<hex> and channel_id ch_<same hex> (bus ch_b_<hex>, marker m_<hex>); every other id (param_id, marker_id, clip_id) comes from doseedo_get_session. Quick Sampler: a one-shot plays at its recorded pitch on C3 = MIDI 60 and plays the WHOLE sample (sample_start_seconds / sample_end_seconds trim it; mode classic stops at note-off — size notes to the sampler's plays_beats from get_session; mode one_shot rings out). Send level 1 = unity (linear 0–2). WORKFLOW (a session in 5 calls): 1) doseedo_create_session, doseedo_list_sessions or doseedo_import_project → session_id. 2) doseedo_get_session → track ids, regions in beats AND seconds, tempo_bpm, time_signature, mixer, plugins, sync.live_edits (big sessions omit notes: include_notes:true with tracks:[ids]). 3) doseedo_edit_session with ALL ops in ONE call (≤500, in order) + a batch_key so a retry dedups; atomic by default — a rejection names a code and, where it can, a did_you_mean; fix and re-send the whole batch with the same batch_key. 4) doseedo_download_session → a no-auth URL + a `replay` report of what landed (replay.layout.ok = every region on its own track). 5) curl it into ~/Downloads, unzip, run place_local_files. THE USER'S OWN SOUND, no desktop: channel_id \"ch_master\" = the Stereo Out (add_device Logic's effects for a master chain); load_device_preset {channel_id, slot, preset_b64} writes their own plug-in setting (.pst, base64) into a stock plug-in; add_device {device:{aupreset_b64}} inserts a third-party Audio Unit with its state; a loop is one region (attach_audio end_beats + set_clip_loop {on:true}). One session can take a whole batch: delete_track every track, add the next build in the same call. FILES ON THE USER'S MACHINE never leave it: attach_audio {track_id, local_path, audio_info, start_beats} / set_track_clips audio_ref.local_path / load_quick_sampler_sample sample_path (audio_info = the WAV header numbers; the ops reference shows how to read them). A file at a public URL: doseedo_add_audio_to_session {audio_url} → a sha256 for attach_audio / load_quick_sampler_sample. LIVE vs OFFLINE: live_edits:true|false + live_edits_reason (doseedo_desktop_status, doseedo_get_session.sync) says whether an edit reaches the user's Logic project now — relay the reason. Dø Desktop saves the project, keeps a backup, closes it, writes the edits and reopens it (~10–20 s), so send each change as ONE batch and tell the user the project will reopen. Otherwise edits persist and land in the next download or open. doseedo_download_session needs no desktop; doseedo_bounce_session (tracks to audio through their own plugin chains, rendered on the user's Mac, no credits) does. PLUGINS insert BY NAME (add_device {channel_id, device:{name}}); doseedo_list_plugins lists what the strip can load. CONVERT: doseedo_get_project_upload_url {filename, size_bytes} → curl PUT the zip (zip a project FOLDER so its audio travels; past 4 GB a multipart upload, finished with doseedo_complete_project_upload) → doseedo_convert_project {project_key, direction:\"<source>2<target>\" | \"auto2<target>\"} → job_id → doseedo_wait_task (15 s–2 min) → the file + its transfer report (report, lossy, summary, warnings) — tell the user what the report says before they open it. Cubase, Studio One and Bitwig receive one .dawproject; Dorico receives MusicXML. To EDIT a project instead: doseedo_import_project {project_key} → session_id (audio is not carried; audio.next says how to supply it). Conversions draw on the account's credits (doseedo_account); doseedo_list_jobs finds earlier jobs, doseedo_cancel_job stops one. AUTH: sign in with OAuth when the client asks. Scopes: doo / write:sessions = full; ops:<group> (mixer, regions, plugins, tracks, project, markers, automation, history) = only that op category; read:sessions = read-only. Only a full key runs jobs or uses credits: an ops or read-only key gets 403 code=ops_scoped_key / read_only_key on a write or a job — do not retry, tell the user which scope is needed. ERRORS are JSON {error, code, retryable, plane, next, request_id}: act on next.",
@@ -609,7 +610,7 @@
         {
           "name": "doseedo_get_project_upload_url",
           "title": "Get a project upload URL",
-          "description": "Get a presigned upload for a DAW PROJECT file (for doseedo_convert_project / doseedo_import_project). Zip a project FOLDER so its audio travels with it — and a .logicx or GarageBand .band, which are folders (macOS packages). Zip the project FOLDER with what is inside it: on a Mac `ditto -c -k --sequesterRsrc --keepParent \"Song.logicx\" \"Song.logicx.zip\"` (a .logicx or .band is a folder; `zip` without -r stores only its name), elsewhere `cd <the folder's parent> && zip -r \"Song.zip\" \"Song\"`. SIZE LIMITS: a single PUT takes up to 5 GB; guest and free accounts convert projects up to 2 GB, paid plans up to 12 GB (a larger one is refused as project_too_large with the cap and an upgrade link). Pass size_bytes: past 4 GB (or with multipart:true) you get a MULTIPART upload instead — a part_size, one presigned part_url per part, and the complete step (doseedo_complete_project_upload); each part is retried on its own, so a dropped connection costs one part, not the upload. Single PUT: `curl -sS -X PUT -H \"Content-Type: application/zip\" --data-binary @project.zip \"<upload_url>\"`, then pass project_key on. Multipart: `split -b <part_size_bytes> project.zip part.` then for each piece in order `curl -sS -X PUT --data-binary @part.aa \"<part_url>\" -D - -o /dev/null | grep -i etag` (keep each ETag), then doseedo_complete_project_upload {project_key, upload_id, parts}. Need more part URLs than one answer holds? Call this again with project_key + upload_id + part_numbers.",
+          "description": "Get a presigned upload for a DAW PROJECT file (for doseedo_convert_project / doseedo_import_project). Zip a project FOLDER so its audio travels with it — and a .logicx or GarageBand .band, which are folders (macOS packages). Zip the project FOLDER with what is inside it: on a Mac `ditto -c -k --sequesterRsrc --keepParent \"Song.logicx\" \"Song.logicx.zip\"` (a .logicx or .band is a folder; `zip` without -r stores only its name), elsewhere `cd <the folder's parent> && zip -r \"Song.zip\" \"Song\"`. SIZE LIMITS: a single PUT takes up to 5 GB; guest and free accounts convert projects up to 2 GB, paid plans up to 12 GB (a larger one is refused as project_too_large, with the cap). Pass size_bytes: past 4 GB (or with multipart:true) you get a MULTIPART upload instead — a part_size, one presigned part_url per part, and the complete step (doseedo_complete_project_upload); each part is retried on its own, so a dropped connection costs one part, not the upload. Single PUT: `curl -sS -X PUT -H \"Content-Type: application/zip\" --data-binary @project.zip \"<upload_url>\"`, then pass project_key on. Multipart: `split -b <part_size_bytes> project.zip part.` then for each piece in order `curl -sS -X PUT --data-binary @part.aa \"<part_url>\" -D - -o /dev/null | grep -i etag` (keep each ETag), then doseedo_complete_project_upload {project_key, upload_id, parts}. Need more part URLs than one answer holds? Call this again with project_key + upload_id + part_numbers.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -659,7 +660,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:62b748b83884cf88e5980a5436d21f74dc8235c92876288ec8f868dc0c6dd401"
+          "digest": "sha256:f4867b48d7fbf0d821819afa84671c492666a723f68c1c5ce8b259071f6bdfe1"
         },
         {
           "name": "doseedo_get_session",
@@ -896,7 +897,58 @@
           "digest": "sha256:a7b69e9d862d39a7f89807f3f3b5fe3d7c62e6b1aab3327e5f35bd744f14a3bd"
         }
       ],
-      "digest": "sha256:cead01bd73f09b18e15c1fd19207d9775b778448d01dc4d4006e4d82877307df"
+      "prompts": [
+        {
+          "name": "convert-project",
+          "title": "Open my project in another DAW",
+          "description": "A DAW project rebuilt natively in another DAW: Logic, Ableton, FL Studio, Pro Tools, REAPER, Cubase, Studio One, Bitwig, Dorico.",
+          "arguments": [
+            {
+              "name": "project",
+              "description": "The project file or folder on this computer.",
+              "required": false
+            },
+            {
+              "name": "to",
+              "description": "The DAW to open it in, e.g. \"Logic Pro\".",
+              "required": false
+            }
+          ],
+          "digest": "sha256:ec32e44b4265a531fe93b698e50eb22f1f7657c160442658fa8675387d6ad3a9"
+        },
+        {
+          "name": "edit-project",
+          "title": "Change my project",
+          "description": "Open a DAW project as a session, make the changes you ask for, and hand it back.",
+          "arguments": [
+            {
+              "name": "project",
+              "description": "The project file or folder on this computer.",
+              "required": false
+            },
+            {
+              "name": "changes",
+              "description": "What to change, e.g. \"set the tempo to 96 and rename the tracks\".",
+              "required": false
+            }
+          ],
+          "digest": "sha256:2b175c958002ac5d5555e118acd0b2451110fbbd0a60f9bbd3012f9432c2b6af"
+        },
+        {
+          "name": "logic-session",
+          "title": "Build a Logic Pro session",
+          "description": "A Logic Pro project with tracks, tempo, markers and the MIDI you write, ready to open.",
+          "arguments": [
+            {
+              "name": "idea",
+              "description": "What the session holds, e.g. \"a 90 bpm hip-hop session: drums, bass and keys\".",
+              "required": false
+            }
+          ],
+          "digest": "sha256:74c374bb9a71ea260293ce253173e6b0594a7ad93329654c3aa567a826794b4d"
+        }
+      ],
+      "digest": "sha256:734f3da28d4d085891099ac1e2fb6320029f6b8e196baf3bccbbadebcc731ac3"
     }
   }
 }
