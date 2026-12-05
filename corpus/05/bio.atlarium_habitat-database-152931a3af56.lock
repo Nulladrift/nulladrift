@@ -16,8 +16,8 @@
         "version": "2025-11-25"
       },
       "serverInfo": {
-        "name": "Atlarium Habitat Database MCP",
-        "version": "2.0.3"
+        "name": "Atlarium Habitat Database",
+        "version": "2.1.0"
       },
       "capabilities": {
         "logging": {},
@@ -673,8 +673,8 @@
         },
         {
           "name": "calculate_tank_weight",
-          "title": "Calculate tank weight",
-          "description": "Calculate advisory aquarium weight estimates from dimensions and material inputs.",
+          "title": "Calculate tank weight and glass panels",
+          "description": "Estimate aquarium weight and rectangular tank glass thickness, panel deflection and bracing. Weight uses supplied materials. Glass design is advisory.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "properties": {
@@ -695,6 +695,73 @@
                 "maximum": 1000000,
                 "minimum": 0,
                 "type": "number"
+              },
+              "glass_design": {
+                "additionalProperties": false,
+                "description": "Rectangular tank glass panel and deflection estimates. Weight uses the supplied thickness or glass weight.",
+                "properties": {
+                  "bracing": {
+                    "anyOf": [
+                      {
+                        "enum": ["rimless", "eurobrace", "centerBrace"],
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "end_percent": {
+                              "description": "End of a perimeter brace.",
+                              "maximum": 100,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            "kind": {
+                              "enum": ["transverse", "longitudinal", "perimeterFront", "perimeterBack", "perimeterLeft", "perimeterRight"],
+                              "type": "string"
+                            },
+                            "position_percent": {
+                              "description": "Position along the tank span, in percent.",
+                              "maximum": 100,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            "start_percent": {
+                              "description": "Start of a perimeter brace.",
+                              "maximum": 100,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            "thickness_mm": {
+                              "description": "Brace thickness in millimeters.",
+                              "exclusiveMinimum": 0,
+                              "maximum": 100,
+                              "type": "number"
+                            },
+                            "width_cm": {
+                              "description": "Brace width in centimeters.",
+                              "exclusiveMinimum": 0,
+                              "maximum": 5000,
+                              "type": "number"
+                            }
+                          },
+                          "required": ["kind", "position_percent", "thickness_mm", "width_cm"],
+                          "type": "object"
+                        },
+                        "maxItems": 64,
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Rimless by default. Choose a preset or supply custom braces."
+                  },
+                  "safety_factor": {
+                    "description": "Glass safety factor, default 3.8.",
+                    "maximum": 100,
+                    "minimum": 1,
+                    "type": "number"
+                  }
+                },
+                "type": "object"
               },
               "glass_thickness_mm": {
                 "description": "Glass thickness in millimeters for net volume estimates.",
@@ -810,7 +877,7 @@
               "resourceUri": "ui://widget/habitat-explorer.v4.html"
             }
           },
-          "digest": "sha256:6285894a14cae2d830cf1c2a89cac1ac70f134ce8082e75604d888406bd2e278"
+          "digest": "sha256:700e646e37b795a9b40a53241167ad6b760c078d933d5b313ba1ffc3d1a6a2a9"
         },
         {
           "name": "calculate_water_change",
@@ -1381,7 +1448,7 @@
         {
           "name": "check_species_compatibility",
           "title": "Check species compatibility",
-          "description": "Check basic compatibility information between habitat species using Atlarium data.",
+          "description": "Compare matched fish profiles and recorded parameter ranges. Missing species or ranges cannot be assessed. Salinity takes precedence over specific gravity.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "properties": {
@@ -1408,6 +1475,12 @@
                 "minimum": 0,
                 "type": "number"
               },
+              "salinity_ppt": {
+                "description": "Salinity in parts per thousand.",
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              },
               "species": {
                 "description": "List of species names or slugs to compare, from 1 to 20 entries.",
                 "items": {
@@ -1419,6 +1492,12 @@
                 "maxItems": 20,
                 "minItems": 1,
                 "type": "array"
+              },
+              "specific_gravity": {
+                "description": "Water specific gravity.",
+                "maximum": 1.1,
+                "minimum": 0.98,
+                "type": "number"
               },
               "tank_liters": {
                 "description": "Tank or habitat volume in liters.",
@@ -1469,7 +1548,7 @@
               "resourceUri": "ui://widget/habitat-explorer.v4.html"
             }
           },
-          "digest": "sha256:7a17b052f69d6bf203bad36a3f5a75f151cdd86b5821b2c4ceec10dd126c07ed"
+          "digest": "sha256:55e4185c9978a8e2fc75f6635df1b3fc0a19555cba00c6d556204ce2f13f1d1d"
         },
         {
           "name": "convert_units",
@@ -2001,6 +2080,338 @@
             }
           },
           "digest": "sha256:22044af1d33f804beadea2264ef21fa2f14f16091d8561687d2f8a5499577ccc"
+        },
+        {
+          "name": "get_atlas_profile",
+          "title": "Read an Atlas profile",
+          "description": "Read a curated species profile, requirements, taxonomy, source links and credits using the type and slug from search_atlas.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "language": {
+                "description": "Preferred public catalog language.",
+                "enum": ["en", "it", "es", "fr", "de", "pt"],
+                "type": "string"
+              },
+              "slug": {
+                "description": "Exact single-segment slug returned by the related Atlarium search tool.",
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]+(?:[._-][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "type": {
+                "description": "Atlas species type.",
+                "enum": ["FISH", "PLANT", "INVERTEBRATE", "AMPHIBIAN", "REPTILE", "TERRESTRIAL_INVERTEBRATE", "MICRO_LIFE"],
+                "type": "string"
+              }
+            },
+            "required": ["slug", "type"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": false,
+            "properties": {
+              "data": {},
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": ["data", "tool"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "meta": {
+            "openai/outputTemplate": "ui://widget/habitat-explorer.v4.html",
+            "ui": {
+              "resourceUri": "ui://widget/habitat-explorer.v4.html"
+            }
+          },
+          "digest": "sha256:9602471bddbc25cbe07cc695ee0d2c8280da4ead8d9470e4267cae84c76c2a5d"
+        },
+        {
+          "name": "get_biological_issue_profile",
+          "title": "Read a biological issue profile",
+          "description": "Look up a published biological issue by the slug returned by search_biological_issues.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "language": {
+                "description": "Optional preferred response language: it, en or es.",
+                "enum": ["it", "en", "es"],
+                "type": "string"
+              },
+              "slug": {
+                "description": "Exact single-segment slug returned by the related Atlarium search tool.",
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]+(?:[._-][a-z0-9]+)*$",
+                "type": "string"
+              }
+            },
+            "required": ["slug"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": false,
+            "properties": {
+              "data": {},
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": ["data", "tool"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "meta": {
+            "openai/outputTemplate": "ui://widget/habitat-explorer.v4.html",
+            "ui": {
+              "resourceUri": "ui://widget/habitat-explorer.v4.html"
+            }
+          },
+          "digest": "sha256:b873e3ffdf74cc4e256427b6260db22621d2aa69c3bbc3aec0f156743aefb689"
+        },
+        {
+          "name": "get_brand_profile",
+          "title": "Read a product brand",
+          "description": "Read brand details and a page of public equipment and fertilizer product slugs from list_product_brands.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "language": {
+                "description": "Preferred public catalog language.",
+                "enum": ["en", "it", "es", "fr", "de", "pt"],
+                "type": "string"
+              },
+              "limit": {
+                "description": "Maximum number of suggestions to return, up to 30.",
+                "exclusiveMinimum": 0,
+                "maximum": 30,
+                "type": "integer"
+              },
+              "offset": {
+                "description": "Zero-based result offset.",
+                "maximum": 100000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "slug": {
+                "description": "Exact single-segment slug returned by the related Atlarium search tool.",
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]+(?:[._-][a-z0-9]+)*$",
+                "type": "string"
+              }
+            },
+            "required": ["slug"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": false,
+            "properties": {
+              "data": {},
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": ["data", "tool"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "meta": {
+            "openai/outputTemplate": "ui://widget/habitat-explorer.v4.html",
+            "ui": {
+              "resourceUri": "ui://widget/habitat-explorer.v4.html"
+            }
+          },
+          "digest": "sha256:5218a92b6c49dfad957aad46512468cd431b82ec9a3c789638e86bdb25fbd19e"
+        },
+        {
+          "name": "get_compatibility_recommendations",
+          "title": "Find compatible species or products",
+          "description": "Page through compatible fish, plants, invertebrates or products for a tank. Review candidates, reasons and warnings separately.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "co2": {
+                "description": "CO2 setup level for the suggested habitat.",
+                "enum": ["none", "low", "injected"],
+                "type": "string"
+              },
+              "gh": {
+                "description": "Water hardness, conductivity or TDS-style value for advisory matching.",
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              },
+              "group": {
+                "description": "Group of candidates to evaluate.",
+                "enum": ["fish", "plants", "invertebrates", "products"],
+                "type": "string"
+              },
+              "kh": {
+                "description": "Water hardness, conductivity or TDS-style value for advisory matching.",
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              },
+              "language": {
+                "description": "Preferred public catalog language.",
+                "enum": ["en", "it", "es", "fr", "de", "pt"],
+                "type": "string"
+              },
+              "light_level": {
+                "description": "Lighting intensity preference for the suggested habitat.",
+                "enum": ["low", "medium", "high"],
+                "type": "string"
+              },
+              "limit": {
+                "description": "Maximum number of suggestions to return, up to 30.",
+                "exclusiveMinimum": 0,
+                "maximum": 30,
+                "type": "integer"
+              },
+              "offset": {
+                "description": "Zero-based result offset.",
+                "maximum": 100000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ph": {
+                "description": "Water pH value on the 0 to 14 scale.",
+                "maximum": 14,
+                "minimum": 0,
+                "type": "number"
+              },
+              "salinity_ppt": {
+                "description": "Salinity in parts per thousand.",
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              },
+              "setup_intent": {
+                "description": "Primary setup intent for the habitat plan.",
+                "enum": ["community", "shrimp", "planted", "breeding"],
+                "type": "string"
+              },
+              "specific_gravity": {
+                "description": "Water specific gravity.",
+                "maximum": 1.1,
+                "minimum": 0.98,
+                "type": "number"
+              },
+              "tank_liters": {
+                "description": "Tank or habitat volume in liters.",
+                "exclusiveMinimum": 0,
+                "maximum": 100000,
+                "type": "number"
+              },
+              "target_difficulty": {
+                "description": "Desired care difficulty for the habitat plan.",
+                "enum": ["easy", "balanced", "expert"],
+                "type": "string"
+              },
+              "tds": {
+                "description": "Total dissolved solids value for habitat matching.",
+                "maximum": 10000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "temperature": {
+                "description": "Water or ambient temperature in degrees Celsius.",
+                "maximum": 45,
+                "minimum": 0,
+                "type": "number"
+              },
+              "water_type": {
+                "description": "Water environment.",
+                "enum": ["FRESHWATER", "MARINE", "BRACKISH"],
+                "type": "string"
+              }
+            },
+            "required": ["group", "tank_liters"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": false,
+            "properties": {
+              "data": {},
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": ["data", "tool"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "meta": {
+            "openai/outputTemplate": "ui://widget/habitat-explorer.v4.html",
+            "ui": {
+              "resourceUri": "ui://widget/habitat-explorer.v4.html"
+            }
+          },
+          "digest": "sha256:1add73c2fabfde733efca9b01017ab715dacc268aec678ca64b0d2695ad547cd"
         },
         {
           "name": "get_disease_profile",
@@ -2646,6 +3057,67 @@
           "digest": "sha256:d62da7f0f662ac1a9612ed80bdb724cc7fbb74085c464ad8bea98ccccd7eae31"
         },
         {
+          "name": "list_atlas_filters",
+          "title": "List Atlas filters",
+          "description": "Discover categories and available Atlas filter values for a species type and environment.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "language": {
+                "description": "Preferred public catalog language.",
+                "enum": ["en", "it", "es", "fr", "de", "pt"],
+                "type": "string"
+              },
+              "type": {
+                "description": "Atlas species type.",
+                "enum": ["FISH", "PLANT", "INVERTEBRATE", "AMPHIBIAN", "REPTILE", "TERRESTRIAL_INVERTEBRATE", "MICRO_LIFE"],
+                "type": "string"
+              },
+              "water_type": {
+                "description": "Habitat environment.",
+                "enum": ["freshwater", "brackish", "marine", "terrestrial", "semi-aquatic"],
+                "type": "string"
+              }
+            },
+            "required": ["type"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": false,
+            "properties": {
+              "data": {},
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": ["data", "tool"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "meta": {
+            "openai/outputTemplate": "ui://widget/habitat-explorer.v4.html",
+            "ui": {
+              "resourceUri": "ui://widget/habitat-explorer.v4.html"
+            }
+          },
+          "digest": "sha256:d4e2591c95a8caddf72fdaf23230c155f58c4f787cb5f289f7e1e22611571a7b"
+        },
+        {
           "name": "list_product_brands",
           "title": "List product brands",
           "description": "List public Atlarium product brands.",
@@ -2841,6 +3313,83 @@
           "digest": "sha256:2038058eadf8ef09d235c0b44bf85dddfd7302a0812150027b0563dc80d50a10"
         },
         {
+          "name": "prepare_species_game",
+          "title": "Prepare species practice",
+          "description": "Prepare a reproducible species quiz, memory deck or sliding puzzle with images and an answer key. Reveal answers only after the learner responds. Scores are never saved.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "difficulty": {
+                "description": "Practice difficulty, simple by default.",
+                "enum": ["SIMPLE", "MEDIUM", "HARD"],
+                "type": "string"
+              },
+              "language": {
+                "description": "Preferred public catalog language.",
+                "enum": ["en", "it", "es", "fr", "de", "pt"],
+                "type": "string"
+              },
+              "mode": {
+                "description": "Practice activity.",
+                "enum": ["PHOTO_NAME", "NAME_PHOTO", "PHOTO_ORIGIN", "MEMORY", "PUZZLE_15"],
+                "type": "string"
+              },
+              "name_mode": {
+                "description": "Common or scientific species names.",
+                "enum": ["COMMON", "SCIENTIFIC"],
+                "type": "string"
+              },
+              "scope": {
+                "description": "Species group included in the activity.",
+                "enum": ["ALL", "FISH", "PLANT", "INVERTEBRATE", "AMPHIBIAN", "REPTILE", "TERRESTRIAL_INVERTEBRATE"],
+                "type": "string"
+              },
+              "seed": {
+                "description": "Change the seed for a different reproducible activity.",
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["mode"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": false,
+            "properties": {
+              "data": {},
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": ["data", "tool"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "meta": {
+            "openai/outputTemplate": "ui://widget/habitat-explorer.v4.html",
+            "ui": {
+              "resourceUri": "ui://widget/habitat-explorer.v4.html"
+            }
+          },
+          "digest": "sha256:a2ebfacf81d16baf486380253dbff6785eab7bc8c18a66a4ddb92f2c7e25d1e9"
+        },
+        {
           "name": "search_algae",
           "title": "Search algae",
           "description": "Search public algae diagnostic profiles with symptoms, causes and treatment guidance.",
@@ -2924,6 +3473,265 @@
             }
           },
           "digest": "sha256:b94dcb34cb47f637352fdd11bd503a64eb20b059430aec8ceb3d499347ca131b"
+        },
+        {
+          "name": "search_atlas",
+          "title": "Search the species Atlas",
+          "description": "Search curated fish, plants, invertebrates, amphibians, reptiles, terrestrial invertebrates and micro-life by name and Atlas filters. Use this search for marine and brackish species.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "filters": {
+                "additionalProperties": false,
+                "description": "Atlas filters for this species type.",
+                "properties": {
+                  "adultSize": {
+                    "description": "Exact option value returned by list_atlas_filters.",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "category": {
+                    "description": "Exact option value returned by list_atlas_filters.",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "ecologicalRole": {
+                    "description": "Exact option value returned by list_atlas_filters.",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "family": {
+                    "description": "Exact option value returned by list_atlas_filters.",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "growthRate": {
+                    "description": "Exact option value returned by list_atlas_filters.",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "humidityLevel": {
+                    "description": "Exact option value returned by list_atlas_filters.",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "invertebrateType": {
+                    "description": "Exact option value returned by list_atlas_filters.",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "lightDemand": {
+                    "description": "Exact option value returned by list_atlas_filters.",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "originRegion": {
+                    "description": "Exact option value returned by list_atlas_filters.",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "plantLayout": {
+                    "description": "Exact option value returned by list_atlas_filters.",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "sociality": {
+                    "description": "Exact option value returned by list_atlas_filters.",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "tankLevel": {
+                    "description": "Exact option value returned by list_atlas_filters.",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "uvbDemand": {
+                    "description": "Exact option value returned by list_atlas_filters.",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "waterType": {
+                    "description": "Habitat environment.",
+                    "enum": ["freshwater", "brackish", "marine", "terrestrial", "semi-aquatic"],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "language": {
+                "description": "Preferred public catalog language.",
+                "enum": ["en", "it", "es", "fr", "de", "pt"],
+                "type": "string"
+              },
+              "limit": {
+                "description": "Maximum number of suggestions to return, up to 30.",
+                "exclusiveMinimum": 0,
+                "maximum": 30,
+                "type": "integer"
+              },
+              "offset": {
+                "description": "Zero-based result offset.",
+                "maximum": 100000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "query": {
+                "description": "Common name, scientific name or alias.",
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "sort": {
+                "description": "Sort field.",
+                "enum": ["commonName", "scientificName", "difficulty"],
+                "type": "string"
+              },
+              "sort_direction": {
+                "description": "Sort direction.",
+                "enum": ["asc", "desc"],
+                "type": "string"
+              },
+              "type": {
+                "description": "Atlas species type.",
+                "enum": ["FISH", "PLANT", "INVERTEBRATE", "AMPHIBIAN", "REPTILE", "TERRESTRIAL_INVERTEBRATE", "MICRO_LIFE"],
+                "type": "string"
+              }
+            },
+            "required": ["type"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": false,
+            "properties": {
+              "data": {},
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": ["data", "tool"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "meta": {
+            "openai/outputTemplate": "ui://widget/habitat-explorer.v4.html",
+            "ui": {
+              "resourceUri": "ui://widget/habitat-explorer.v4.html"
+            }
+          },
+          "digest": "sha256:bdbd5cc79999a362c78903549ef2fd4f3bf6381bfe538fc4e0e14d488355b7e9"
+        },
+        {
+          "name": "search_biological_issues",
+          "title": "Search biological issues",
+          "description": "Search published habitat observations and biological issue references.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "difficulty": {
+                "description": "Diagnostic difficulty filter from 1 to 5.",
+                "maximum": 5,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "language": {
+                "description": "Optional preferred response language: it, en or es.",
+                "enum": ["it", "en", "es"],
+                "type": "string"
+              },
+              "limit": {
+                "description": "Maximum number of public records to return, up to 50.",
+                "exclusiveMinimum": 0,
+                "maximum": 50,
+                "type": "integer"
+              },
+              "offset": {
+                "description": "Zero-based pagination offset for public search results.",
+                "maximum": 10000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "query": {
+                "description": "Search text used to match public Atlarium records.",
+                "maxLength": 120,
+                "type": "string"
+              },
+              "type": {
+                "description": "Diagnostic profile type filter.",
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              "water_type": {
+                "description": "Water or habitat type filter.",
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": false,
+            "properties": {
+              "data": {},
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": ["data", "tool"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "meta": {
+            "openai/outputTemplate": "ui://widget/habitat-explorer.v4.html",
+            "ui": {
+              "resourceUri": "ui://widget/habitat-explorer.v4.html"
+            }
+          },
+          "digest": "sha256:5e32b334148f5a4f563136acdb52c622a20843eefbf47a9e5a0130aec2c776a4"
         },
         {
           "name": "search_diseases",
@@ -3871,10 +4679,22 @@
                 "description": "When true, prefer plans designed for planted aquariums.",
                 "type": "boolean"
               },
+              "salinity_ppt": {
+                "description": "Salinity in parts per thousand.",
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              },
               "setup_intent": {
                 "description": "Primary setup intent for the habitat plan.",
                 "enum": ["community", "shrimp", "planted", "breeding"],
                 "type": "string"
+              },
+              "specific_gravity": {
+                "description": "Water specific gravity.",
+                "maximum": 1.1,
+                "minimum": 0.98,
+                "type": "number"
               },
               "tank_liters": {
                 "description": "Tank or habitat volume in liters.",
@@ -3889,7 +4709,7 @@
               },
               "tds": {
                 "description": "Total dissolved solids value for habitat matching.",
-                "maximum": 100,
+                "maximum": 10000,
                 "minimum": 0,
                 "type": "number"
               },
@@ -3941,7 +4761,7 @@
               "resourceUri": "ui://widget/habitat-explorer.v4.html"
             }
           },
-          "digest": "sha256:0548e9d4909c993aea7e50d8a142da8493a9c0e42e852699e09dcad787d5f7cb"
+          "digest": "sha256:cfd13096c29125039f48acca7ffa8cedba9c6073236cb3cda6f8f129c10ce221"
         },
         {
           "name": "suggest_species_for_tank",
@@ -4307,7 +5127,7 @@
           "digest": "sha256:d7ef42a7146bc71d8fea18698eb51389f559e983f2326ea1e4812648eef54561"
         }
       ],
-      "digest": "sha256:21fc477d4b71d352a3543a2a25a9003d9ff55d028aa50cd0124ed0c547a85c02"
+      "digest": "sha256:6f8117c8b96a40342dcbeb9b17eaf7e35544ee239cb1060781f32d58b9ae97c3"
     }
   }
 }
