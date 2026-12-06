@@ -22,25 +22,78 @@
       "capabilities": {
         "tools": {}
       },
-      "instructions": "RELTO virtually stages empty real estate listing photos without changing the room, and looks up MLS disclosure rules for staged photos. To stage: call stage_room with a public https photo URL. It returns a jobId at once and renders in the background. Then call get_staging_result with that jobId every few seconds until status is done, and give the user the staged photo link with the original photo link. For disclosure questions call get_mls_staging_rules; it is free. Limit: 5 stagings an hour per address.",
+      "instructions": "RELTO stages empty listing photos with built-in structural verification, and checks MLS rules. For rules, call check_board_rule with a board or a location; it returns the rule on record or candidate boards, never a guess. To stage, call stage_room with a photo URL; it returns a jobId and renders in the background. Then call get_staging_result until done. For a finished job, get_disclosure_pack gives the listing texts, get_compliance_receipt the evidence record. Limit: 5 stagings an hour per address.",
       "tools": [
         {
-          "name": "get_mls_staging_rules",
-          "title": "Look up MLS virtual staging rules",
-          "description": "Look up what an MLS board or a US state requires of a virtually staged listing photo: the disclosure rule and where the disclosure must appear, what edits are permitted and prohibited, and penalties, with the rulebook quotes, sources and verification dates RELTO publishes at relto.app/mls-compliance. Use this before staging a listing photo, or whenever a user asks whether or how virtual staging must be disclosed. Pass \"board\" (for example \"Bright MLS\", \"HAR\" or \"CRMLS\") or \"state\" (a name or two-letter code); pass neither to list every board and state covered. Free, needs no account, and starts no staging job. A board or state RELTO has not researched is reported as not covered, never guessed. Informational only, not legal advice.",
+          "name": "check_board_rule",
+          "title": "Check the MLS board rule for staged photos",
+          "description": "Look up the MLS board rule that governs a virtually staged listing photo, from the policy records RELTO maintains and serves through its policy API: whether disclosure is required, where it must appear, whether the original photo must accompany the staged one, the fines on record, and the sources the record rests on. Identify the board with board_id or board_name, or give a city, state or ZIP: a location that maps to more than one board returns the candidate boards and no rule, because a jurisdiction is never assumed. A board named by board_id is labeled caller supplied. Pass policy_snapshot_id to answer from a pinned snapshot of a record instead of the current one. A board RELTO has not researched returns an unknown record, never an invented rule. Informational only, not legal advice.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
-              "board": {
-                "description": "MLS board name or slug, for example \"Bright MLS\", \"bright-mls\", \"HAR\", \"NTREIS\" or \"Canopy MLS\".",
+              "alteration_type": {
+                "description": "The kind of alteration being asked about, for example \"virtual_staging\". The record returned is the board's rule for altered images; the value is reported back with the answer.",
+                "type": "string"
+              },
+              "board_id": {
+                "description": "MLS board slug, for example \"crmls\", \"bright-mls\" or \"ntreis\".",
+                "type": "string"
+              },
+              "board_name": {
+                "description": "MLS board name, for example \"Bright MLS\" or \"Monmouth Ocean Regional MLS\".",
+                "type": "string"
+              },
+              "city": {
+                "description": "City the listing is in, used with state to find its board.",
+                "type": "string"
+              },
+              "policy_snapshot_id": {
+                "description": "A pinned policy snapshot id (returned by an earlier check_board_rule or compliance receipt). The answer comes from the pinned record, not the current one.",
                 "type": "string"
               },
               "state": {
                 "description": "US state name or two-letter code, for example \"Texas\" or \"TX\".",
                 "type": "string"
+              },
+              "zip": {
+                "description": "ZIP code of the listing, used to find its board.",
+                "type": "string"
               }
             },
             "required": [],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": true
+          },
+          "digest": "sha256:88df61c6185a6333671b0d7ac8510807bc5a78ed14c2599d5aefc2fc6bbca30c"
+        },
+        {
+          "name": "get_compliance_receipt",
+          "title": "Get the compliance receipt for a finished job",
+          "description": "Issue the versioned compliance receipt for a finished RELTO staging job: receipt id, schema version and a hash over the receipt's canonical content, the image references with file hashes and render lineage, the RELTOLock™ verdict per element class (measured, altered, inconclusive, or not measured, each stated at the same prominence), the board context and the pinned policy snapshot, and the claims split between signed_claims (only the claims a certificate actually issued for the job certifies in its signed payload) and unsigned_information (everything else). RELTOLock™ verifies RELTO's own staged outputs against the original photo, window by window and door by door; the verification mark is withheld if anything moved. It does not scan or verify photos staged by other tools.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "board_id": {
+                "description": "Optional MLS board slug or name overriding the board recorded on the job. A caller-supplied board is labeled caller supplied on the receipt.",
+                "type": "string"
+              },
+              "jobId": {
+                "description": "The jobId returned by stage_room.",
+                "type": "string"
+              }
+            },
+            "required": ["jobId"],
             "type": "object"
           },
           "annotations": {
@@ -55,7 +108,40 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:06fb2f682edc799924fff22b888ef06e1be581e36ce4cf2072275cd7e045dcd7"
+          "digest": "sha256:8635eb4121ebb1243d5608af51eb3735ea17d0f4ab21d605ac18486ba86b818d"
+        },
+        {
+          "name": "get_disclosure_pack",
+          "title": "Get the listing disclosure pack for a finished job",
+          "description": "Build the disclosure pack for a finished RELTO staging job: the disclosure text for each placement the board requires (photo description, property description, on-image and the rest) as separate fields, the on-image treatment stated factually, the original photo link, the rule citation, and the pinned policy snapshot the pack rests on. The board comes from the job record unless board_id overrides it. A job staged without a board returns the generic pack with a note that no board rule was applied. If the pack's rule and the check_board_rule record disagree, the pack returns the disagreement instead of picking one.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "board_id": {
+                "description": "Optional MLS board slug or name overriding the board recorded on the job. A caller-supplied board is labeled caller supplied in the pack.",
+                "type": "string"
+              },
+              "jobId": {
+                "description": "The jobId returned by stage_room.",
+                "type": "string"
+              }
+            },
+            "required": ["jobId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:2d936faf045b4ad9f1040d6b3356f6e779933a3821ed15505db6967c0df54715"
         },
         {
           "name": "get_staging_result",
@@ -118,12 +204,16 @@
         {
           "name": "stage_room",
           "title": "Stage a room photo with RELTO",
-          "description": "Start a RELTO staging job for one empty room photo. RELTO furnishes the room and runs RELTOLock™ verification on its own output before delivering it. RELTOLock™ verifies RELTO's own staged outputs against the original photo, window by window and door by door; the verification mark is withheld if anything moved. It does not scan or verify photos staged by other tools. Returns immediately with a jobId and status \"queued\"; the render runs in the background. Then call get_staging_result with the jobId to collect the staged photo and its verification summary.",
+          "description": "Start a RELTO staging job for one empty room photo. RELTO furnishes the room and runs RELTOLock™ verification on its own output before delivering it. RELTOLock™ verifies RELTO's own staged outputs against the original photo, window by window and door by door; the verification mark is withheld if anything moved. It does not scan or verify photos staged by other tools. Returns immediately with a jobId and status \"queued\"; the render runs in the background. Then call get_staging_result with the jobId to collect the staged photo and its verification summary. Pass board_id to record the MLS board the listing belongs to: the board context travels with the job, so the result, the disclosure pack and the compliance receipt apply that board's rule. Every call carries an idempotencyKey (one is generated and returned when omitted); a repeat call with the same key returns the original job and reserves no second staging.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
+              "board_id": {
+                "description": "Optional MLS board the listing belongs to (slug or name, for example \"crmls\" or \"NTREIS\"). Recorded on the job so its result, disclosure pack and compliance receipt apply that board's rule. A board RELTO has not researched is recorded as caller supplied and applies no rule.",
+                "type": "string"
+              },
               "idempotencyKey": {
-                "description": "Optional key so a retried call returns the same job instead of creating a duplicate.",
+                "description": "Optional key so a retried call returns the same job instead of creating a duplicate. When omitted, one is generated and returned with the result.",
                 "type": "string"
               },
               "image": {
@@ -148,20 +238,20 @@
           },
           "annotations": {
             "destructiveHint": false,
-            "idempotentHint": false,
+            "idempotentHint": true,
             "openWorldHint": true,
             "readOnlyHint": false
           },
           "behavior": {
             "destructive": false,
-            "idempotent": false,
+            "idempotent": true,
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:3430a0540926a0df00f15da63846d2fbd39910e473ed8cb6bb51d7fd12e4791f"
+          "digest": "sha256:0b56f2e7ab4795f48272a7c810328841d82e8462a0810bcc73e5c804d66eaac7"
         }
       ],
-      "digest": "sha256:06bdc009d29ae375aaadbd4c1bb9cf14e9793ffa988df00fcc1ffd72f66eddd4"
+      "digest": "sha256:7f4e4843686e81641c6862d199c8a2e60ffde7e82bbc131e19822228f9503d76"
     }
   }
 }

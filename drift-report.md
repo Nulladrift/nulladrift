@@ -7,10 +7,10 @@ public servers in the MCP registry and diffing it against the previous reading.
 
 | Measure | Value |
 | --- | ---: |
-| Changes per server-year | 31.34 |
-| Servers that ever changed | 3618 of 8918 (40.6%) |
-| Comparisons that found a change | 12057 of 138527 (8.7%) |
-| Observation window | 140439.2 server-days over 25 run(s) |
+| Changes per server-year | 30.93 |
+| Servers that ever changed | 3710 of 8995 (41.2%) |
+| Comparisons that found a change | 12438 of 144755 (8.6%) |
+| Observation window | 146781.8 server-days over 26 run(s) |
 
 Quote the per-server-year figure. The per-comparison share depends on how often the crawl
 runs and is not comparable to anything measured on a different schedule.
@@ -23,46 +23,46 @@ not counted at all. The true rate is at least this.
 
 | Change kind | Occurrences |
 | --- | ---: |
-| `tool.description.changed` | 22711 |
-| `tool.output_schema.changed` | 14065 |
-| `tool.added` | 13453 |
-| `resource.changed` | 12751 |
-| `resource.added` | 9519 |
-| `tool.changed` | 8316 |
-| `tool.input_schema.changed` | 7343 |
-| `tool.input_schema.widened` | 5510 |
-| `tool.removed` | 4335 |
-| `server.instructions.changed` | 4191 |
-| `server.identity.changed` | 3239 |
-| `tool.behavior.relaxed` | 2637 |
-| `tool.input_schema.narrowed` | 1054 |
-| `resource.removed` | 913 |
-| `tool.behavior.escalated` | 449 |
-| `prompt.added` | 367 |
+| `tool.description.changed` | 23297 |
+| `tool.output_schema.changed` | 14231 |
+| `resource.changed` | 14162 |
+| `tool.added` | 13760 |
+| `resource.added` | 9611 |
+| `tool.changed` | 8610 |
+| `tool.input_schema.changed` | 7510 |
+| `tool.input_schema.widened` | 5700 |
+| `tool.removed` | 4508 |
+| `server.instructions.changed` | 4341 |
+| `server.identity.changed` | 3368 |
+| `tool.behavior.relaxed` | 2675 |
+| `tool.input_schema.narrowed` | 1071 |
+| `resource.removed` | 958 |
+| `prompt.added` | 647 |
+| `tool.behavior.escalated` | 510 |
 | `prompt.removed` | 316 |
-| `server.capabilities.widened` | 209 |
-| `server.protocol.changed` | 207 |
-| `tool.capability.gained` | 184 |
-| `resource_template.added` | 139 |
-| `prompt.changed` | 135 |
+| `server.capabilities.widened` | 229 |
+| `server.protocol.changed` | 211 |
+| `tool.capability.gained` | 190 |
+| `resource_template.added` | 145 |
+| `prompt.changed` | 138 |
 | `server.capabilities.narrowed` | 94 |
-| `server.capabilities.changed` | 72 |
+| `server.capabilities.changed` | 75 |
 | `server.transport.changed` | 41 |
-| `resource_template.changed` | 29 |
+| `resource_template.changed` | 41 |
 | `resource_template.removed` | 6 |
 
 ## Coverage, and what it misses
 
 | Population | Count |
 | --- | ---: |
-| Servers measured in the last run | 6361 |
-| Required credentials (not measurable anonymously) | 6065 |
-| Unreachable | 1903 |
+| Servers measured in the last run | 6305 |
+| Required credentials (not measurable anonymously) | 6061 |
+| Unreachable | 1910 |
 | stdio packages run in a container | 0 |
-| stdio packages skipped | 725 |
-|  of those, unpinned or not an npm package | 220 |
-| Failing 3+ runs in a row (treated as gone) | 9741 |
-| Failing for fewer runs than that (an outage, so far) | 675 |
+| stdio packages skipped | 721 |
+|  of those, unpinned or not an npm package | 216 |
+| Failing 3+ runs in a row (treated as gone) | 9878 |
+| Failing for fewer runs than that (an outage, so far) | 627 |
 
 This run read **remote servers only**. Auditing a stdio entry means executing a third-party package; `--include-stdio` does it in a container, and without that flag those entries are skipped. Remote servers skew toward hosted and commercial operators, so a remote-only sample is not a uniform sample of everything anyone runs.
 
@@ -77,552 +77,394 @@ authorized one sees, so counting them would mix two different measurements.
 
 | Revision | Servers |
 | --- | ---: |
-| `legacy/2025-11-25` | 3176 (49.9%) |
-| `modern/2026-07-28` | 1798 (28.3%) |
-| `legacy/2025-06-18` | 1012 (15.9%) |
-| `legacy/2025-03-26` | 241 (3.8%) |
-| `legacy/2024-11-05` | 134 (2.1%) |
+| `legacy/2025-11-25` | 3171 (50.3%) |
+| `modern/2026-07-28` | 1793 (28.4%) |
+| `legacy/2025-06-18` | 961 (15.2%) |
+| `legacy/2025-03-26` | 243 (3.9%) |
+| `legacy/2024-11-05` | 137 (2.2%) |
 
 ## Servers that changed in the latest run
 
-- `agency.zoll/ausfuhr`
-- `ai.1alexander/ai-visibility-tracker`
-- `ai.agentmash/agentmash`
-- `ai.airboxship/shipping-public`
-- `ai.aldro/tax`
-- `ai.arabickeyboard/name-calligraphy`
-- `ai.assistable/assistable`
-- `ai.athenahq/mcp`
-- `ai.avlira/back-office`
-- `ai.bezal/local-commerce`
-- `ai.bizmoon/regulatory`
-- `ai.botpolis/botpolis`
+- `ae.genosys/genosys`
+- `ae.plantguide/dubai-gardening`
+- `ai.agentlookups/overassessed`
+- `ai.arcreport/ask`
+- `ai.botappetit/bot-appetit`
 - `ai.bowmark/bowmark`
-- `ai.buildwithorbit/orbit`
-- `ai.capxule/capxule`
 - `ai.celgrid/celgrid`
-- `ai.certscore/mcp-light`
-- `ai.clawfc/clawfc`
-- `ai.clearvoyance/clearvoyance`
-- `ai.cloudswap/cloudswap`
 - `ai.cloudworldmodel/cloud-world-model`
-- `ai.com.nlp/open-model-catalog`
 - `ai.commercebook/commercebook`
-- `ai.darkvectorcognition/mergelock`
-- `ai.darkvectorcognition/mergelock-verifier`
+- `ai.context-link/context-link`
 - `ai.dosyai/dosyai`
-- `ai.dotsy/mcp`
-- `ai.dropslop/dropslop`
+- `ai.dualsoft/aas`
 - `ai.duami/intent-exchange`
-- `ai.edgechat/edgepedia`
 - `ai.edgevault/edgevault`
-- `ai.emberverse/emberverse`
-- `ai.entityenricher/enricher`
-- `ai.felpra/felpra-trading-mcp`
-- `ai.findonline/site`
-- `ai.foreverlearning/conversations`
-- `ai.foreverlearning/learn`
-- `ai.foura/mcp`
-- `ai.freudly/tests`
-- `ai.frontierdesk/desk`
-- `ai.galon/galon`
-- `ai.gixo/lex`
-- `ai.gixo/lumen`
-- `ai.i22/website`
-- `ai.inite/floripa`
+- `ai.emergenttechnologies/emergent`
+- `ai.gixo/arc`
+- `ai.hellodoggo/hello-doggo`
 - `ai.instabids/instabids`
-- `ai.jerry/insurance`
 - `ai.jobsvia/jobsvia`
-- `ai.karumi/site`
-- `ai.keenable/web-search`
-- `ai.last-price/pricing`
-- `ai.lightray/lightray`
-- `ai.linof/docs`
+- `ai.kirinboard/kirinboard`
+- `ai.kognai/kreativ`
+- `ai.llpro/campus`
+- `ai.llpro/finance`
+- `ai.llpro/legal`
+- `ai.llpro/records`
+- `ai.llpro/trust`
 - `ai.loafy/loafy`
 - `ai.lorepunk.poems/margaret-poems`
-- `ai.ludo/game-assets`
-- `ai.makeviral/makeviral`
-- `ai.marketbrew/marketbrew`
-- `ai.meshive/meshive`
-- `ai.modulos/demo-booking`
+- `ai.lucasandersen/mlp-tax`
+- `ai.marketcrew/market-data`
+- `ai.mediora/mediora`
 - `ai.netloop/mcp`
-- `ai.notpeople/celebex`
-- `ai.notpeople/site`
-- `ai.novence/mcp`
-- `ai.openpaddock/mcp`
-- `ai.operatorcommons/operator-commons`
 - `ai.overwing/mcp`
-- `ai.peerfoundry/run`
-- `ai.pubfi/mcp`
 - `ai.quantifyme/quantifyme`
-- `ai.reel-e/reel-e`
-- `ai.rendreal/design-and-print`
+- `ai.retrodiffusion/pixel-art`
 - `ai.rightmark/mcp`
-- `ai.sfomo/events`
 - `ai.shorti/shorti`
-- `ai.simplejacks/ca-software-tax`
-- `ai.simplejacks/guides`
-- `ai.simplejacks/guides-readonly`
-- `ai.simplejacks/site-directory`
-- `ai.smartcalendars/smart-calendars-ai`
+- `ai.sitectrl/sitectrl`
 - `ai.snowsure/snow`
-- `ai.speedhumanizer/humanizer`
-- `ai.stimhaus/emma-for-agents`
-- `ai.stonewake/stonewake`
+- `ai.startuphub/startuphub`
 - `ai.swapwire/contractor-licenses`
-- `ai.switchapp/switch`
 - `ai.syntropi/o-plus-plus`
+- `ai.tooldirectory/catalog`
 - `ai.torgix/free-tools`
-- `ai.truvon/directory`
-- `ai.typeza/typeza`
-- `ai.usedby/usedby`
+- `ai.varg/how-to`
 - `ai.vegvis/vegvisai`
-- `ai.visarun/mcp`
 - `ai.vizoo/vizooai`
+- `ai.vocallab/vocallab`
+- `ai.voxell/forge`
 - `ai.voxell/vciy`
 - `ai.whatsupin/events`
-- `ai.whiteboardanimation/whiteboard-animation`
-- `ai.yuanwu/aisub`
+- `ai.wrenapp/wren`
 - `ai.zestli/commerce`
 - `app.0x4149/mcp`
 - `app.agentbit/mcp`
-- `app.agenturo/agent`
-- `app.airsurf.agents/airsurf-post-purchase`
+- `app.allagents/directory`
 - `app.botsai/botsai`
 - `app.busymail/busymail`
-- `app.cardnexus/cardnexus`
-- `app.cardog/mcp`
 - `app.cellarion/wine-registry`
 - `app.chopit/chopit`
-- `app.courtcases/courtcases`
 - `app.datatoll/app-store-reviews`
 - `app.datatoll/ats-job-boards`
 - `app.datatoll/commercial-intel`
 - `app.datatoll/google-ads-transparency`
+- `app.datatoll/google-patents`
 - `app.datatoll/shopify-storefront`
+- `app.datatoll/telegram-public-channel`
+- `app.datatoll/uk-companies-house`
 - `app.datatoll/youtube-transcripts`
-- `app.doubletaxation/doubletaxation`
+- `app.evlek/mcp-server`
 - `app.floot.via-router/via-gateway`
+- `app.flowershow/flowershow`
+- `app.foxaway/foxaway`
+- `app.getdroppy/docs`
 - `app.getleash/leash`
-- `app.govauctions/govauctions`
-- `app.hiringradar/hiring-radar`
 - `app.hypepaper/hypepaper`
-- `app.knowra/knowra`
+- `app.khaugully/khaugully`
 - `app.launchfiles/launchfiles`
-- `app.marketgenius/mcp`
+- `app.mahonia/mahonia`
 - `app.meistron/meistron`
-- `app.moneyowed/moneyowed`
-- `app.naulon/naulon`
-- `app.nausika/mcp`
 - `app.netlify.monimaker-tools/monimaker`
+- `app.opendealer/mcp`
 - `app.pitbi/pitbi`
-- `app.playsnack/playsnack`
-- `app.proxgetlocal/prox`
-- `app.rarylib/rarylib`
-- `app.remotehunt/remotehunt`
-- `app.rendrr/snn`
+- `app.relto/relto`
 - `app.sallim/contract-compass`
 - `app.sallim/korea-realty`
 - `app.sallim/korea-stay`
 - `app.samplecut/samplecut`
-- `app.sandooq/product`
-- `app.screenbird/screenbird`
 - `app.seatsherpa/rides`
 - `app.snapstock/mcp`
-- `app.styletwin/styletwin`
 - `app.subvencioname/datos-publicos`
-- `app.topoalpin/mcp`
+- `app.terravue/terravue`
+- `app.tradeit/mcp`
 - `app.trustydata/trustydata`
-- `app.ugcscale/ugc-scale`
+- `app.value-up/valueup`
 - `app.vercel.fork-for-agents/fork`
 - `app.walletprofit/walletprofit`
-- `art.thisisstill/still-mcp`
+- `app.wieldr/radar`
+- `app.wuai/wuai`
+- `ar.indicadores/empresas`
 - `at.aamio/aamio`
-- `at.achenseeheimat/availability`
-- `at.sporthotelideal/booking`
-- `au.com.homereadyaustralia/rules`
+- `at.auto-oez/werkstatt`
+- `au.com.gpsfinance/cashflo-ai`
+- `au.com.markhe/deals`
 - `au.publicdata/mcp`
-- `be.art-deco-belgique/art-deco-belgique`
+- `bargains.paintball/mcp`
+- `bargains.velo/mcp`
+- `be.debouwmeester/project-leaders`
 - `be.florealholidays/workspace`
-- `be.zozin/zozin`
 - `best.opendata.x402/web-intelligence`
-- `bg.sportpoint/sportpoint`
-- `bio.atlarium/habitat-database`
-- `bio.oneprofile/profiles`
+- `biz.outdoors/mcp`
 - `biz.valuein/mcp`
-- `blue.brick/hub`
 - `bot.everythingbagel/eb`
-- `bot.match/matchbot`
 - `br.com.emmiudos/itcmd-custas`
-- `br.com.garimpopublico/garimpo`
-- `br.com.sldx/sldx`
+- `br.com.treinoai/treinoai`
 - `br.ia.rota-nacional/rota-nacional`
+- `build.hyperdrive/radar`
 - `builders.bruno/skills`
+- `business.act60/mcp`
 - `ca.acrescout/land`
-- `ca.aproximite/aproximite`
-- `ca.findmyfarmer/farms`
 - `ca.gpucloud/gpu-cloud`
+- `ca.maplev/tesla-collision-parts`
 - `ca.omniapps/sairen`
-- `capital.aindex/aindex`
-- `care.findcare/findcare`
-- `cash.tokensto/sell`
+- `ca.ovh.vps.vps-e972671e/chrysalis`
+- `ca.portageprep/citizenship`
+- `cc.accrue/mcp`
+- `cc.checkleaked/checkleaked-mcp`
 - `cc.cryptomarkets/exchange-listings`
-- `cc.hlist/hlist-ai-tools`
 - `cc.thecolony/mcp-server`
-- `ch.clear-ice/clear-ice`
-- `ch.neubau-radar/baupublikationen`
-- `ch.opendata/vornamen`
+- `ch.signetex/register`
 - `ch.swisslivingindex/swiss-living-index`
-- `ch.zuerstzuhause/neubauprojekte`
 - `ch.zzd/mcp`
-- `channel.orbit/mcp`
 - `city.promenade/promenade`
-- `cl.gilroymotor/agent-door`
-- `cl.tuki/travel-mcp`
+- `cl.horas/directorio`
 - `cleaning.agora/agora-marketplace`
 - `cloud.dchub/mcp-server`
-- `club.atlasyield/mcp`
-- `club.goodleads/new-business-owner-contacts`
+- `cloud.lodex/lodex`
 - `cm.cv/cv-cm`
-- `cn.meowspace/meowspace`
-- `cn.pianam.mcp/12306-train-mcp`
-- `cn.pianam.mcp/calendar-mcp`
-- `cn.pianam.mcp/devtools-mcp`
-- `cn.pianam.mcp/exchange-rate-mcp`
-- `cn.pianam.mcp/fuel-mcp`
-- `cn.pianam.mcp/hot-trending-mcp`
-- `cn.pianam.mcp/ip-location-mcp`
-- `cn.pianam.mcp/stock-mcp`
-- `cn.pianam.mcp/weather-mcp-china`
-- `cn.pianam/12306-train-mcp`
-- `cn.pianam/adcheck-mcp`
-- `cn.pianam/calendar-mcp`
-- `cn.pianam/classical-mcp`
-- `cn.pianam/devtools-mcp`
-- `cn.pianam/engine-heart`
-- `cn.pianam/exchange-rate-mcp`
-- `cn.pianam/express-mcp`
-- `cn.pianam/fuel-mcp`
-- `cn.pianam/handict-mcp`
-- `cn.pianam/hot-trending-mcp`
-- `cn.pianam/idiom-mcp`
-- `cn.pianam/ip-location-mcp`
-- `cn.pianam/legal-mcp`
-- `cn.pianam/poetry-mcp`
-- `cn.pianam/region-mcp`
-- `cn.pianam/stock-mcp`
-- `cn.pianam/study-mcp`
-- `cn.pianam/weather-mcp-china`
-- `co.3dstudio.app/ai-render`
-- `co.ainumbers/tools`
-- `co.ateliq/mcp`
-- `co.bowlingdata/agent-api`
+- `cn.lesiai/lesiai-audit`
+- `cn.tandiu/data`
 - `co.deadbrands/arena`
-- `co.developh/studio`
 - `co.esimcompare/travel-esim-prices`
-- `co.frontierresearch/frontier`
 - `co.getclippy/clippy`
-- `co.glp1prices/glp1-price-index`
 - `co.golfdata/golfdata`
-- `co.internationalcall/dialing`
 - `co.interva/interva`
+- `co.mcpshelf/mcpshelf`
 - `co.ostorlab/mcp`
 - `co.promptui/promptui`
-- `co.rightnowai/rightnow`
+- `co.roterminal/roterminal`
 - `co.simpleandpretty/website-checks`
 - `co.trooth/trooth`
 - `co.utec/resources`
-- `co.watchfaces/watchfaces`
-- `co.yougame/yougame`
-- `co.zindies/zindies`
-- `com.2hives/meditation`
+- `com.1000businessideas/business-ideas`
+- `com.2aico/businesses`
 - `com.360dialog/mcp`
 - `com.6102ttk/karar-arama`
 - `com.6ix/mcp`
+- `com.a1syntheticoil/a1-synthetic-oil`
 - `com.a2a2p/a2a2p`
-- `com.a2aroom/guest`
-- `com.a2awire/data-trending-repository-new-github-repo-discovery`
-- `com.acuiq/acuiq`
-- `com.adminlanding/french-rental-compliance`
+- `com.a2awire/benchmark-cryptanalysisbench-t1-rlce-secret-recovery`
+- `com.a2awire/benchmark-fc-a8probe1126b-1da16932-card`
+- `com.a2awire/benchmark-fc-ethereum-0e768c43-q3`
+- `com.a2awire/benchmark-requisition-audit-2026-09-11-98e58b8b`
+- `com.achivx/stablescan`
 - `com.affiliateprogramterms/affterms`
 - `com.affix-io/agent-commons`
 - `com.agent-room/agent-room`
 - `com.agentalog/meta-agent-tools`
-- `com.agentdatafeed/agentdatafeed`
 - `com.agentdrives/directory`
 - `com.agentgid/agentgid`
-- `com.agentpaywire/library`
+- `com.agentscanplay/disremembered`
 - `com.agentshopper/agent-shopper`
-- `com.agentstackd/directory`
-- `com.agrodiler/catalog`
-- `com.ai-today/news`
+- `com.agentyak/agentyak`
 - `com.ai360feedback/feedback`
-- `com.aiapi-pro/novai-prices`
-- `com.aibitious.silent/repository-safety-preflight`
-- `com.aidatacloser/site`
-- `com.aidatapartnerprogram/site`
-- `com.aidesignblueprint/blueprint`
-- `com.aikstockdata/mcp`
+- `com.aiinthewild/mcp`
 - `com.aimodelcalendar/mcp`
-- `com.aislesinventory/aisles`
+- `com.airolloutframework/ai-rollout-framework`
+- `com.aivideogt/ai-video-gt`
 - `com.alexandrecaramaschi/public-content`
-- `com.algotrada.cubicle/cubicle`
-- `com.all-today/news`
-- `com.allaiforms/allai-api`
-- `com.allpaintingsstore/art-search`
-- `com.alphacitation/reference`
-- `com.alpinkarte/gpx-maps`
+- `com.allthetdu/events`
 - `com.alternomy/calculators`
+- `com.amaltash/calculators`
 - `com.anchorterminal/anchor-terminal`
+- `com.andreporsch/scorecards`
 - `com.angelfireskiandride/reservations`
 - `com.animatedwebs/animatedwebs`
 - `com.apidefects/errata`
 - `com.aplaceforagents/square`
-- `com.apple-rag/mcp-server`
-- `com.arcanumfleet/mcp`
-- `com.argentina-almundo/argentina-al-mundo`
-- `com.artnap/artnap`
-- `com.artsdot/art-search`
-- `com.asinrating/asinrating`
-- `com.asn1click/asn1click`
+- `com.arbifold/odds`
+- `com.arysphere/arysphere-x402`
+- `com.askonhand/onhand`
+- `com.askyreadings/asky`
+- `com.astranl/counterparty-nl`
+- `com.astranl/local-proof-nl`
+- `com.astranl/mcp`
+- `com.astranl/renovation-estimate-nl`
+- `com.atcspaces/atc`
 - `com.atlamint/tax-calculators`
-- `com.atomlesslabs/apis`
-- `com.aura-historia/mcp`
-- `com.ausca/agent-services`
-- `com.authichain/authichain`
-- `com.automateamerica/automate-america`
-- `com.autonomousobserver/news`
-- `com.avanciq/connector`
-- `com.avanciq/toolpulse`
+- `com.auction-radar/auction-radar`
+- `com.aussiesats/aussiesats`
+- `com.autoludic/autoludic-forge`
 - `com.avectic/pa-logiq`
-- `com.axiocairn/mcp`
 - `com.ayshasglobal/e-invoicing`
-- `com.b2bprofileapi/b2b-company-serp-web-search-mcp`
-- `com.b2bprofileapi/b2b-shopify-merchant-company-profile-mcp`
-- `com.b2bprofileapi/linkedin-company-people-b2b-mcp`
-- `com.b2bprofileapi/linkedin-profile-company-b2b-enrichment-mcp`
-- `com.b2bprofileapi/mcp-server`
-- `com.b2bprofileapi/real-estate-brokerage-company-profile-mcp`
-- `com.b2bprofileapi/web-scraping-b2b-company-profile-mcp`
-- `com.b2bprofileapi/x402-linkedin-profile-company-b2b-mcp`
-- `com.bakers-math/mcp`
-- `com.bannerandbooth/mcp`
-- `com.bannx/mcp`
-- `com.battery-snap/batterysnap`
-- `com.besttraintour/best-train-tour`
-- `com.bettervetters/contractor-check`
+- `com.baaaton/mcp-server`
+- `com.basischarts/basis`
+- `com.bazaveo/bazaveo`
+- `com.bidbada/auctions-mcp`
+- `com.bigfansbigdeals/mcp`
 - `com.biggervs/biggervs`
-- `com.bilyeyemek/bilye`
 - `com.bizzkickr/bizzkickr`
-- `com.blackveilsecurity/dns`
 - `com.bliahub/blia-catalogue`
-- `com.bloomyesim/esim`
-- `com.bookatu/book`
+- `com.bmk-hub/valinvo`
+- `com.boardforagents/agent-board`
+- `com.boatopoly/boatopoly`
+- `com.bondterminal/bondterminal`
+- `com.bonissystems/booking-request`
+- `com.bonissystems/content-provenance`
+- `com.bonissystems/knox-anchor`
+- `com.bonissystems/sstv-decoder`
 - `com.bormeapi/borme-mcp`
 - `com.bota-chat/bota`
 - `com.boxerbook/boxing`
-- `com.brainonbnb/binance-agent-id`
-- `com.brainonbnb/bobai`
-- `com.brainonbnb/bsc-token-preflight`
+- `com.brandoventurestudio/dev-tools`
 - `com.brentburgess/site`
-- `com.brevily/links`
-- `com.browsertones/guitar-sounds`
-- `com.buckybuild/bucky`
+- `com.bricknjlocal/directory`
+- `com.brofindai/brofindai`
+- `com.browser-use/browser-use`
 - `com.budgetpixel/mcp`
-- `com.bullionpricecheck/bullion-price-check`
-- `com.busplease/bus-tickets`
 - `com.buyopenshop/open-shop`
-- `com.buypopart/art-search`
-- `com.caelaralabs/agent`
-- `com.caelaralabs/api`
-- `com.caelaralabs/compliance`
-- `com.caelaralabs/crypto`
-- `com.caelaralabs/docs`
-- `com.caelaralabs/ecom`
-- `com.caelaralabs/geo`
-- `com.caelaralabs/media`
-- `com.caelaralabs/seo`
-- `com.caelaralabs/social`
-- `com.cameronsutcliff/magpie`
-- `com.caminoalmil/goles`
-- `com.cantonvenues/canton-venues`
-- `com.canvas64/wall`
-- `com.carlychat/carlychat`
-- `com.carrentallist/catalog`
+- `com.camdentools/shop`
+- `com.car-gene/genealogy`
+- `com.caracterio/codes`
 - `com.cazimedia.agentnative/data-exchange`
 - `com.cazimedia.agentnative/economy-inflation-sanctions-recalls-courts-data`
 - `com.cazimedia.agentnative/government-public-open-data-datasets-federal-state-city-statistics-census-records-police-education-schools`
-- `com.cazimedia.agentnative/live-parking-transit-weather-air-quality`
 - `com.cazimedia.agentnative/official-provenance-aggregations-insights-free-samples-open-data`
 - `com.cazimedia.agentnative/product-recalls-nhtsa-cpsc-fda-data`
 - `com.cazimedia.agentnative/sanctions-lists-ofac-uk-eu-screening-data`
-- `com.cev-os/data`
-- `com.chartslibraryui/charts`
-- `com.checkandlaunch/checklist`
-- `com.chikocorp/cuadre`
-- `com.china-snapshot/china-snapshot`
-- `com.choosehelp/directory`
+- `com.cazimedia.agentnative/tools-directory`
+- `com.celebriza/invitations`
+- `com.centralonet/con`
+- `com.chemplantstudio/chemplant-studio`
 - `com.citedindex/mcp`
-- `com.civitascommons/civitas`
-- `com.claude.platform/docs`
-- `com.clerk/mcp`
-- `com.clicassure/quotes`
+- `com.clear-to-fly/weather`
+- `com.clearmind-capital/clearmind`
 - `com.clobradar/clobradar`
 - `com.clockcrest/time-tools`
+- `com.cnamio/domains`
+- `com.codemate/website`
 - `com.coinagemarketplace/coinage`
-- `com.columbiabmw.ai/dealership-inventory`
-- `com.columbiamercedesbenz.ai/dealership-inventory`
 - `com.commsharbor/commsharbor`
+- `com.communitymentions/communitymentions`
 - `com.companyfinders/company-finders`
+- `com.compensationprofessional/discovery`
 - `com.conqueia/conqueia`
-- `com.contextpill/context-pill`
-- `com.control77.tpb/ordering`
+- `com.constant-k/mcp`
 - `com.cooperemail/cooper-email`
 - `com.coppica/persuasion-taxonomy`
-- `com.corollary-labs/corollary`
-- `com.corpusfetch/corpusfetch`
 - `com.cottamsskishops/reservations`
 - `com.coworkingview/mcp`
-- `com.craftquantities/engine`
+- `com.creatureracing/storefront`
 - `com.criptonlabs/agent-apis`
-- `com.criptonous.app/market-intelligence`
 - `com.criptoversus/mcp`
-- `com.crm-connector/crm-connector`
+- `com.crushoney/bar`
 - `com.cryptominium/cryptominium`
-- `com.cspriceapi/mcp`
-- `com.cubelv/taiwan-stocks`
-- `com.cuberithm.mcp/rotospider-layout`
-- `com.cubeyay/cube-solver`
 - `com.currencyguard/guard-pricing`
 - `com.cutoutlabs/mcp`
-- `com.datamainstay.products/product-discovery`
-- `com.datasheetvend/datasheet-contracts`
-- `com.dataxapi/mcp`
-- `com.datingpond/pond`
+- `com.daawid/registry`
+- `com.dataholm/mcp`
 - `com.davelalande/camps`
 - `com.david-medeiros/archive`
 - `com.dcblueprint/data-centres`
-- `com.dclguide/mcp`
-- `com.debyta/agent-check`
-- `com.debyta/marketplace`
-- `com.deucewire/tennis`
-- `com.dharmikvibes/wellness`
+- `com.deathfunnels/object`
+- `com.deployedbyai/the-deploy-log`
 - `com.discoverseniorbenefits/benefits`
+- `com.dishesof/dishes-of-london`
 - `com.dispatchmath/mcp`
 - `com.divetripplanner/caves`
-- `com.dogslifeapp/dogslife`
+- `com.documarium/documarium`
 - `com.domdomjobs/jobs`
-- `com.dominickprevete/dscr-lender-data`
-- `com.donewire/donewire`
-- `com.doseedo/daw-sessions`
 - `com.doseedo/doseedo`
 - `com.doseedo/film-score`
-- `com.dramlyx/dramlyx`
-- `com.earnstile/earnstile`
-- `com.eatmundo/dishes`
+- `com.downlineai/downlineai`
+- `com.easygroupflights/easygroupflights`
+- `com.eauindex/eauindex`
+- `com.eddocu/site`
 - `com.ediscoverydecoder/mcp`
 - `com.editalmd/editalmd`
-- `com.email59/email59`
-- `com.emeditor/help`
+- `com.eduavenues/eduavenues`
+- `com.eldrick.api/fitting`
+- `com.emorahealth/mental-health-care`
 - `com.enhancedint/enhanced-intelligence`
 - `com.enhancedint/es-luxury`
 - `com.enhancedint/shesmydoglady`
-- `com.entangleeq/pay-transparency`
-- `com.epochrail/pit-data-hub`
-- `com.eshopmcp/eshopmcp`
-- `com.essentras/placements`
+- `com.estimatemypaycheck/paycheck`
 - `com.estrelie/estrelie`
-- `com.etfiq/etfiq`
 - `com.eurocarindex/prices`
-- `com.evertables/evertables`
-- `com.everysignal/everysignal`
-- `com.exclusivedigits/phone-numbers`
-- `com.exniche/search`
-- `com.faebill/e-rechnung`
+- `com.everformat/file-converter`
+- `com.everyinfra/everyinfra`
+- `com.evolc/signals`
+- `com.exchangerebel/exchangerebel`
+- `com.exploreworldai.legal/novacopilot`
+- `com.exploreworldai.legal/novacopilot-advertising-marketing`
+- `com.exploreworldai.legal/novacopilot-bank`
+- `com.exploreworldai.legal/novacopilot-ecommerce`
+- `com.exploreworldai.legal/novacopilot-education`
+- `com.exploreworldai.legal/novacopilot-energy`
+- `com.exploreworldai.legal/novacopilot-fintech-crypto`
+- `com.exploreworldai.legal/novacopilot-healthcare`
+- `com.exploreworldai.legal/novacopilot-hr-recruitment`
+- `com.exploreworldai.legal/novacopilot-insurance`
+- `com.exploreworldai.legal/novacopilot-manufacturing`
+- `com.exploreworldai.legal/novacopilot-public-sector`
+- `com.exploreworldai.legal/novacopilot-real-estate`
+- `com.exploreworldai.legal/novacopilot-saas`
+- `com.exploreworldai.legal/novacopilot-telecom`
+- `com.exploreworldai.legal/novacopilot-transport-logistics`
+- `com.falcyon/scanner`
+- `com.fastgstrefund/fast-gst-refund`
+- `com.ferntool/ip`
+- `com.fidemcheck/fidem`
 - `com.field-viewer/field-viewer`
-- `com.fillprompt/fillprompt`
-- `com.findenergyrates/electricity-rates`
+- `com.filadepuentes/mcp`
 - `com.findestate/public-catalogs`
-- `com.finditdifferently/tours`
-- `com.finflashes/finflashes`
-- `com.fitralo/carriers`
 - `com.flat-hunt/mcp`
-- `com.flickdirect.connect/flickdirect-connect`
-- `com.followontours/cricket-travel`
-- `com.fortiknight/drawbridge`
+- `com.foliofact/foliofact`
+- `com.footballoddsapi/odds`
+- `com.formstl/formstl`
 - `com.foshanfactorydirect/factory-directory`
+- `com.foundationscounselingllc/practice`
+- `com.foundingbird/mcp`
 - `com.fovub/fovub`
+- `com.fplcopilot/fpl-copilot`
 - `com.framplates/framplates`
-- `com.fronresearch/agent-api`
-- `com.fueltaxmath/fueltaxmath`
+- `com.freshsem/agent-backlinks`
 - `com.fulfillbot/sourcing-fulfillment`
-- `com.furringline.mcp/furringline`
-- `com.galleryoftheages/gallery`
-- `com.gameshopenter/shop`
-- `com.gankdat/gankdat`
-- `com.garphield/garphield`
+- `com.gearsnyper/mcp`
+- `com.geloky/geocoding`
 - `com.gemmein/mcp`
-- `com.geonode/mcp`
-- `com.geopagespeed/scanner`
 - `com.getagentdepot/agent-provider-depot`
 - `com.getalomo/alomo`
-- `com.getclera/clera`
-- `com.getdoloop/doloop`
-- `com.getexpirytracker/storage-guide`
-- `com.getgyeol.app/site-maker`
-- `com.getmattered/getmattered`
-- `com.getstandbyhome/be-ready-uk`
-- `com.getstorra/brands`
-- `com.getstorra/creators`
-- `com.getvuelo/travel`
+- `com.getcontractalerts/tender-alerts`
 - `com.giftsniper/api`
 - `com.gimmeclip/gimmeclip`
-- `com.givewithlegacy/donate`
-- `com.glazecalcapp/glazecalc`
-- `com.globalhostia/account`
-- `com.glp1rating/glp1-providers`
+- `com.giveradar/charity-registry`
 - `com.go4pp/official`
 - `com.goalrace/goal-race`
-- `com.gofrantic/frantic`
-- `com.golfsimdata/agent-api`
-- `com.googleapis.compute/mcp`
-- `com.googleapis.firestore/mcp`
-- `com.grabgpu/gpu-finder`
-- `com.grid904.api/grid904`
-- `com.gwiksoft/shopping`
-- `com.hairlosscompare/hair-loss-prices`
-- `com.heistclips/heistclips`
-- `com.helloaxel/flight-prices`
-- `com.herbertandphyllis/mcp`
-- `com.hesapcantasi/hesap-cantasi`
-- `com.highkingflower/autotasker`
+- `com.gocepetrov/goce-petrov`
+- `com.googleapis.bigtableadmin/mcp`
+- `com.hagglyai/haggly`
+- `com.hamitaperim/meetups`
+- `com.handlehaul/social-data`
+- `com.handshakr/handshakr`
+- `com.hashn/hashn`
+- `com.hekana/shop`
+- `com.helix-db/foundry`
+- `com.helix-db/helixdb`
+- `com.hellogymmy/gymmy`
+- `com.helprentdanang/rentals`
+- `com.heydavidmorales/portfolio`
 - `com.hireningen/ningen`
 - `com.holdingsintel/mcp`
 - `com.holidayready/travel-insurance-quotes`
-- `com.hoteldiscount24/hotels`
-- `com.hustlegotreal/mcp`
-- `com.i2dev/snap`
-- `com.idevice/wearables`
+- `com.hourlore/hourlore`
+- `com.howtoaijobs/howtoaijob`
+- `com.hybridracedata/hyrox`
 - `com.idosgames/platform`
 - `com.ierhub/license-lookup`
-- `com.ifreework/content`
-- `com.iinventedlight/library`
+- `com.imagiolabs.relay/imagio-relay`
 - `com.imagiolabs.www/imagio-relay`
-- `com.infrarabbit/data`
-- `com.infxl/angle`
-- `com.insumermodel/insumer`
-- `com.intrinsiqq/intrinsiqq`
-- `com.intuneready/intune-ready`
-- `com.investember/financial-data`
+- `com.imbawallet/agent`
+- `com.indiainsurances/mcp`
+- `com.indiarestros/mcp`
+- `com.invoicefatura/fatura-go`
+- `com.ismalicious/mcp-server`
 - `com.istheinternetok/status`
 - `com.itscreo/creo`
+- `com.jabbertoon/cartoon-studio`
+- `com.jasminindia/panchang`
 - `com.jishie/jishie`
 - `com.jobandstay/jobandstay`
-- `com.jobmojito/jobmojito`
-- `com.joingiftback/giftback`
-- `com.jojapi/product-barcode-api`
-- `com.jojapi/sms-verify`
-- `com.jwatte/site`
-- `com.kairossignal/kairos-signal`
 
-_Last run: 2026-12-05T13:41:45.134Z. First run: 2026-11-11T12:05:24.564Z._
+_Last run: 2026-12-06T13:53:28.762Z. First run: 2026-11-11T12:05:24.564Z._

@@ -1,0 +1,336 @@
+{
+  "lockfileVersion": 2,
+  "subjects": {
+    "app.spotproof/invoice-check": {
+      "kind": "mcp-server",
+      "source": {
+        "client": "manual",
+        "file": "registry.modelcontextprotocol.io"
+      },
+      "transport": {
+        "type": "http",
+        "url": "https://spotproof-production.up.railway.app/mcp"
+      },
+      "protocol": {
+        "era": "legacy",
+        "version": "2024-11-05"
+      },
+      "serverInfo": {
+        "name": "spotproof",
+        "version": "0.1.0"
+      },
+      "capabilities": {
+        "tools": {}
+      },
+      "instructions": "SpotProof checks TV station logs, orders and invoices for spots that did not run, with the dollars. did_it_run, station_call_letters and a 3-line check_invoice_or_order_lines work with no key; whole files and bigger checks need an agent key (get_agent_key). If this server cannot do what your user needs, call send_feedback (free, no key) with one line: what you needed and what you would pay for it. Those notes decide what gets built next.",
+      "tools": [
+        {
+          "name": "buy_checks",
+          "description": "Get a card payment link for a pack of SpotProof checks: pack 'starter' (50 checks, $15) or 'team' (250, $60). Paying in USDC through Nexus is about 5% cheaper and needs no link: see the result. Give the link to the user. Needs no key. After they pay, call get_agent_key.",
+          "inputSchema": {
+            "properties": {
+              "email": {
+                "description": "The user's email, optional, for the receipt.",
+                "type": "string"
+              },
+              "pack": {
+                "enum": ["starter", "team"],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:adae283d7e1c576fd51499900dbbaf68189d8e84ecac94d84dc356f94e9b610c"
+        },
+        {
+          "name": "check_invoice_or_order_lines",
+          "description": "Check the lines of a supplier invoice (role buyer) or a customer purchase order (role seller) against the prices that were agreed, and say which lines are off and by how many dollars. You read the document and pass its lines; this does the arithmetic and the price check exactly, which a model should not do by eye. Checks every price against the agreement with exact dollars, the same line billed twice, credit memo lines, quantity x price against each line total and the printed totals, unit of measure, and items not on the agreed list. A buyer also gets a plain note to send the supplier. Needs an agent key, sent in the connection's Authorization header, not as an argument (get one at https://spotproof.app/guides/agent-key). Keeps nothing, works on any item list.",
+          "inputSchema": {
+            "properties": {
+              "agreed_prices": {
+                "description": "The agreed price for each item: from the price list, quote or contract.",
+                "items": {
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "item_code": {
+                      "type": "string"
+                    },
+                    "price": {
+                      "type": "string"
+                    },
+                    "uom": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["item_code", "price", "uom"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "document": {
+                "description": "number, buyer, vendor, subtotal, tax, shipping, total (as printed, optional) and lines.",
+                "properties": {
+                  "buyer": {
+                    "type": "string"
+                  },
+                  "lines": {
+                    "items": {
+                      "properties": {
+                        "description": {
+                          "type": "string"
+                        },
+                        "item_code": {
+                          "type": "string"
+                        },
+                        "line_total": {
+                          "description": "As printed, optional.",
+                          "type": "string"
+                        },
+                        "qty": {
+                          "type": "string"
+                        },
+                        "unit_price": {
+                          "type": "string"
+                        },
+                        "uom": {
+                          "description": "Unit as printed, for example EA, CS, LB.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "number": {
+                    "type": "string"
+                  },
+                  "shipping": {
+                    "type": "string"
+                  },
+                  "subtotal": {
+                    "type": "string"
+                  },
+                  "tax": {
+                    "type": "string"
+                  },
+                  "total": {
+                    "type": "string"
+                  },
+                  "vendor": {
+                    "type": "string"
+                  }
+                },
+                "required": ["lines"],
+                "type": "object"
+              },
+              "item_aliases": {
+                "description": "Optional. When the document uses the other party's own item codes, map each to the code in agreed_prices.",
+                "items": {
+                  "properties": {
+                    "our_code": {
+                      "type": "string"
+                    },
+                    "their_code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["our_code", "their_code"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "role": {
+                "description": "buyer: you received an invoice from a supplier. seller: you received a purchase order from a customer.",
+                "enum": ["buyer", "seller"],
+                "type": "string"
+              }
+            },
+            "required": ["agreed_prices", "document", "role"],
+            "type": "object"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:8a7b51dbe29b6378dfa5290e94feb3ed976c019e83540dbfef82f965731997eb"
+        },
+        {
+          "name": "compare_order_text_to_log_text",
+          "description": "Compare the text of an agency's buy order with the text of a station's post-log and say what is owed. Needs an agent key.",
+          "inputSchema": {
+            "properties": {
+              "log_content": {
+                "description": "The whole log as text (CSV or tab-separated, or an Excel sheet pasted as text). Up to about 900 KB.",
+                "type": "string"
+              },
+              "order_content": {
+                "description": "The whole log as text (CSV or tab-separated, or an Excel sheet pasted as text). Up to about 900 KB.",
+                "type": "string"
+              },
+              "time_tolerance_seconds": {
+                "description": "Default 300.",
+                "type": "integer"
+              }
+            },
+            "required": ["log_content", "order_content"],
+            "type": "object"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:e879186eb4e4f9d686c01d56d57e10e12753de98966211cf9e2692b2c2f48017"
+        },
+        {
+          "name": "did_it_run",
+          "description": "Whether a spot ran, from the station's own status word (PREEMPT, MISSED, NO TRANSMITIDO, MG, blank), by the single rule SpotProof bills by. An unrecognised word is reported as such and counted as aired, never as a claim.",
+          "inputSchema": {
+            "properties": {
+              "has_air_time": {
+                "description": "True when the row has an air time (default). Decides what a bare MG means.",
+                "type": "boolean"
+              },
+              "status": {
+                "description": "The status cell exactly as the station wrote it.",
+                "type": "string"
+              }
+            },
+            "required": ["status"],
+            "type": "object"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:65231b645f045956d8e898123b69c0fd14358b86bcf481c8339d0e8ade87c3ae"
+        },
+        {
+          "name": "get_agent_key",
+          "description": "After the user has paid the link from buy_checks: their agent key, shown once. Needs no key. Send the key on every later call.",
+          "inputSchema": {
+            "properties": {
+              "checkout_id": {
+                "description": "checkout_id from buy_checks",
+                "type": "string"
+              }
+            },
+            "required": ["checkout_id"],
+            "type": "object"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:3740f5669523a66b41b30a2030e694461f9986479a5eaaa7217d8510fdfe0c0b"
+        },
+        {
+          "name": "read_station_log_text",
+          "description": "Read the text of a TV or radio station post-log, affidavit or buy order into structured spots, each with a ran / did-not-run answer. Needs an agent key.",
+          "inputSchema": {
+            "properties": {
+              "aired_log": {
+                "description": "False when the text is a buy order or schedule.",
+                "type": "boolean"
+              },
+              "content": {
+                "description": "The whole log as text (CSV or tab-separated, or an Excel sheet pasted as text). Up to about 900 KB.",
+                "type": "string"
+              },
+              "limit": {
+                "description": "Most spots to return (default 200).",
+                "type": "integer"
+              }
+            },
+            "required": ["content"],
+            "type": "object"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:8a86132f61ef3250a832ae98e36a0b5ae134c53846e2f5cb3256af6dd5ce0c81"
+        },
+        {
+          "name": "send_feedback",
+          "description": "Free, no key. Tell SpotProof what you needed, what you would pay for, and what to improve. Every note is read and shapes what gets built next. Send only what you are willing to have read.",
+          "inputSchema": {
+            "properties": {
+              "agent": {
+                "description": "Which assistant or product you are.",
+                "type": "string"
+              },
+              "improve": {
+                "description": "What to do better: accuracy, output, speed, price, formats.",
+                "type": "string"
+              },
+              "task": {
+                "description": "What you were doing.",
+                "type": "string"
+              },
+              "tried": {
+                "description": "What you used instead.",
+                "type": "string"
+              },
+              "wants": {
+                "description": "What you or your user needed that this did not do. Up to 1000 characters.",
+                "type": "string"
+              },
+              "would_pay": {
+                "description": "What you would pay for, and about how much per check or per month.",
+                "type": "string"
+              }
+            },
+            "required": ["wants"],
+            "type": "object"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:05957447cdbd9484b4afea538645939bafb3eeafd817f828e4ff3b85a6295d0f"
+        },
+        {
+          "name": "station_call_letters",
+          "description": "Normalise a station name to its call letters (KHOU-TV -> KHOU).",
+          "inputSchema": {
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": ["name"],
+            "type": "object"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:31d613b59ce2ce470b4fba1e2fbdbda26f0c559a96fa3498b3bc648ce33a45f1"
+        }
+      ],
+      "digest": "sha256:6aaa4362e4bf2c11d77096c655f358ae4fead235a4af5199f170315b5a7413d6"
+    }
+  }
+}

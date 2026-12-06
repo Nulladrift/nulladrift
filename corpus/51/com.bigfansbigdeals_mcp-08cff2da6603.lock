@@ -34,7 +34,7 @@
         {
           "name": "get_buy_or_wait_verdict",
           "title": "Buy or wait?",
-          "description": "Is now a good time to buy this product on this site? Returns the site's own verdict from its recorded prices, the best current offer and every offer on this site. Pass product (the id from search_products or get_product, or a product slug such as search_deals' product_slug) or a query. Each offer's url is an affiliate link: show its disclosure next to it. If there isn't enough history the answer says so.",
+          "description": "Is now a good time to buy this product on this site? Returns the site's own verdict from its recorded prices, the best current offer and every offer on this site, each with its merchant's live coupons (up to 3 per offer, as coupons). Pass product (the id from search_products or get_product, or a product slug such as search_deals' product_slug) or a query. Each offer's url and each coupon's url is an affiliate link: show its disclosure next to it. If there isn't enough history the answer says so.",
           "inputSchema": {
             "$defs": {
               "ProductArg": {
@@ -74,12 +74,54 @@
           },
           "outputSchema": {
             "$defs": {
+              "CouponResult": {
+                "description": "One coupon or promo, linked through the site's own `/go/coupon/{id}`.",
+                "properties": {
+                  "affiliate": {
+                    "description": "Always true: `url` is an affiliate link.",
+                    "type": "boolean"
+                  },
+                  "code": {
+                    "description": "The code to enter at checkout, when the promo has one.",
+                    "type": ["string", "null"]
+                  },
+                  "description": {
+                    "description": "What the coupon gives, as plain text.",
+                    "type": "string"
+                  },
+                  "disclosure": {
+                    "description": "Show this text next to `url` wherever the link is shared.",
+                    "type": "string"
+                  },
+                  "ends_at": {
+                    "description": "When it ends (RFC 3339, UTC), when the merchant lists an end.",
+                    "type": ["string", "null"]
+                  },
+                  "ends_label": {
+                    "description": "The end as words, for example \"Ends Dec 31, 2026\" or \"No end date listed\".",
+                    "type": "string"
+                  },
+                  "url": {
+                    "description": "Where to use it: an affiliate link through this site.",
+                    "type": "string"
+                  }
+                },
+                "required": ["affiliate", "description", "disclosure", "ends_label", "url"],
+                "type": "object"
+              },
               "OfferResult": {
                 "description": "One merchant's offer for a product.",
                 "properties": {
                   "affiliate": {
                     "description": "Always true: `url` is an affiliate link.",
                     "type": "boolean"
+                  },
+                  "coupons": {
+                    "description": "This merchant's live coupons on this site (at most 3), each an affiliate\nlink through this site. Left out when there are none.",
+                    "items": {
+                      "$ref": "#/$defs/CouponResult"
+                    },
+                    "type": "array"
                   },
                   "disclosure": {
                     "description": "Show this text next to `url` wherever the link is shared.",
@@ -229,6 +271,10 @@
                 },
                 "type": ["array", "null"]
               },
+              "coupons_unavailable": {
+                "description": "True when the offers' coupons could not be loaded just now; the verdict\nand offers are complete without them.",
+                "type": "boolean"
+              },
               "currency": {
                 "description": "Currency of every price.",
                 "type": "string"
@@ -323,7 +369,7 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:357c6cd12263a3139188ae935d3f8d4a4b03f8c59c9a97e878ba93bf378fc227"
+          "digest": "sha256:7df0e8f0587c569e65a84dbc5cc470b0484b0e06c2aebe82ada8bddd3b8b4605"
         },
         {
           "name": "get_buying_guide",
@@ -602,6 +648,186 @@
           "digest": "sha256:c84c60251a2b3a00f3b99d5973534d1c2240d4ca9cf3d3d96f5a3f055b52222e"
         },
         {
+          "name": "get_coupons",
+          "title": "Get coupons",
+          "description": "Get this site's live coupon codes and promos for a merchant (by name or id) or for the merchants that sell a product (by `id` or slug from search_products). Results come only from the site this endpoint is hosted on, and only coupons that work right now. `limit` is the number of coupons per merchant (1-10, default 5). Each coupon's `url` is an affiliate link: show its `disclosure` next to it.",
+          "inputSchema": {
+            "$defs": {
+              "MerchantArg": {
+                "anyOf": [
+                  {
+                    "description": "A merchant id.",
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  {
+                    "description": "A merchant name, or its id as text.",
+                    "type": "string"
+                  }
+                ],
+                "description": "A `get_coupons` merchant argument: a name or id as text, or an id as a number."
+              },
+              "ProductArg": {
+                "anyOf": [
+                  {
+                    "description": "A product id.",
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  {
+                    "description": "A product id as text, or a product slug.",
+                    "type": "string"
+                  }
+                ],
+                "description": "A `get_product` argument: search_products returns `id` as a number, and\nclients may pass it as a number or as text."
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "limit": {
+                "description": "How many coupons to show per merchant (1-10, default 5).",
+                "format": "uint32",
+                "minimum": 0,
+                "type": ["integer", "null"]
+              },
+              "merchant": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MerchantArg"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "A merchant on this site, by name or id (text or number). Give this or\n`product`."
+              },
+              "product": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ProductArg"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "A product on this site (its `id` from search_products, or its slug): the\ncoupons of the merchants that sell it. Give this or `merchant`."
+              }
+            },
+            "type": "object"
+          },
+          "outputSchema": {
+            "$defs": {
+              "CouponResult": {
+                "description": "One coupon or promo, linked through the site's own `/go/coupon/{id}`.",
+                "properties": {
+                  "affiliate": {
+                    "description": "Always true: `url` is an affiliate link.",
+                    "type": "boolean"
+                  },
+                  "code": {
+                    "description": "The code to enter at checkout, when the promo has one.",
+                    "type": ["string", "null"]
+                  },
+                  "description": {
+                    "description": "What the coupon gives, as plain text.",
+                    "type": "string"
+                  },
+                  "disclosure": {
+                    "description": "Show this text next to `url` wherever the link is shared.",
+                    "type": "string"
+                  },
+                  "ends_at": {
+                    "description": "When it ends (RFC 3339, UTC), when the merchant lists an end.",
+                    "type": ["string", "null"]
+                  },
+                  "ends_label": {
+                    "description": "The end as words, for example \"Ends Dec 31, 2026\" or \"No end date listed\".",
+                    "type": "string"
+                  },
+                  "url": {
+                    "description": "Where to use it: an affiliate link through this site.",
+                    "type": "string"
+                  }
+                },
+                "required": ["affiliate", "description", "disclosure", "ends_label", "url"],
+                "type": "object"
+              },
+              "MerchantCouponList": {
+                "description": "One merchant's coupons in a `get_coupons` result.",
+                "properties": {
+                  "coupons": {
+                    "description": "Its live coupons, best first.",
+                    "items": {
+                      "$ref": "#/$defs/CouponResult"
+                    },
+                    "type": "array"
+                  },
+                  "merchant": {
+                    "description": "The merchant.",
+                    "type": "string"
+                  }
+                },
+                "required": ["coupons", "merchant"],
+                "type": "object"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "as_of": {
+                "description": "When this answer was generated (RFC 3339, UTC). Coupons can end after it.",
+                "type": "string"
+              },
+              "coupons_unavailable": {
+                "description": "True when the coupons could not be loaded: call again shortly.",
+                "type": "boolean"
+              },
+              "disclosure": {
+                "description": "Show this next to the coupons: links to retailers are affiliate links.",
+                "type": "string"
+              },
+              "found": {
+                "description": "False when this site has no such merchant or product, or the call was\nincomplete.",
+                "type": "boolean"
+              },
+              "merchants": {
+                "description": "The merchants and their coupons.",
+                "items": {
+                  "$ref": "#/$defs/MerchantCouponList"
+                },
+                "type": "array"
+              },
+              "message": {
+                "description": "Why there is nothing to show, or what to do.",
+                "type": ["string", "null"]
+              },
+              "site": {
+                "description": "Name of the site these coupons come from.",
+                "type": "string"
+              },
+              "site_url": {
+                "description": "The site's home page.",
+                "type": "string"
+              }
+            },
+            "required": ["as_of", "disclosure", "found", "merchants", "site", "site_url"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Get coupons"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:1dca27507d961abd2a42cda3d5d2444f390574c7577936ad3b786ddfcf6f3b68"
+        },
+        {
           "name": "get_price_history",
           "title": "Get price history",
           "description": "Recorded price history of one product on this site. Pass product (the id from search_products or get_product, or a product slug such as search_deals' product_slug) or a query. Claims like the lowest recorded price are only given when the site has at least 30 days of history.",
@@ -826,7 +1052,7 @@
         {
           "name": "get_product",
           "title": "Get product",
-          "description": "Get one product from this site by the `id` from search_products (or its slug): name, brand, description, images and every merchant on this site that sells it, with price and stock. Each offer's `url` is an affiliate link: show its `disclosure` next to it.",
+          "description": "Get one product from this site by the `id` from search_products (or its slug): name, brand, description, images and every merchant on this site that sells it, with price, stock and each merchant's live coupons (up to 3 per offer, as `coupons`). Each offer's `url` and each coupon's `url` is an affiliate link: show its `disclosure` next to it.",
           "inputSchema": {
             "$defs": {
               "ProductArg": {
@@ -856,12 +1082,54 @@
           },
           "outputSchema": {
             "$defs": {
+              "CouponResult": {
+                "description": "One coupon or promo, linked through the site's own `/go/coupon/{id}`.",
+                "properties": {
+                  "affiliate": {
+                    "description": "Always true: `url` is an affiliate link.",
+                    "type": "boolean"
+                  },
+                  "code": {
+                    "description": "The code to enter at checkout, when the promo has one.",
+                    "type": ["string", "null"]
+                  },
+                  "description": {
+                    "description": "What the coupon gives, as plain text.",
+                    "type": "string"
+                  },
+                  "disclosure": {
+                    "description": "Show this text next to `url` wherever the link is shared.",
+                    "type": "string"
+                  },
+                  "ends_at": {
+                    "description": "When it ends (RFC 3339, UTC), when the merchant lists an end.",
+                    "type": ["string", "null"]
+                  },
+                  "ends_label": {
+                    "description": "The end as words, for example \"Ends Dec 31, 2026\" or \"No end date listed\".",
+                    "type": "string"
+                  },
+                  "url": {
+                    "description": "Where to use it: an affiliate link through this site.",
+                    "type": "string"
+                  }
+                },
+                "required": ["affiliate", "description", "disclosure", "ends_label", "url"],
+                "type": "object"
+              },
               "OfferResult": {
                 "description": "One merchant's offer for a product.",
                 "properties": {
                   "affiliate": {
                     "description": "Always true: `url` is an affiliate link.",
                     "type": "boolean"
+                  },
+                  "coupons": {
+                    "description": "This merchant's live coupons on this site (at most 3), each an affiliate\nlink through this site. Left out when there are none.",
+                    "items": {
+                      "$ref": "#/$defs/CouponResult"
+                    },
+                    "type": "array"
                   },
                   "disclosure": {
                     "description": "Show this text next to `url` wherever the link is shared.",
@@ -920,6 +1188,10 @@
                   "category": {
                     "description": "The merchant's category for it.",
                     "type": ["string", "null"]
+                  },
+                  "coupons_unavailable": {
+                    "description": "True when the offers' coupons could not be loaded just now; the offers\nare complete without them.",
+                    "type": "boolean"
                   },
                   "currency": {
                     "description": "Currency of every price.",
@@ -1042,15 +1314,88 @@
             },
             "ui/resourceUri": "ui://gearsnyperx/bigfansbigdeals/product-cards-v1.html"
           },
-          "digest": "sha256:5b61daefcc752f7d12acec6466adae7bef86afb1c91ee109a42965b11aecda8c"
+          "digest": "sha256:ddd16957acae0bdda44b61f65a1edb33149908d53840c0b2a5e3713ab2a6a4f5"
         },
         {
           "name": "search_deals",
           "title": "Search deals",
-          "description": "Search this site's current deals by keyword. Results come only from the site this MCP endpoint is hosted on. Each result's `url` is an affiliate link: show the result's `disclosure` text next to any link you share.",
+          "description": "Search this site's current deals by keyword. Pass `audience` whenever the shopper says who it is for (men, women, kids, boys, girls, toddler, unisex). For my son pass `boys` and for my daughter `girls`; both also include gender-neutral kids' items. A deal listed in several sizes or colours is one result with the variants seen (`variants_seen`), which may be incomplete: other sizes or colours may exist. `sort` (relevance, price_low, best_discount) and these variants apply to the results returned, not every deal. Results come only from the site this MCP endpoint is hosted on. Each result's `url` is an affiliate link: show the result's `disclosure` text next to any link you share.",
           "inputSchema": {
+            "$defs": {
+              "Audience": {
+                "description": "Who a product is for, as far as its name or category says.",
+                "oneOf": [
+                  {
+                    "const": "men",
+                    "description": "Men's and unisex products, plus products that name nobody.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "women",
+                    "description": "Women's and unisex products, plus products that name nobody.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "kids",
+                    "description": "Every kids' and toddler product, whoever it is for.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "boys",
+                    "description": "For \"my son\": boys' products and gender-neutral kids' and toddler\nproducts (Kids', Youth, Toddler); girls' products are left out.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "girls",
+                    "description": "For \"my daughter\": girls' products and gender-neutral kids' and toddler\nproducts; boys' products are left out.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "toddler",
+                    "description": "Toddler and infant products of any gender.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "unisex",
+                    "description": "Unisex products, plus adult products that name nobody.",
+                    "type": "string"
+                  }
+                ]
+              },
+              "Sort": {
+                "description": "The order of a per-site search's results. It sorts the results returned,\nnot the whole catalogue.",
+                "oneOf": [
+                  {
+                    "const": "relevance",
+                    "description": "The search's own order (default).",
+                    "type": "string"
+                  },
+                  {
+                    "const": "price_low",
+                    "description": "Lowest price first.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "best_discount",
+                    "description": "Biggest discount off the regular price first.",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "properties": {
+              "audience": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Audience"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Who the deal is for. Pass it whenever the shopper says who it is for:\n\"my son\" is `boys`, \"my daughter\" is `girls` (both also include\ngender-neutral kids' items), \"kids\" is `kids`. It is read from deal\ntitles only (the deals query returns no category), so it can miss a deal\nwhose title does not say."
+              },
               "limit": {
                 "description": "How many deals to return (1-20, default 10).",
                 "format": "uint32",
@@ -1070,6 +1415,17 @@
               "query": {
                 "description": "Keywords to look for in deal titles, for example \"rain jacket\". Every\nword of 2 or more characters must match.",
                 "type": "string"
+              },
+              "sort": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Sort"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The order of the results returned: `relevance` (default, biggest\ndiscount first), `price_low` (by each result's shown price) or\n`best_discount`. It sorts the results\nreturned, not every deal."
               }
             },
             "required": ["query"],
@@ -1077,12 +1433,70 @@
           },
           "outputSchema": {
             "$defs": {
+              "Audience": {
+                "description": "Who a product is for, as far as its name or category says.",
+                "oneOf": [
+                  {
+                    "const": "men",
+                    "description": "Men's and unisex products, plus products that name nobody.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "women",
+                    "description": "Women's and unisex products, plus products that name nobody.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "kids",
+                    "description": "Every kids' and toddler product, whoever it is for.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "boys",
+                    "description": "For \"my son\": boys' products and gender-neutral kids' and toddler\nproducts (Kids', Youth, Toddler); girls' products are left out.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "girls",
+                    "description": "For \"my daughter\": girls' products and gender-neutral kids' and toddler\nproducts; boys' products are left out.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "toddler",
+                    "description": "Toddler and infant products of any gender.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "unisex",
+                    "description": "Unisex products, plus adult products that name nobody.",
+                    "type": "string"
+                  }
+                ]
+              },
               "DealResult": {
                 "description": "One deal in a `search_deals` result.",
                 "properties": {
                   "affiliate": {
                     "description": "Always true: `url` is an affiliate link.",
                     "type": "boolean"
+                  },
+                  "audience": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/Audience"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Who the product is for, read from its name or category, when it says."
+                  },
+                  "colors_seen": {
+                    "description": "Colours seen among the grouped variants (may be incomplete).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
                   },
                   "currency": {
                     "description": "Currency of `price` and `retail_price`.",
@@ -1123,6 +1537,13 @@
                     "format": "double",
                     "type": ["number", "null"]
                   },
+                  "sizes_seen": {
+                    "description": "Sizes seen among the grouped variants (may be incomplete).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "thumbnail_url": {
                     "description": "Same-site image URL for MCP Apps cards (#822), when `image_url` is on\nanother host.",
                     "type": ["string", "null"]
@@ -1134,9 +1555,51 @@
                   "url": {
                     "description": "Where to buy: an affiliate link through this site.",
                     "type": "string"
+                  },
+                  "variants_note": {
+                    "description": "Says the variants listed are only those seen in these results.",
+                    "type": ["string", "null"]
+                  },
+                  "variants_seen": {
+                    "description": "The variants seen in these results, each with its own price.",
+                    "items": {
+                      "$ref": "#/$defs/Variant"
+                    },
+                    "type": "array"
+                  },
+                  "variants_seen_count": {
+                    "description": "How many variants were seen; set only when more than one.",
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": ["integer", "null"]
                   }
                 },
                 "required": ["affiliate", "currency", "disclosure", "discount_percent", "image_url", "merchant", "price", "title", "url"],
+                "type": "object"
+              },
+              "Variant": {
+                "description": "One size or colour variant seen in the results.",
+                "properties": {
+                  "color": {
+                    "description": "The colour read from the name, when there is one.",
+                    "type": ["string", "null"]
+                  },
+                  "id": {
+                    "description": "This variant's product id on the site (products only).",
+                    "format": "int64",
+                    "type": ["integer", "null"]
+                  },
+                  "price": {
+                    "description": "This variant's current price.",
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "size": {
+                    "description": "The size read from the name, when there is one.",
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["price"],
                 "type": "object"
               }
             },
@@ -1149,6 +1612,22 @@
               "disclosure": {
                 "description": "Show this next to the results: links to retailers are affiliate links.",
                 "type": "string"
+              },
+              "filtered_out": {
+                "description": "Rows left out by `audience`.",
+                "format": "uint",
+                "minimum": 0,
+                "type": ["integer", "null"]
+              },
+              "groups_cut": {
+                "description": "Matches beyond `limit`, not returned.",
+                "format": "uint",
+                "minimum": 0,
+                "type": ["integer", "null"]
+              },
+              "has_more": {
+                "description": "`true` when more matches in these results were cut by `limit`. `false`\ndoes not mean the site has no more matches.",
+                "type": ["boolean", "null"]
               },
               "message": {
                 "description": "Why there are no results, when the query could not be searched.",
@@ -1166,6 +1645,18 @@
                   "$ref": "#/$defs/DealResult"
                 },
                 "type": "array"
+              },
+              "rows_merged": {
+                "description": "Rows folded into another result as variants of the same deal.",
+                "format": "uint",
+                "minimum": 0,
+                "type": ["integer", "null"]
+              },
+              "rows_on_page": {
+                "description": "Rows the search returned before grouping and filtering.",
+                "format": "uint",
+                "minimum": 0,
+                "type": ["integer", "null"]
               },
               "site": {
                 "description": "Name of the site these deals come from.",
@@ -1200,7 +1691,7 @@
             },
             "ui/resourceUri": "ui://gearsnyperx/bigfansbigdeals/product-cards-v1.html"
           },
-          "digest": "sha256:6870f70ad930edb3cc561e2af53a2c63e00a6b3d7af8756890da32a360fbfce0"
+          "digest": "sha256:47ad7e84d1afc14dad42aa7683ea7c9061ce84c7f8f6679609351040e8b1287a"
         },
         {
           "name": "search_guides",
@@ -1357,10 +1848,83 @@
         {
           "name": "search_products",
           "title": "Search products",
-          "description": "Search everything this site sells (its whole catalogue, not only current deals) by keyword, with optional brand, category, price range and on-sale filters. Results come only from the site this endpoint is hosted on. Each result's `url` is an affiliate link: show the result's `disclosure` next to any link you share. If `status` is `searching`, call again with the same arguments in a few seconds.",
+          "description": "Search everything this site sells (its whole catalogue, not only current deals) by keyword, with optional brand, category, price range, on-sale and audience filters. Pass `audience` whenever the shopper says who it is for (men, women, kids, boys, girls, toddler, unisex). For my son pass `boys` and for my daughter `girls`; both also include gender-neutral kids' items. A product listed in several sizes or colours is one result with the variants seen (`variants_seen`), which may be incomplete: other sizes or colours may exist, so open the product for the full list. `sort` (relevance, price_low, best_discount) and these variants apply to the results returned, not the whole catalogue. Results come only from the site this endpoint is hosted on. Each result's `url` is an affiliate link: show the result's `disclosure` next to any link you share. If `status` is `searching`, call again with the same arguments in a few seconds.",
           "inputSchema": {
+            "$defs": {
+              "Audience": {
+                "description": "Who a product is for, as far as its name or category says.",
+                "oneOf": [
+                  {
+                    "const": "men",
+                    "description": "Men's and unisex products, plus products that name nobody.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "women",
+                    "description": "Women's and unisex products, plus products that name nobody.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "kids",
+                    "description": "Every kids' and toddler product, whoever it is for.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "boys",
+                    "description": "For \"my son\": boys' products and gender-neutral kids' and toddler\nproducts (Kids', Youth, Toddler); girls' products are left out.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "girls",
+                    "description": "For \"my daughter\": girls' products and gender-neutral kids' and toddler\nproducts; boys' products are left out.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "toddler",
+                    "description": "Toddler and infant products of any gender.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "unisex",
+                    "description": "Unisex products, plus adult products that name nobody.",
+                    "type": "string"
+                  }
+                ]
+              },
+              "Sort": {
+                "description": "The order of a per-site search's results. It sorts the results returned,\nnot the whole catalogue.",
+                "oneOf": [
+                  {
+                    "const": "relevance",
+                    "description": "The search's own order (default).",
+                    "type": "string"
+                  },
+                  {
+                    "const": "price_low",
+                    "description": "Lowest price first.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "best_discount",
+                    "description": "Biggest discount off the regular price first.",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "properties": {
+              "audience": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Audience"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Who the product is for. Pass it whenever the shopper says who it is for:\n\"my son\" is `boys`, \"my daughter\" is `girls` (both also include\ngender-neutral kids' items), \"kids\" is `kids`. It is read from product\nnames and categories, so it can miss a product that does not say."
+              },
               "brand": {
                 "description": "Only this brand, for example \"Patagonia\".",
                 "type": ["string", "null"]
@@ -1392,6 +1956,17 @@
               "query": {
                 "description": "Keywords to look for, for example \"2 person tent\". Every word of 2 or\nmore characters must match.",
                 "type": "string"
+              },
+              "sort": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Sort"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The order of the results returned: `relevance` (default), `price_low`\n(by each result's shown price) or `best_discount`. It sorts the results\nreturned, not the whole catalogue."
               }
             },
             "required": ["query"],
@@ -1399,6 +1974,46 @@
           },
           "outputSchema": {
             "$defs": {
+              "Audience": {
+                "description": "Who a product is for, as far as its name or category says.",
+                "oneOf": [
+                  {
+                    "const": "men",
+                    "description": "Men's and unisex products, plus products that name nobody.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "women",
+                    "description": "Women's and unisex products, plus products that name nobody.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "kids",
+                    "description": "Every kids' and toddler product, whoever it is for.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "boys",
+                    "description": "For \"my son\": boys' products and gender-neutral kids' and toddler\nproducts (Kids', Youth, Toddler); girls' products are left out.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "girls",
+                    "description": "For \"my daughter\": girls' products and gender-neutral kids' and toddler\nproducts; boys' products are left out.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "toddler",
+                    "description": "Toddler and infant products of any gender.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "unisex",
+                    "description": "Unisex products, plus adult products that name nobody.",
+                    "type": "string"
+                  }
+                ]
+              },
               "ProductResult": {
                 "description": "One product in a `search_products` result.",
                 "properties": {
@@ -1406,9 +2021,27 @@
                     "description": "Always true: `url` is an affiliate link.",
                     "type": "boolean"
                   },
+                  "audience": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/Audience"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Who the product is for, read from its name or category, when it says."
+                  },
                   "brand": {
                     "description": "The brand, when known.",
                     "type": ["string", "null"]
+                  },
+                  "colors_seen": {
+                    "description": "Colours seen among the grouped variants (may be incomplete).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
                   },
                   "currency": {
                     "description": "Currency of `price` and `retail_price`.",
@@ -1454,6 +2087,13 @@
                     "format": "double",
                     "type": ["number", "null"]
                   },
+                  "sizes_seen": {
+                    "description": "Sizes seen among the grouped variants (may be incomplete).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "thumbnail_url": {
                     "description": "Same-site image URL for MCP Apps cards (#822), when `image_url` is on\nanother host.",
                     "type": ["string", "null"]
@@ -1461,6 +2101,23 @@
                   "url": {
                     "description": "Where to buy: an affiliate link through this site.",
                     "type": "string"
+                  },
+                  "variants_note": {
+                    "description": "Says the variants listed are only those seen in these results.",
+                    "type": ["string", "null"]
+                  },
+                  "variants_seen": {
+                    "description": "The variants seen in these results, each with its own price.",
+                    "items": {
+                      "$ref": "#/$defs/Variant"
+                    },
+                    "type": "array"
+                  },
+                  "variants_seen_count": {
+                    "description": "How many variants were seen; set only when more than one.",
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": ["integer", "null"]
                   }
                 },
                 "required": ["affiliate", "currency", "disclosure", "discount_percent", "id", "merchant", "name", "price", "url"],
@@ -1485,6 +2142,31 @@
                     "type": "string"
                   }
                 ]
+              },
+              "Variant": {
+                "description": "One size or colour variant seen in the results.",
+                "properties": {
+                  "color": {
+                    "description": "The colour read from the name, when there is one.",
+                    "type": ["string", "null"]
+                  },
+                  "id": {
+                    "description": "This variant's product id on the site (products only).",
+                    "format": "int64",
+                    "type": ["integer", "null"]
+                  },
+                  "price": {
+                    "description": "This variant's current price.",
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "size": {
+                    "description": "The size read from the name, when there is one.",
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["price"],
+                "type": "object"
               }
             },
             "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1496,6 +2178,22 @@
               "disclosure": {
                 "description": "Show this next to the results: links to retailers are affiliate links.",
                 "type": "string"
+              },
+              "filtered_out": {
+                "description": "Rows left out by `audience`.",
+                "format": "uint",
+                "minimum": 0,
+                "type": ["integer", "null"]
+              },
+              "groups_cut": {
+                "description": "Matches beyond `limit`, not returned.",
+                "format": "uint",
+                "minimum": 0,
+                "type": ["integer", "null"]
+              },
+              "has_more": {
+                "description": "`true` when more matches in these results were cut by `limit`. `false`\ndoes not mean the catalogue has no more matches.",
+                "type": ["boolean", "null"]
               },
               "message": {
                 "description": "Why there are no results, or a note about a filter.",
@@ -1513,6 +2211,18 @@
                   "$ref": "#/$defs/ProductResult"
                 },
                 "type": "array"
+              },
+              "rows_merged": {
+                "description": "Rows folded into another result as variants of the same product.",
+                "format": "uint",
+                "minimum": 0,
+                "type": ["integer", "null"]
+              },
+              "rows_on_page": {
+                "description": "Rows the search returned before grouping and filtering.",
+                "format": "uint",
+                "minimum": 0,
+                "type": ["integer", "null"]
               },
               "site": {
                 "description": "Name of the site these products come from.",
@@ -1551,7 +2261,7 @@
             },
             "ui/resourceUri": "ui://gearsnyperx/bigfansbigdeals/product-cards-v1.html"
           },
-          "digest": "sha256:3401850cb36b1949537aaf0d2fb96c2027ade96efab8b20c6e0941332861015f"
+          "digest": "sha256:e3bd16cb8e60c0b8b09bfdd4ab5be2e2627852851674655e86986511a09268a8"
         }
       ],
       "resources": [
@@ -1580,7 +2290,7 @@
           "digest": "sha256:386f8cce24fcacf8c29270d1104050f5ff0baaf743fe01e6053b5cd5c27faf45"
         }
       ],
-      "digest": "sha256:18ccdf5dbc3691ea864acb6e645956cf9c12548e561224f7e7996eb3b4990740"
+      "digest": "sha256:70eb788b89d54aa3220c60a9e73e43f8457bde6d3964b2db2b2f3fa7818dc5e4"
     }
   }
 }
