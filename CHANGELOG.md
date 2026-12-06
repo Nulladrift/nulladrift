@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.21.0] - 2026-12-06
+
 ### Added
 
 - **`init`, `check` and `scan` read seven more clients' configs: Zed, Codex, Gemini CLI, Roo Code,
@@ -80,7 +84,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 - **The README's CODEOWNERS example names the skill and instruction files committed in a
   repository** (`.claude/skills/`, `.agents/skills/`, `.github/skills/`, `AGENTS.md`, `CLAUDE.md`)
   and the two settings files that enable plugins, so the right person reviews a change to them.
-
 ## [0.20.1] - 2026-12-03
 
 ### Security
