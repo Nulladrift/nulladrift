@@ -12,6 +12,91 @@ import { homedir } from "node:os";
 export interface ExpandContext {
   workspaceFolder: string;
   env: Record<string, string | undefined>;
+  /** Whose placeholders the file holds. Absent means `default`. See `Dialect`. */
+  dialect?: Dialect;
+}
+
+/**
+ * Which placeholders a client fills, and in which fields. Each is what the client's own source or
+ * documentation shows it doing, so a server is started here with what its client would start it
+ * with, and a `${...}` a client leaves as text stays text.
+ *
+ * - `default`: the clients read before these (Claude Code, Claude Desktop, VS Code, Cursor,
+ *   Copilot, Windsurf, and a file named with `--config`), as `expand` reads them.
+ * - `none`: Zed, Codex and Amazon Q fill nothing. Zed quotes the command and its arguments so the
+ *   shell cannot either; Codex passes every value as written; Amazon Q's IDE plugins do no
+ *   substitution.
+ * - `gemini-cli`: `$VAR`, `${VAR}` and `${VAR:-default}`, in every field (`envVarResolver.ts`).
+ * - `roo-code`: `${env:VAR}` and `${workspaceFolder}`, in every field (`utils/config.ts`).
+ * - `cline`: `${env:VAR}`, in every field (`envExpansion.ts`, in the VS Code extension; the Cline
+ *   CLI reads the same file and fills nothing).
+ * - `kiro`: `${VAR}`, in `env` and `headers`, the fields its documentation shows it in.
+ *
+ * A placeholder whose variable is unset is unresolved, whatever the client would have done with
+ * it: a server may list a different surface without it. One that names this run's own
+ * credentials is refused, as in `expand`.
+ */
+export type Dialect = "default" | "none" | "gemini-cli" | "roo-code" | "cline" | "kiro";
+
+/** The parts of a server definition a placeholder can sit in. */
+export type Field = "command" | "args" | "env" | "cwd" | "url" | "headers" | "oauth";
+
+type Reading = { variable: string; fallback?: string } | { value: string };
+
+interface Syntax {
+  pattern: RegExp;
+  /** What a placeholder reads, from its capture groups (`groups[0]` is the whole placeholder). */
+  read(groups: ReadonlyArray<string | undefined>, context: ExpandContext): Reading;
+  /** The fields the client fills; absent means every one. */
+  fields?: readonly Field[];
+}
+
+const SYNTAX: Record<Exclude<Dialect, "default" | "none">, Syntax> = {
+  // Gemini CLI's own pattern. A default is used for an empty variable as well as an unset one.
+  "gemini-cli": {
+    pattern: /\$(?:(\w+)|\{([^}]+?)(?::-([^}]*))?\})/g,
+    read: (match) => (match[1] !== undefined ? { variable: match[1] } : { variable: match[2]!, ...(match[3] === undefined ? {} : { fallback: match[3] }) }),
+  },
+  "roo-code": {
+    pattern: /\$\{(?:env:(\w+)|(workspaceFolder))\}/g,
+    read: (match, context) => (match[1] !== undefined ? { variable: match[1] } : { value: context.workspaceFolder }),
+  },
+  cline: { pattern: /\$\{env:([^}]+)\}/g, read: (match) => ({ variable: match[1]!.trim() }) },
+  kiro: { pattern: /\$\{([^}]+)\}/g, read: (match) => ({ variable: match[1]! }), fields: ["env", "headers"] },
+};
+
+/** `input`, from `field` of a definition, filled as the file's client fills it. */
+export function expandField(input: string, context: ExpandContext, field: Field): Expanded {
+  const dialect = context.dialect ?? "default";
+  if (dialect === "default") return expand(input, context);
+  const none: Expanded = { value: input, unresolved: [], refused: [], filled: [] };
+  if (dialect === "none") return none;
+  const syntax = SYNTAX[dialect];
+  if (syntax.fields !== undefined && !syntax.fields.includes(field)) return none;
+
+  const unresolved: string[] = [];
+  const refused: string[] = [];
+  const filled: Expanded["filled"] = [];
+  const value = input.replace(syntax.pattern, (...args: unknown[]) => {
+    // The match and its groups, before the offset and the whole string.
+    const groups = args.slice(0, -2) as Array<string | undefined>;
+    const text = groups[0]!;
+    const reading = syntax.read(groups, context);
+    if ("value" in reading) return reading.value;
+    if (isRunCredential(reading.variable)) {
+      refused.push(text);
+      return text;
+    }
+    const found = context.env[reading.variable];
+    if (reading.fallback !== undefined && (found === undefined || found === "")) return reading.fallback;
+    if (found !== undefined) {
+      filled.push({ name: reading.variable, value: found });
+      return found;
+    }
+    unresolved.push(text);
+    return text;
+  });
+  return { value, unresolved, refused, filled };
 }
 
 export interface Expanded {

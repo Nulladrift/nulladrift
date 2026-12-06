@@ -147,7 +147,12 @@ const launch = z.object({
 const server = z.object({
   kind: z.literal("mcp-server"),
   source: z.object({
-    client: z.enum(["claude-code", "claude-desktop", "vscode", "cursor", "copilot", "windsurf", "generic", "manual"]),
+    /*
+     * Any name, not the list this version writes (LOCK_CLIENTS). A lock written by a later version
+     * may name a client this one does not know, and refusing it would fail every `check` on a
+     * project whose lock a newer CLI wrote; the name is read as `generic` (lockClient).
+     */
+    client: z.string(),
     file: z.string(),
     scope: z.enum(["project", "user", "local"]).optional(),
   }),

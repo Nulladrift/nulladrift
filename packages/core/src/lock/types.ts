@@ -93,6 +93,7 @@ export function profileKey(server: string, profile: string): string {
   return `${server}#${profile}`;
 }
 
+/** The clients whose config files are read, each by its own rules. */
 export type ClientKind =
   | "claude-code"
   | "claude-desktop"
@@ -100,11 +101,40 @@ export type ClientKind =
   | "cursor"
   | "copilot"
   | "windsurf"
+  | "zed"
+  | "codex"
+  | "gemini-cli"
+  | "roo-code"
+  | "kiro"
+  | "amazon-q"
+  | "cline"
   | "generic"
   | "manual";
 
+/**
+ * The names a lock is written with in `source.client`.
+ *
+ * CLI 0.20.1, the GitHub Action pinned to it, and control planes up to 0.6.3 refuse a lock that
+ * names any other client, so a server read from a client not listed here is written as `generic`,
+ * and its `file` still says which client's config it came from. Readers from 0.21.0 accept any
+ * name. Writing a client under its own name is a matter of adding it here, once the readers in use
+ * are ones that accept it.
+ */
+export const LOCK_CLIENTS = ["claude-code", "claude-desktop", "vscode", "cursor", "copilot", "windsurf", "generic", "manual"] as const;
+export type LockClient = (typeof LOCK_CLIENTS)[number];
+
+/** The name written for a client, and the name a lock's `source.client` is read as: one not listed is `generic`. */
+export function lockClient(client: string): LockClient {
+  return (LOCK_CLIENTS as readonly string[]).includes(client) ? (client as LockClient) : "generic";
+}
+
 export interface LockedSource {
-  client: ClientKind;
+  /**
+   * The client whose config file defines the server. Written as one of `LOCK_CLIENTS`; read as any
+   * string, because a later version may write a client this one does not know. Read a name not in
+   * `LOCK_CLIENTS` as `generic` (`lockClient`).
+   */
+  client: string;
   /** Repo-relative where possible, else with the home directory written as `~`. Never an absolute machine path. */
   file: string;
   scope?: "project" | "user" | "local";
