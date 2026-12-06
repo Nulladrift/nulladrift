@@ -36,6 +36,7 @@ import { readLockfile } from "../lock/io";
 import { refuseApiUrl } from "./push";
 import { floatingRequest, referenceOf } from "../lock/provenance";
 import type { Lockfile } from "../lock/types";
+import { isMcpServer } from "../lock/types";
 
 export const DEFAULT_POLICY_DIR = "nulladrift-policy";
 
@@ -90,7 +91,8 @@ function floatingServers(lock: Lockfile, input: PolicyInput, projectRoot: string
     const [command, ...args] = entry.command;
     const reference = referenceOf({ type: "stdio", command: command!, args, env: {} }, projectRoot);
     if (reference === undefined) continue;
-    const floating = floatingRequest(reference, own(lock.subjects, entry.name)?.provenance);
+    const pinned = own(lock.subjects, entry.name);
+    const floating = floatingRequest(reference, isMcpServer(pinned) ? pinned.provenance : undefined);
     if (floating !== undefined) notes.push({ server: entry.name, asked: floating.asked, ...(floating.exact === undefined ? {} : { exact: floating.exact }) });
   }
   return notes;

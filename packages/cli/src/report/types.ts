@@ -22,6 +22,11 @@ export interface Unreachable {
    * None of these mean the server was missing, and none of them are drift.
    */
   kind: "auth" | "forbidden" | "unreachable";
+  /**
+   * `plugin` for a plugin that could not be pinned, or a settings file read for plugins that could
+   * not be read. Absent for a server. `push` sends servers only, until the control plane reads plugins.
+   */
+  subject?: "plugin";
 }
 
 /** Which of the three it was, in words, wherever a reader is told: the next step differs for each. */
@@ -73,6 +78,13 @@ export interface AuditReport {
    */
   undeclared?: UndeclaredServer[];
   serversChecked: number;
+  /** Plugins read and compared on this run. Absent in a report from before plugins were read. */
+  pluginsChecked?: number;
+  /**
+   * What each plugin's pin does not cover, by plugin: a submodule pinned by its commit, a link out
+   * of the plugin, a command never run. Never affects the exit code.
+   */
+  pluginGaps?: Record<string, string[]>;
   lockPath: string;
   /**
    * The project the audit ran in. SARIF locations have to be expressed relative to it: GitHub

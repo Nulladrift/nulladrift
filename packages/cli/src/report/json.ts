@@ -35,6 +35,7 @@ export function renderJsonReport(report: AuditReport, exitCode: ExitCode): strin
       tool: { name: "nulladrift", version: VERSION },
       lockfile: report.lockPath,
       serversChecked: report.serversChecked,
+      pluginsChecked: report.pluginsChecked ?? 0,
       exitCode,
       summary: {
         drifted: new Set(report.changes.map((change) => change.server)).size,
@@ -72,6 +73,8 @@ export function renderJsonReport(report: AuditReport, exitCode: ExitCode): strin
       unverifiedReasons: report.unverifiedReasons ?? {},
       partial: report.partial ?? [],
       undeclared: report.undeclared ?? [],
+      /** What each plugin's pin leaves out, by plugin. Never part of the verdict. */
+      pluginGaps: report.pluginGaps ?? {},
     },
     null,
     2,

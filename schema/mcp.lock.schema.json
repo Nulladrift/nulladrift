@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://nulladrift.dev/schema/mcp.lock.schema.json",
   "title": "mcp.lock",
-  "description": "A pinned record of everything a project governs: the capability surface of each MCP server today, and whatever else it learns to read. Committed to the repository and reviewed in pull requests.",
+  "description": "A pinned record of everything a project governs: the capability surface of each MCP server, and the files of each plugin its settings enable. Committed to the repository and reviewed in pull requests.",
   "type": "object",
   "required": [
     "lockfileVersion",
@@ -11,9 +11,12 @@
   "additionalProperties": false,
   "properties": {
     "lockfileVersion": {
-      "description": "Format version of this file. Version 2 keyed everything under `subjects` instead of `servers`, so the root no longer names one protocol; a version 1 file is upgraded on read, which is lossless because `kind` is outside every digest.",
+      "description": "Format version of this file. Version 2 keyed everything under `subjects` instead of `servers`, so the root no longer names one protocol; a version 1 file is upgraded on read, which is lossless because `kind` is outside every digest. Version 3 is written only when the lock pins a plugin, so a reader that does not know plugins refuses the file by its version, with a message saying to upgrade, rather than by an unknown `kind`. A lock without plugins stays at 2.",
       "type": "integer",
-      "const": 2
+      "enum": [
+        2,
+        3
+      ]
     },
     "generatedBy": {
       "description": "Tool and version that last wrote this file. Diagnostic only; never used to decide whether the file is valid.",
@@ -30,11 +33,18 @@
         "minLength": 1
       },
       "additionalProperties": {
-        "$ref": "#/$defs/server"
+        "oneOf": [
+          {
+            "$ref": "#/$defs/server"
+          },
+          {
+            "$ref": "#/$defs/plugin"
+          }
+        ]
       }
     },
     "unaudited": {
-      "description": "Servers the project knowingly leaves unaudited, by how each is reached: written by `init --allow-unreachable` and by accepting the server in `review`. Under `--allow-unreachable`, a server that could not be audited passes only if it is listed here with the same transport. Outside every digest.",
+      "description": "Servers the project knowingly leaves unaudited, by how each is reached, and plugins it knowingly leaves unpinned, by where each comes from: written by `init --allow-unreachable` and by accepting the subject in `review`. Under `--allow-unreachable`, a server that could not be audited, or a plugin that could not be pinned, passes only if it is listed here with the same transport or source. Outside every digest.",
       "type": "object",
       "additionalProperties": {
         "type": "object",
@@ -49,6 +59,22 @@
                 "$ref": "#/$defs/httpTransport"
               }
             ]
+          },
+          "plugin": {
+            "description": "For a plugin that cannot be pinned, such as one with a `command` source: its marketplace's source, and the marketplace entry's source as written (no header values, no query strings).",
+            "type": "object",
+            "required": [
+              "marketplace"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "marketplace": {
+                "$ref": "#/$defs/marketplaceSource"
+              },
+              "origin": {
+                "type": "object"
+              }
+            }
           }
         }
       }
@@ -136,7 +162,7 @@
       "additionalProperties": false,
       "properties": {
         "kind": {
-          "description": "What this subject is. A reader for another kind adds a value here rather than a second root key.",
+          "description": "What this subject is. A reader for another kind adds a value here rather than a second root key. An MCP server is `mcp-server`.",
           "type": "string",
           "enum": [
             "mcp-server"
@@ -347,6 +373,200 @@
         }
       },
       "description": "An MCP server's declared capability surface. The first subject kind, and so far the only one."
+    },
+    "plugin": {
+      "description": "A plugin a project's committed settings enable (`enabledPlugins` in `.claude/settings.json` or `.github/copilot/settings.json`), pinned by the sha256 of every file in it. Keyed `plugin:<name>@<marketplace>`. The digest covers `files` and nothing else: `marketplace`, `origin` and `version` say where the files came from and are kept so a change can link to a comparison, and a commit that moves while every file stays the same is not drift.",
+      "type": "object",
+      "required": [
+        "kind",
+        "source",
+        "marketplace",
+        "origin",
+        "files",
+        "digest"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "plugin"
+        },
+        "source": {
+          "description": "The settings file that enables the plugin. `alsoIn` names the others that enable it too.",
+          "type": "object",
+          "required": [
+            "client",
+            "file"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "client": {
+              "type": "string"
+            },
+            "file": {
+              "type": "string"
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "project",
+                "user",
+                "local"
+              ]
+            },
+            "alsoIn": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "marketplace": {
+          "description": "The marketplace the plugin was found in, and the commit its catalogue was read at, where it is a git repository.",
+          "type": "object",
+          "required": [
+            "source"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "source": {
+              "$ref": "#/$defs/marketplaceSource"
+            },
+            "commit": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            }
+          }
+        },
+        "origin": {
+          "description": "Where the plugin's files came from. `type`, the location and `requested` say where the marketplace entry points, and a change to any of them is `plugin.source.changed`; `commit`, `version`, `integrity` and `sha256` say what that resolved to, and moving on their own is not drift.",
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "relative",
+                "github",
+                "url",
+                "git-subdir",
+                "npm",
+                "archive"
+              ]
+            },
+            "repo": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "package": {
+              "type": "string"
+            },
+            "path": {
+              "description": "`relative`: the directory in the marketplace. `git-subdir`: the subdirectory of the repository.",
+              "type": "string"
+            },
+            "requested": {
+              "description": "The `sha`, `ref`, npm version or dist-tag the entry asks for.",
+              "type": "string"
+            },
+            "commit": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            "version": {
+              "description": "npm: the exact version the registry gave.",
+              "type": "string"
+            },
+            "integrity": {
+              "description": "npm: the tarball's `dist.integrity`.",
+              "type": "string"
+            },
+            "sha256": {
+              "description": "archive, or an npm tarball named by URL: the sha256 of the downloaded file.",
+              "$ref": "#/$defs/digest"
+            }
+          }
+        },
+        "version": {
+          "description": "The version the plugin says it is: its manifest's, else its marketplace entry's.",
+          "type": "string"
+        },
+        "files": {
+          "description": "Every file, by path inside the plugin, with its sha256. Text is hashed with CRLF read as LF; a symbolic link as its target's text and never followed; a git submodule as the commit it points at. `marketplace-entry.json` is the marketplace's entry for the plugin as canonical JSON, because an entry can add commands, agents, skills and hooks of its own.",
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1,
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)[^\\\\]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/digest"
+          }
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    },
+    "marketplaceSource": {
+      "description": "Where a plugin's marketplace comes from, as the settings file declares it under `extraKnownMarketplaces`, reduced to what says where the content is. Header values, which can be credentials, are left out and only their names kept; a `headersHelper` command is left out and never run.",
+      "type": "object",
+      "required": [
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "The marketplace source type, as the clients spell it.",
+          "type": "string",
+          "enum": [
+            "github",
+            "git",
+            "url",
+            "file",
+            "directory",
+            "settings"
+          ]
+        },
+        "repo": {
+          "description": "`github`: owner/repo.",
+          "type": "string"
+        },
+        "url": {
+          "description": "`git` and `url`: without a query string, a fragment or, over HTTPS, userinfo.",
+          "type": "string"
+        },
+        "ref": {
+          "description": "`github` and `git`: the branch, tag or commit asked for. Absent: the default branch.",
+          "type": "string"
+        },
+        "path": {
+          "description": "`github` and `git`: the marketplace file inside the repository. `file` and `directory`: the repository-relative path.",
+          "type": "string"
+        },
+        "sparsePaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "headerKeys": {
+          "description": "`url`: the names of the headers sent, never their values.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "builtIn": {
+          "description": "A marketplace a client knows without being told, such as `claude-plugins-official`, resolved from a table in the collector.",
+          "const": true
+        }
+      }
     },
     "stdioTransport": {
       "type": "object",

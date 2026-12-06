@@ -8,6 +8,7 @@ export {
   SEVERITY,
   SEVERITY_RANK,
   SEVERITIES,
+  isPluginChange,
   sortChanges,
   serversThatShippedNothing,
   type Change,

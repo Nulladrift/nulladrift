@@ -2,16 +2,18 @@
 import type { Discovery } from "./config/discover";
 import { profileServers } from "./config/profiles";
 import { discoverServers } from "./config/discover";
-import { isCredentialName, REDACTED, redactArgs, redactCommand, redactIssuerFormats, redactPath, redactTransport, SEVERITY, sortChanges, stableKey } from "@nulladrift/core";
+import { isCredentialName, REDACTED, redactArgs, redactCommand, redactIssuerFormats, redactPath, redactTransport, SEVERITY, sortChanges, stableKey, type ServerSteering, type SteeringSignal } from "@nulladrift/core";
 import { diffLockfiles } from "./diff";
 import type { Change } from "./diff/types";
 import { buildLockedServer, lockTransport } from "./lock/build";
 import { launchOf } from "./lock/launch";
 import { carriedForward, fileArtifact, floatingRequest, launchPinned, referenceOf, resolveReference } from "./lock/provenance";
 import { fetchedElsewhere, installedCopy, machineSettings } from "./lock/source";
-import type { Lockfile, LockedLaunch, LockedMcpServer, LockedProvenance, LockedUnaudited, LockPolicy } from "./lock/types";
+import type { Lockfile, LockedLaunch, LockedMcpServer, LockedPlugin, LockedProvenance, LockedSubject, LockedUnaudited, LockPolicy } from "./lock/types";
 import type { ConfiguredServer } from "./config/types";
-import { LOCKFILE_VERSION } from "./lock/types";
+import { isMcpServer, isPlugin, LOCKFILE_VERSION, lockfileVersionFor, PLUGIN_KEY_PREFIX } from "./lock/types";
+import { capturePlugins, type PluginCaptureOptions } from "./plugins/resolve";
+import type { PluginDiscovery } from "./plugins/settings";
 import { captureSurface } from "./mcp/capture";
 import { DEFAULT_TIMEOUT_MS } from "./mcp/connect";
 import { tokensUsedFor } from "./mcp/oauth";
@@ -45,6 +47,13 @@ export interface CaptureOptions {
   provenance?: boolean;
   /** Also read user-level client configs. Off: the lock is the project's, and it is committed. */
   userConfigs?: boolean;
+  /**
+   * Read the plugins the project's settings enable. On by default; off for the callers that only
+   * ever deal in MCP servers (`scan`, `run`), and for tests about servers alone.
+   */
+  plugins?: boolean;
+  /** How plugins are fetched: a timeout, and for tests, local sources. See `capturePlugins`. */
+  pluginFetch?: Pick<PluginCaptureOptions, "timeoutMs" | "localSources" | "env">;
   onServerDone?: (name: string, outcome: "captured" | "failed") => void;
 }
 
@@ -96,6 +105,12 @@ export interface CaptureResult {
    * is about the configuration, which says the same thing whether or not the server answered.
    */
   floating: FloatingServer[];
+  /** Steering signals in each pinned plugin's files that reach the model, by plugin key and then path. */
+  pluginSignals: Record<string, Record<string, SteeringSignal[]>>;
+  /** What each plugin's pin does not cover, such as a submodule or a link out of the plugin. Reported, never failed. */
+  pluginGaps: Record<string, string[]>;
+  /** The settings files read for plugins, and what they enable. */
+  plugins?: PluginDiscovery;
 }
 
 interface Established {
@@ -104,6 +119,12 @@ interface Established {
   unverified: boolean;
   reasons: string[];
   displaced?: { previous: LockedProvenance; why: string };
+}
+
+/** A server pinned under this name in the previous lock, or nothing: a plugin there is not one. */
+function previousServer(options: CaptureOptions, name: string): LockedMcpServer | undefined {
+  const subject = own(options.previous?.subjects, name);
+  return isMcpServer(subject) ? subject : undefined;
 }
 
 /**
@@ -117,7 +138,7 @@ async function provenanceOf(server: ConfiguredServer, options: CaptureOptions): 
   if (server.transport.type !== "stdio") return { unverified: false, reasons: [] };
   const reference = referenceOf(server.transport, options.projectRoot);
   if (!reference) return { unverified: false, reasons: [] };
-  const previous = own(options.previous?.subjects, server.name)?.provenance;
+  const previous = previousServer(options, server.name)?.provenance;
 
   /*
    * A launcher that fetches from another registry, another index or a local install runs code the
@@ -167,7 +188,7 @@ async function establish(server: ConfiguredServer, options: CaptureOptions): Pro
   const artifact = await provenanceOf(server, options);
   if (server.transport.type !== "stdio") return artifact;
   const reference = referenceOf(server.transport, options.projectRoot);
-  const pinned = options.keepBytePins ? own(options.previous?.subjects, server.name)?.launch : undefined;
+  const pinned = options.keepBytePins ? previousServer(options, server.name)?.launch : undefined;
   const { launch, gaps } = await launchOf(server.transport, options.projectRoot, reference, pinned);
   // The user's own launcher config: reported, never displacement; see `machineSettings`.
   const machine = reference ? machineSettings(server.transport, reference, { projectRoot: options.projectRoot }) : undefined;
@@ -211,7 +232,15 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   // Each credential profile the committed policy names is one more reading of a configured server.
   const taken = new Set([...discovery.servers.map((server) => server.name), ...discovery.skipped.map((skipped) => skipped.serverName), ...discovery.conflicts.map((conflict) => conflict.name)]);
   const profiles = profileServers(discovery.servers, options.policy?.credentials, process.env, options.projectRoot, taken);
-  const servers = [...discovery.servers, ...profiles.servers];
+  /*
+   * `plugin:` names a plugin in the lock, so a server may not be called that: a config defining
+   * `plugin:formatter@acme-tools` would otherwise be pinned under a plugin's key. Refused, not
+   * renamed, and never agreed to, like a server whose transport cannot be read.
+   */
+  const refusedNames = [...discovery.servers, ...profiles.servers].filter((server) => server.name.startsWith(PLUGIN_KEY_PREFIX));
+  const servers = [...discovery.servers, ...profiles.servers].filter((server) => !server.name.startsWith(PLUGIN_KEY_PREFIX));
+  // Plugins are fetched while the servers start: neither waits on the other.
+  const pluginsRead = options.plugins === false ? undefined : capturePlugins({ projectRoot: options.projectRoot, ...options.pluginFetch });
 
   const captured = await mapWithLimit(servers, options.concurrency ?? 4, async (server) => {
     let established: Established | undefined;
@@ -248,7 +277,7 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
     }
   });
 
-  const subjects: Record<string, LockedMcpServer> = {};
+  const subjects: Record<string, LockedSubject> = {};
   const unreachable: Unreachable[] = [];
   const unverified: string[] = [];
   const unverifiedReasons: Record<string, string[]> = {};
@@ -300,10 +329,33 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   for (const problem of discovery.problems) {
     unreachable.push({ server: problem.file, reason: boundReason(problem.reason), kind: "unreachable" });
   }
+  for (const refused of refusedNames) {
+    unreachable.push({
+      server: refused.name,
+      reason: `a server may not be named with "${PLUGIN_KEY_PREFIX}", which mcp.lock keeps for plugins. Rename it in ${refused.source.file}.`,
+      kind: "unreachable",
+    });
+    setOwn(unaudited, refused.name, {});
+  }
+
+  /*
+   * Plugins. One that could not be pinned leaves the audit incomplete, as an unreachable server does,
+   * and is recorded by how it is sourced so that an agreement to leave it unpinned can be checked.
+   */
+  const plugins = pluginsRead ? await pluginsRead : undefined;
+  for (const [key, entry] of Object.entries(plugins?.subjects ?? {})) setOwn(subjects, key, entry);
+  for (const failure of plugins?.failures ?? []) {
+    unreachable.push({ server: failure.key, reason: boundReason(failure.reason), kind: "unreachable", subject: "plugin" });
+    setOwn(unaudited, failure.key, failure.whence ? { plugin: failure.whence } : {});
+  }
+  // A settings file that exists and could not be read is not "no plugins"; it is an unfinished audit.
+  for (const problem of plugins?.discovery.problems ?? []) {
+    unreachable.push({ server: problem.file, reason: boundReason(problem.reason), kind: "unreachable", subject: "plugin" });
+  }
 
   return {
     lock: {
-      lockfileVersion: LOCKFILE_VERSION,
+      lockfileVersion: lockfileVersionFor(subjects),
       generatedBy: `nulladrift@${VERSION}`,
       policy: options.policy,
       subjects,
@@ -318,11 +370,35 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
     unauditedLaunch,
     conflicted: discovery.conflicts.map((conflict) => conflict.name),
     partial: Object.entries(subjects)
-      .filter(([, entry]) => entry.coverage !== undefined)
-      .map(([server, entry]) => ({ server, reasons: entry.coverage!.reasons }))
+      .flatMap(([server, entry]) => (isMcpServer(entry) && entry.coverage !== undefined ? [{ server, reasons: entry.coverage.reasons }] : []))
       .sort((a, b) => a.server.localeCompare(b.server)),
     floating: floating.sort((a, b) => a.server.localeCompare(b.server)),
+    pluginSignals: plugins?.signals ?? {},
+    pluginGaps: plugins?.gaps ?? {},
+    ...(plugins ? { plugins: plugins.discovery } : {}),
   };
+}
+
+/**
+ * Passages addressed to the model in a plugin's files that are new since the lock was approved.
+ *
+ * The lock holds hashes, so "new" is by file: every signal in a file that was added or whose hash
+ * moved, and every signal in a plugin that was not pinned. A file that has not changed was shown
+ * when it was approved, and repeating it on every build is how a signal becomes noise.
+ */
+export function pluginSteering(committed: Lockfile, result: CaptureResult): ServerSteering[] {
+  const found: ServerSteering[] = [];
+  for (const [key, byPath] of Object.entries(result.pluginSignals)) {
+    const before = own(committed.subjects, key);
+    const now = own(result.lock.subjects, key);
+    const signals = Object.entries(byPath).flatMap(([path, list]) => {
+      const was = isPlugin(before) && Object.hasOwn(before.files, path) ? before.files[path] : undefined;
+      const is = isPlugin(now) && Object.hasOwn(now.files, path) ? now.files[path] : undefined;
+      return was !== undefined && was === is ? [] : list;
+    });
+    if (signals.length > 0) found.push({ server: key, signals });
+  }
+  return found.sort((a, b) => a.server.localeCompare(b.server));
 }
 
 /**
@@ -334,6 +410,11 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
  * definition whose transport cannot be read at all (WebSocket, no command) cannot be agreed to.
  */
 function acknowledged(committed: Lockfile, name: string, now: LockedUnaudited): boolean {
+  // A plugin is agreed to by how it is sourced: its marketplace, and the entry's source as written.
+  if (now.plugin !== undefined) {
+    const agreedPlugin = own(committed.unaudited, name)?.plugin;
+    return agreedPlugin !== undefined && stableKey(agreedPlugin) === stableKey(now.plugin);
+  }
   const agreed = own(committed.unaudited, name)?.transport;
   // Against what the agreement would hold today: an older lock can hold a credential this release leaves out.
   return agreed !== undefined && now.transport !== undefined && stableKey(redactTransport(agreed)) === stableKey(now.transport);
@@ -346,6 +427,31 @@ function heldLiterally(held: LockedUnaudited["transport"], now: LockedUnaudited[
 
 const LITERAL_HELD =
   "the lock holds a credential the config writes literally, which is now left out of it; nothing else about how the server is reached changed. Accept this to take the credential out of the lock, and rotate it: git history still has it";
+
+/** Why a plugin that could not be pinned is not covered by what the lock agreed to. */
+function unagreedPlugin(agreed: LockedUnaudited | undefined, now: LockedUnaudited, reason: string): string {
+  if (now.plugin === undefined) return `new plugin, which could not be pinned, and where it comes from could not be read either, so it cannot be agreed to: ${reason}`;
+  if (agreed?.plugin === undefined) return `new plugin, which could not be pinned: ${reason}`;
+  return `a plugin left unpinned now comes from somewhere else, and could not be pinned: ${reason}`;
+}
+
+/**
+ * A pinned plugin, still enabled, that could not be read on this run. Not `plugin.removed`: the pin
+ * is kept, and what can be compared without reading it is -- where its marketplace is.
+ */
+function unreadPlugin(name: string, pinned: LockedPlugin, now: LockedUnaudited, reason: string): Change[] {
+  if (now.plugin === undefined || stableKey(now.plugin.marketplace) === stableKey(pinned.marketplace.source)) return [];
+  return [
+    {
+      kind: "plugin.source.changed",
+      severity: SEVERITY["plugin.source.changed"],
+      server: name,
+      summary: `its marketplace is not where it was when the plugin was pinned, and the plugin could not be read: ${reason}`,
+      before: { marketplace: pinned.marketplace.source },
+      after: { marketplace: now.plugin.marketplace },
+    },
+  ];
+}
 
 /** Why a server that could not be audited is not covered by what the lock agreed to. */
 function unagreed(agreed: LockedUnaudited | undefined, now: LockedUnaudited, reason: string): string {
@@ -411,8 +517,10 @@ function unreadPin(name: string, pinned: LockedMcpServer, now: LockedUnaudited, 
  * - A pinned server that could not be read: how it is reached and what it runs, not its surface.
  */
 export function compareWithLock(committed: Lockfile, result: CaptureResult): Change[] {
-  // A pin that could not be read this time is not gone; see `unreadPin`.
-  const changes = diffLockfiles(committed, result.lock).filter((change) => !(change.kind === "server.removed" && own(result.unaudited, change.server) !== undefined));
+  // A pin that could not be read this time is not gone; see `unreadPin` and `unreadPlugin`.
+  const changes = diffLockfiles(committed, result.lock).filter(
+    (change) => !((change.kind === "server.removed" || change.kind === "plugin.removed") && own(result.unaudited, change.server) !== undefined),
+  );
   for (const moved of result.displaced) {
     const was = `${moved.previous.name}${moved.previous.version ? `@${moved.previous.version}` : ""}`;
     const how = moved.previous.ecosystem === "file" ? "by its contents" : "from its registry";
@@ -425,10 +533,22 @@ export function compareWithLock(committed: Lockfile, result: CaptureResult): Cha
     });
   }
   const failed = new Map(result.unreachable.map((failure) => [failure.server, failure.reason]));
+  // By what failed, not by the name: a server called `plugin:...` is refused, and is still a server.
+  const unpinnedPlugins = new Set(result.unreachable.filter((failure) => failure.subject === "plugin").map((failure) => failure.server));
   for (const [name, now] of Object.entries(result.unaudited)) {
     const pinned = own(committed.subjects, name);
-    if (pinned !== undefined) {
+    const plugin = unpinnedPlugins.has(name);
+    if (isPlugin(pinned)) {
+      changes.push(...unreadPlugin(name, pinned, now, failed.get(name) ?? "it could not be read"));
+      continue;
+    }
+    if (isMcpServer(pinned)) {
       changes.push(...unreadPin(name, pinned, now, own(result.unauditedProvenance, name), own(result.unauditedLaunch, name), failed.get(name) ?? "it did not answer"));
+      continue;
+    }
+    if (plugin && now.plugin !== undefined && acknowledged(committed, name, now)) continue;
+    if (plugin) {
+      changes.push({ kind: "plugin.added", severity: SEVERITY["plugin.added"], server: name, summary: unagreedPlugin(own(committed.unaudited, name), now, failed.get(name) ?? "it could not be read") });
       continue;
     }
     if (acknowledged(committed, name, now)) {
@@ -447,7 +567,7 @@ export function compareWithLock(committed: Lockfile, result: CaptureResult): Cha
   for (const name of result.conflicted) {
     // A pinned profile is not this server: the config's two definitions are new under its name.
     const pinned = own(committed.subjects, name);
-    if (pinned !== undefined && pinned.credential === undefined) continue;
+    if (isMcpServer(pinned) && pinned.credential === undefined) continue;
     changes.push({
       kind: "server.added",
       severity: SEVERITY["server.added"],
@@ -462,6 +582,15 @@ export function compareWithLock(committed: Lockfile, result: CaptureResult): Cha
    */
   for (const name of Object.keys(committed.unaudited ?? {})) {
     if (name === "__proto__" || own(result.unaudited, name) !== undefined || own(result.lock.subjects, name) !== undefined || result.conflicted.includes(name)) continue;
+    if (own(committed.unaudited, name)?.plugin !== undefined) {
+      changes.push({
+        kind: "plugin.removed",
+        severity: SEVERITY["plugin.removed"],
+        server: name,
+        summary: "the lock agrees to leave this plugin unpinned, and no settings file enables it; review drops the agreement",
+      });
+      continue;
+    }
     changes.push({
       kind: "server.removed",
       severity: SEVERITY["server.removed"],
@@ -482,7 +611,8 @@ export function unrecordedLaunch(committed: Lockfile, result: CaptureResult): st
   return Object.keys(result.lock.subjects)
     .filter((name) => {
       const pinned = own(committed.subjects, name);
-      return pinned !== undefined && pinned.transport.type === "stdio" && pinned.launch === undefined && own(result.lock.subjects, name)?.launch !== undefined;
+      const now = own(result.lock.subjects, name);
+      return isMcpServer(pinned) && isMcpServer(now) && pinned.transport.type === "stdio" && pinned.launch === undefined && now.launch !== undefined;
     })
     .sort();
 }
@@ -506,8 +636,13 @@ export function describeLaunch(launch: LockedLaunch): string[] {
  * `acknowledged`), and never `__proto__`: reading a lock back drops that key.
  */
 export function unauditedToRecord(result: CaptureResult, keep: (name: string) => boolean = () => true): Record<string, LockedUnaudited> | undefined {
-  const entries = Object.entries(result.unaudited).filter(([name, entry]) => entry.transport !== undefined && name !== "__proto__" && keep(name));
+  const entries = Object.entries(result.unaudited).filter(([name, entry]) => agreeable(entry) && name !== "__proto__" && keep(name));
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+/** Whether an unaudited entry records enough to be agreed to: how a server is reached, or where a plugin comes from. */
+export function agreeable(entry: LockedUnaudited): boolean {
+  return entry.transport !== undefined || entry.plugin !== undefined;
 }
 
 /** `decodeURIComponent`, for a comparison: a malformed escape is just text. */

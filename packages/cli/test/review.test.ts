@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { serverIn } from "./helpers";
 
 const answers: string[] = [];
 const asked: string[] = [];
@@ -91,7 +92,7 @@ describe("review at a prompt", () => {
       expect(await quietly(() => runReview({ ...options(), acceptAll: false }))).toBe(EXIT_CLEAN);
       expect(asked[0]).toContain("Accept these");
 
-      expect((await readLockfile(join(root, "mcp.lock"))).subjects["fixture"]?.serverInfo?.version).toBe("2.0.0");
+      expect(serverIn(await readLockfile(join(root, "mcp.lock")), "fixture")?.serverInfo?.version).toBe("2.0.0");
       expect(await quietly(() => runCheck(options()))).toBe(EXIT_CLEAN);
     },
     TIMEOUT * 3,
@@ -107,7 +108,7 @@ describe("review at a prompt", () => {
       // Enter, a typo, anything -- the default is to keep the reviewed surface.
       answers.push("");
       expect(await quietly(() => runReview({ ...options(), acceptAll: false }))).toBe(EXIT_DRIFT);
-      expect((await readLockfile(join(root, "mcp.lock"))).subjects["fixture"]?.serverInfo?.version).toBe("1.0.0");
+      expect(serverIn(await readLockfile(join(root, "mcp.lock")), "fixture")?.serverInfo?.version).toBe("1.0.0");
       expect(await quietly(() => runCheck(options()))).toBe(EXIT_DRIFT);
     },
     TIMEOUT * 3,

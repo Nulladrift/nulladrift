@@ -7,9 +7,12 @@ import type {
   LockedResourceTemplate,
   LockedMcpServer,
   LockedProvenance,
+  LockedSubject,
   LockedTool,
   Lockfile,
 } from "../lock/types";
+import { isMcpServer, isPlugin } from "../lock/types";
+import { comparePlugin, pluginAdded, pluginRemoved } from "./plugins";
 import { toolCapabilities, type CapabilitySeverity } from "../risk/capability";
 import { classifySchemaChange } from "./schema";
 import type { Change, ChangeKind, Severity } from "./types";
@@ -830,8 +833,37 @@ function compareServer(name: string, before: LockedMcpServer, after: LockedMcpSe
  * object's prototype, so a new server called `constructor` was compared against a function, and
  * the comparison threw. Found in a security review.
  */
-function subjectNamed(lock: Lockfile, name: string): LockedMcpServer | undefined {
+function subjectNamed(lock: Lockfile, name: string): LockedSubject | undefined {
   return Object.hasOwn(lock.subjects, name) ? lock.subjects[name] : undefined;
+}
+
+/** An MCP server by name, from the lock's own entries only. */
+function serverNamed(lock: Lockfile, name: string): LockedMcpServer | undefined {
+  const subject = subjectNamed(lock, name);
+  return isMcpServer(subject) ? subject : undefined;
+}
+
+/** What a subject that is in one lock and not the other is reported as, by what it is. */
+function arrived(name: string, entry: LockedSubject): Change {
+  if (isPlugin(entry)) return pluginAdded(name, entry);
+  const toolCount = entry.tools?.length ?? 0;
+  return change("server.added", name, `new server with ${toolCount} tool${toolCount === 1 ? "" : "s"}`, { after: entry });
+}
+
+function departed(name: string, entry: LockedSubject): Change {
+  if (isPlugin(entry)) return pluginRemoved(name, entry);
+  return change("server.removed", name, "server is no longer configured", { before: entry });
+}
+
+/**
+ * Two entries under one key, compared by what they are. A key that is a server on one side and a
+ * plugin on the other cannot be written by this tool (no server may be named `plugin:`), so it is
+ * a hand-edited lock and is reported as what it is: one thing gone and another arrived.
+ */
+function compareSubjects(name: string, before: LockedSubject, after: LockedSubject): Change[] {
+  if (isMcpServer(before) && isMcpServer(after)) return compareServer(name, before, after);
+  if (isPlugin(before) && isPlugin(after)) return comparePlugin(name, before, after);
+  return [departed(name, before), arrived(name, after)];
 }
 
 /**
@@ -851,10 +883,11 @@ function detectRenames(before: Lockfile, after: Lockfile, removed: string[], add
   const availableAdds = [...added];
 
   for (const oldName of removed) {
-    const oldEntry = subjectNamed(before, oldName);
+    // Servers only: a plugin's key is its name and its marketplace's, so a plugin cannot be renamed.
+    const oldEntry = serverNamed(before, oldName);
     if (!oldEntry) continue;
     const match = availableAdds.find((newName) => {
-      const candidate = subjectNamed(after, newName);
+      const candidate = serverNamed(after, newName);
       return candidate !== undefined && candidate.digest === oldEntry.digest && same(candidate.transport, oldEntry.transport);
     });
     if (!match) continue;
@@ -863,7 +896,7 @@ function detectRenames(before: Lockfile, after: Lockfile, removed: string[], add
     renamed.add(oldName);
     renamed.add(match);
     changes.push(change("server.renamed", match, `renamed from "${oldName}"; capabilities are unchanged`, { before: oldName, after: match }));
-    const newEntry = subjectNamed(after, match);
+    const newEntry = serverNamed(after, match);
     if (newEntry) changes.push(...compareProvenance(match, oldEntry, newEntry), ...compareLaunch(match, oldEntry, newEntry));
   }
   return { changes, renamed };
@@ -881,18 +914,18 @@ export function diffLockfiles(before: Lockfile, after: Lockfile): Change[] {
   for (const name of added) {
     if (renamed.has(name)) continue;
     const entry = subjectNamed(after, name);
-    const toolCount = entry?.tools?.length ?? 0;
-    changes.push(change("server.added", name, `new server with ${toolCount} tool${toolCount === 1 ? "" : "s"}`, { after: entry }));
+    if (entry) changes.push(arrived(name, entry));
   }
   for (const name of removed) {
     if (renamed.has(name)) continue;
-    changes.push(change("server.removed", name, "server is no longer configured", { before: subjectNamed(before, name) }));
+    const entry = subjectNamed(before, name);
+    if (entry) changes.push(departed(name, entry));
   }
   for (const name of afterNames) {
     const a = subjectNamed(before, name);
     const b = subjectNamed(after, name);
     if (!a || !b) continue;
-    changes.push(...compareServer(name, a, b));
+    changes.push(...compareSubjects(name, a, b));
   }
 
   return sortChanges(changes);

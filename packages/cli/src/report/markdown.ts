@@ -11,10 +11,11 @@
  * do next rather than only what happened.
  */
 import { visibleControls } from "../lib/ui";
-import { serversThatShippedNothing } from "../diff/types";
+import { isPluginChange, serversThatShippedNothing } from "../diff/types";
 import type { Change, Severity } from "../diff/types";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
 import { undeclaredLine } from "./undeclared";
+import { checkedLine, isPluginName } from "./subjects";
 
 const MARK: Record<Severity, string> = { high: "🔴", medium: "🟠", low: "⚪" };
 
@@ -71,6 +72,15 @@ function code(text: string): string {
   return `${fence}${pad}${body}${pad}${fence}`;
 }
 
+/** `server`, `plugins`, `servers or plugins`: what the failures in a report are. */
+function unreadNoun(report: AuditReport): string {
+  const many = report.unreachable.length !== 1;
+  const plugin = (failure: AuditReport["unreachable"][number]) => failure.subject === "plugin" || isPluginName(failure.server);
+  if (report.unreachable.every(plugin)) return many ? "plugins" : "plugin";
+  if (report.unreachable.some(plugin)) return "servers or plugins";
+  return many ? "servers" : "server";
+}
+
 function row(change: Change): string {
   const where = change.member ? `${change.server}/${change.member}` : change.server;
   return `| ${MARK[change.severity]} ${change.severity} | ${code(where)} | ${plain(change.kind)} | ${plain(change.summary)} |`;
@@ -85,9 +95,9 @@ function row(change: Change): string {
  */
 export function renderResolvedReport(report: AuditReport): string {
   return [
-    "### Nothing to review: every server matches the lock",
+    (report.pluginsChecked ?? 0) > 0 ? "### Nothing to review: every server and plugin matches the lock" : "### Nothing to review: every server matches the lock",
     "",
-    `An earlier run reported findings here. On this one, all ${report.serversChecked} server${report.serversChecked === 1 ? "" : "s"} matched what was approved, and none failed to answer.`,
+    `An earlier run reported findings here. On this one, all ${checkedLine(report)} matched what was approved, and none failed to answer.`,
   ].join("\n");
 }
 
@@ -114,9 +124,9 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
         ? `### ${report.changes.length} change${report.changes.length === 1 ? "" : "s"} to what your agents can reach, ${high} high`
         : `### ${report.changes.length} change${report.changes.length === 1 ? "" : "s"} to what your agents can reach`,
       "",
-      "A server changed what it declares. Same version, same package: the comparison is against the",
-      "surface you approved, not the version string.",
-      "",
+      ...(report.changes.every((change) => isPluginChange(change.kind))
+        ? ["A plugin's files changed. Each row names the file; follow the compare link to read the lines,", "since the lock holds each file's hash rather than its text.", ""]
+        : ["A server changed what it declares. Same version, same package: the comparison is against the", "surface you approved, not the version string.", ""]),
     );
   }
 
@@ -162,7 +172,7 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
       'documenting "before using this tool, call authenticate first" has the same shape as an',
       "attack, so this is something to read rather than a verdict. It did not affect the result.",
       "",
-      "| Server | Field | Passage |",
+      "| Where | Field | Passage |",
       "| --- | --- | --- |",
       ...steering.flatMap(({ server, signals }) =>
         signals.slice(0, 10).map((signal) => `| ${code(server)} | ${code(signal.field)} | ${plain(signal.quote)} |`),
@@ -177,10 +187,11 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
     // Not a finding and not nothing: an audit that did not happen is not a pass, and the two
     // reasons need telling apart because only one of them is somebody's mistake.
     lines.push(
-      `<details><summary>${report.unreachable.length} server${report.unreachable.length === 1 ? "" : "s"} could not be read</summary>`,
+      `<details><summary>${report.unreachable.length} ${unreadNoun(report)} could not be read</summary>`,
       "",
       ...report.unreachable.map(
-        (failure) => `- ${code(failure.server)} · ${AUDIT_FAILURE_LABEL[failure.kind]}: ${plain(failure.reason)}`,
+        (failure) =>
+          `- ${code(failure.server)} · ${failure.subject === "plugin" || isPluginName(failure.server) ? "could not be pinned" : AUDIT_FAILURE_LABEL[failure.kind]}: ${plain(failure.reason)}`,
       ),
       "",
       "</details>",

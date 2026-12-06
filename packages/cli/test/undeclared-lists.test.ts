@@ -28,7 +28,7 @@ import { LOCKFILE_VERSION, type Lockfile } from "../src/lock/types";
 import { captureSurface } from "../src/mcp/capture";
 import type { CapturedSurface } from "../src/mcp/types";
 import { UnreachableServerError } from "../src/mcp/types";
-import { configured } from "./helpers";
+import { configured, serverIn } from "./helpers";
 
 const PROTOCOL = "2026-07-28";
 const cacheable = { ttlMs: 0, cacheScope: "private" };
@@ -106,7 +106,7 @@ describe("a list the server serves without declaring it", () => {
     const surface = await captureSurface(config(), 5_000);
     expect(surface.tools.map((tool) => tool.name)).toEqual(["read_file"]);
     expect(surface.coverage).toBeUndefined();
-    expect(servedUndeclared(lockOf(surface).subjects["fixture"]!)).toEqual(["tools"]);
+    expect(servedUndeclared(serverIn(lockOf(surface), "fixture")!)).toEqual(["tools"]);
   });
 
   it("so a change to it is a change, where it used to compare clean", async () => {
@@ -186,7 +186,7 @@ describe("a prompt argument's title", () => {
     behaviour = fresh({ capabilities: { tools: {}, prompts: {} }, answers: { ...fresh().answers, "prompts/list": "serve" }, prompts: [promptWithTitle("Path of the file")] });
     const surface = await captureSurface(config(), 5_000);
     expect(surface.prompts[0]?.arguments?.[0]).toMatchObject({ name: "path", title: "Path of the file" });
-    const prompt = lockOf(surface).subjects["fixture"]!.prompts?.[0];
+    const prompt = serverIn(lockOf(surface), "fixture")!.prompts?.[0];
     expect(prompt?.arguments?.[0]?.title).toBe("Path of the file");
   });
 
@@ -205,7 +205,7 @@ describe("a prompt argument's title", () => {
     try {
       await writeLockfile(join(root, "mcp.lock"), pinned);
       const committed = await readLockfile(join(root, "mcp.lock"));
-      expect(committed.subjects["fixture"]?.prompts?.[0]?.arguments?.[0]?.title).toBe("Path of the file");
+      expect(serverIn(committed, "fixture")?.prompts?.[0]?.arguments?.[0]?.title).toBe("Path of the file");
       expect(diffLockfiles(committed, lockOf(await captureSurface(config(), 5_000)))).toEqual([]);
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -216,9 +216,9 @@ describe("a prompt argument's title", () => {
     const untitled = { name: "summarize", description: "Summarize a file.", arguments: [{ name: "path", required: true }] };
     behaviour = fresh({ capabilities: { tools: {}, prompts: {} }, answers: { ...fresh().answers, "prompts/list": "serve" }, prompts: [untitled] });
     const surface = await captureSurface(config(), 5_000);
-    const locked = lockOf(surface).subjects["fixture"]!.prompts?.[0];
+    const locked = serverIn(lockOf(surface), "fixture")!.prompts?.[0];
     // The same entry the SDK's own listing produced, so a lock written before this pins the same digest.
-    const expected = lockOf({ ...surface, prompts: [untitled as CapturedSurface["prompts"][number]] }).subjects["fixture"]!.prompts?.[0];
+    const expected = serverIn(lockOf({ ...surface, prompts: [untitled as CapturedSurface["prompts"][number]] }), "fixture")!.prompts?.[0];
     expect(locked?.digest).toBe(expected?.digest);
     expect(locked?.arguments?.[0]?.title).toBeUndefined();
   });

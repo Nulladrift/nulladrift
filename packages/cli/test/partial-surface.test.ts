@@ -22,7 +22,7 @@ import type { CommonOptions } from "../src/commands/options";
 import { EXIT_CLEAN, EXIT_INCOMPLETE } from "../src/lib/exit";
 import { readLockfile, writeLockfile } from "../src/lock/io";
 import { captureSurface } from "../src/mcp/capture";
-import { configured } from "./helpers";
+import { configured, serverIn } from "./helpers";
 
 const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
 const fixture = (variant: string) => ({ type: "stdio" as const, command: process.execPath, args: [SERVER], env: { NULLADRIFT_FIXTURE_VARIANT: variant } });
@@ -97,7 +97,7 @@ describe("what the commands make of it", () => {
     const { result } = await quietly(() => runInit({ ...options(root), format: "human" }));
     expect(result).toBe(EXIT_INCOMPLETE);
     const lock = await readLockfile(join(root, "mcp.lock"));
-    expect(lock.subjects["s"]?.coverage?.complete).toBe(false);
+    expect(serverIn(lock, "s")?.coverage?.complete).toBe(false);
   });
 
   it("check fails a partial reading with exit 2, and says why in the report", async () => {

@@ -60,3 +60,9 @@ export function lockOfTools(tools: Tool[], overrides: Partial<CapturedSurface> =
 export const RESOURCE: Resource = { uri: "file:///README.md", name: "readme", mimeType: "text/markdown" };
 export const TEMPLATE: ResourceTemplate = { uriTemplate: "file:///project/{path}", name: "project-file" };
 export const PROMPT: Prompt = { name: "summarize", description: "Summarize a file." };
+
+/** The MCP server pinned under `name`, or undefined: what a test about servers reads out of a lock. */
+export function serverIn(lock: Pick<Lockfile, "subjects">, name: string): LockedMcpServer | undefined {
+  const subject = Object.hasOwn(lock.subjects, name) ? lock.subjects[name] : undefined;
+  return subject?.kind === "mcp-server" ? subject : undefined;
+}

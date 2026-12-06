@@ -7,10 +7,11 @@
  */
 import { createInterface } from "node:readline/promises";
 import { steeringSignals, surfaceCapabilities, surfaceText } from "@nulladrift/core";
-import { captureAll, compareWithLock, describeLaunch, unrecordedLaunch } from "../audit";
+import { agreeable, captureAll, compareWithLock, describeLaunch, pluginSteering, type CaptureResult, unrecordedLaunch } from "../audit";
 import type { Change } from "../diff/types";
-import { readLockfile, writeLockfile } from "../lock/io";
+import { firstVersion3, readLockfile, VERSION_3_NOTICE, writeLockfile, writtenVersion } from "../lock/io";
 import type { Lockfile } from "../lock/types";
+import { isMcpServer, isPlugin } from "../lock/types";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { own, setOwn } from "../lib/own";
 import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls } from "../lib/ui";
@@ -60,13 +61,31 @@ function describeSurface(subject: unknown, previous: unknown): string[] {
   return lines;
 }
 
+/**
+ * For a plugin: the passages in its new or changed files that read as instructions to the model,
+ * and what its pin does not cover. The lock holds hashes, so this is the one screen where the text
+ * being approved is read at all.
+ */
+function describePlugin(name: string, committed: Lockfile, result: CaptureResult): string[] {
+  const lines: string[] = [];
+  const steering = pluginSteering(committed, result).find((entry) => entry.server === name)?.signals ?? [];
+  if (steering.length > 0) {
+    lines.push(yellow(`  ${steering.length} new passage(s) here read as instructions to the model:`));
+    const byField = new Map<string, string>();
+    for (const signal of steering) if (!byField.has(signal.field)) byField.set(signal.field, signal.quote);
+    for (const [field, quote] of [...byField].slice(0, 3)) lines.push(dim(visibleControls(`      ${elideMiddle(field, 52)}: ${truncate(quote, 72)}`)));
+  }
+  for (const gap of result.pluginGaps[name] ?? []) lines.push(yellow(visibleControls(`  not covered: ${gap}`)));
+  return lines;
+}
+
 interface ReviewOptions extends CommonOptions {
   acceptAll: boolean;
 }
 
 function describe(change: Change): string {
   // Server text, so escaped: this is the screen a person accepts changes from.
-  const head = `  ${change.severity === "high" ? red("●") : change.severity === "medium" ? yellow("●") : dim("●")} ${change.member ? `${bold(visibleControls(change.member))}: ` : ""}${visibleControls(change.summary)}  ${dim(change.kind)}`;
+  const head = `  ${change.severity === "high" ? red("●") : change.severity === "medium" ? yellow("●") : dim("●")} ${change.member && !change.summary.startsWith(change.member) ? `${bold(visibleControls(change.member))}: ` : ""}${visibleControls(change.summary)}  ${dim(change.kind)}`;
   if (change.kind !== "tool.description.changed" && change.kind !== "server.instructions.changed") return head;
   const before = typeof change.before === "string" ? `\n      ${red(`- ${truncate(change.before, 220)}`)}` : "";
   const after = typeof change.after === "string" ? `\n      ${green(`+ ${truncate(change.after, 220)}`)}` : "";
@@ -115,12 +134,14 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
   const next: Lockfile = { ...committed, subjects: { ...committed.subjects }, generatedBy: result.lock.generatedBy };
   const readline = options.acceptAll ? undefined : createInterface({ input: process.stdin, output: process.stdout });
   let accepted = 0;
+  let acceptedPlugins = 0;
   let declined = 0;
   let recorded = 0;
 
   try {
     for (const [serverName, serverChanges] of grouped) {
-      const context = describeSurface(own(result.lock.subjects, serverName), own(committed.subjects, serverName));
+      const now = own(result.lock.subjects, serverName);
+      const context = isPlugin(now) ? describePlugin(serverName, committed, result) : describeSurface(now, own(committed.subjects, serverName));
       process.stdout.write(
         `\n${bold(visibleControls(serverName))}\n${serverChanges.map(describe).join("\n")}\n${context.length > 0 ? `${context.join("\n")}\n` : ""}`,
       );
@@ -152,13 +173,20 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
        * server named `__proto__`), and `check` never takes an agreement without a transport. Saying
        * "accepted" would be a promise the next run breaks.
        */
-      if (unread !== undefined && unread.transport === undefined) {
-        process.stdout.write(`  ${yellow("not accepted: how this server is reached could not be read, so there is nothing to agree to. Fix or remove its definition.")}\n`);
+      if (unread !== undefined && !agreeable(unread)) {
+        process.stdout.write(
+          `  ${yellow(
+            unread.plugin === undefined && serverName.startsWith("plugin:")
+              ? "not accepted: where this plugin comes from could not be read, so there is nothing to agree to. Declare its marketplace, or remove it."
+              : "not accepted: how this server is reached could not be read, so there is nothing to agree to. Fix or remove its definition.",
+          )}\n`,
+        );
         declined += 1;
         continue;
       }
 
       accepted += 1;
+      if (serverName.startsWith("plugin:")) acceptedPlugins += 1;
       let fresh = own(result.lock.subjects, serverName);
       /*
        * A pin this run could not re-establish -- a registry that did not answer -- is kept. Taking
@@ -167,9 +195,10 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
        * published since, with nothing to compare it against. A pin displaced by the configuration
        * is a change of its own, reported and accepted as one, so that case keeps no pin.
        */
-      const pin = own(committed.subjects, serverName)?.provenance;
+      const held = own(committed.subjects, serverName);
+      const pin = isMcpServer(held) ? held.provenance : undefined;
       const displaced = result.displaced.some((moved) => moved.server === serverName);
-      if (fresh && fresh.provenance === undefined && pin !== undefined && result.unverified.includes(serverName) && !displaced) {
+      if (isMcpServer(fresh) && fresh.provenance === undefined && pin !== undefined && result.unverified.includes(serverName) && !displaced) {
         fresh = { ...fresh, provenance: pin };
       }
       if (fresh) setOwn(next.subjects, serverName, fresh);
@@ -192,11 +221,12 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
      * compares against: a NODE_OPTIONS that arrived before the upgrade would otherwise be adopted
      * without anybody reading it. Servers with changes of their own get it with those.
      */
-    const pending = unrecorded.filter((name) => !grouped.has(name) && own(next.subjects, name) !== undefined);
+    const pending = unrecorded.filter((name) => !grouped.has(name) && isMcpServer(own(next.subjects, name)) && isMcpServer(own(result.lock.subjects, name)));
     if (pending.length > 0) {
       process.stdout.write(`\n${bold(`${options.lockPath} predates recording how ${pending.length} server(s) start. This is what would be recorded:`)}\n`);
       for (const name of pending) {
-        const lines = describeLaunch(own(result.lock.subjects, name)!.launch!);
+        const read = own(result.lock.subjects, name);
+        const lines = isMcpServer(read) && read.launch ? describeLaunch(read.launch) : [];
         process.stdout.write(`  ${bold(visibleControls(name))}\n${(lines.length > 0 ? lines : ["nothing beyond the pinned command"]).map((line) => `      ${dim(visibleControls(line))}`).join("\n")}\n`);
       }
       let take = options.acceptAll;
@@ -205,7 +235,11 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
         take = answer === "y" || answer === "yes";
       }
       if (take) {
-        for (const name of pending) setOwn(next.subjects, name, { ...own(next.subjects, name)!, launch: own(result.lock.subjects, name)!.launch });
+        for (const name of pending) {
+          const held = own(next.subjects, name);
+          const read = own(result.lock.subjects, name);
+          if (isMcpServer(held) && isMcpServer(read)) setOwn(next.subjects, name, { ...held, launch: read.launch });
+        }
         recorded = pending.length;
       } else {
         process.stdout.write(`  ${yellow("not recorded; `check` will keep saying these are not compared.")}\n`);
@@ -216,8 +250,11 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
   }
 
   if (accepted > 0 || recorded > 0) {
+    const before = await writtenVersion(options.lockPath);
     await writeLockfile(options.lockPath, next);
-    if (accepted > 0) process.stdout.write(`\n${green(`✓ accepted ${accepted} server(s) into ${options.lockPath}`)}\n`);
+    if (firstVersion3(before, next.subjects)) process.stdout.write(`\n${yellow(VERSION_3_NOTICE)}\n`);
+    const what = acceptedPlugins === 0 ? `${accepted} server(s)` : acceptedPlugins === accepted ? `${accepted} plugin(s)` : `${accepted - acceptedPlugins} server(s) and ${acceptedPlugins} plugin(s)`;
+    if (accepted > 0) process.stdout.write(`\n${green(`✓ accepted ${what} into ${options.lockPath}`)}\n`);
     if (recorded > 0) process.stdout.write(`${green(`✓ recorded how ${recorded} server(s) start in ${options.lockPath}`)}\n`);
   }
   if (declined > 0) process.stdout.write(`${yellow(`${declined} server(s) left unaccepted; \`check\` will still fail on them.`)}\n`);

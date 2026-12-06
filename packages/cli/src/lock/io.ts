@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { lockfileSchema } from "./schema";
 import type { LockedSubject, Lockfile } from "./types";
-import { LOCKFILE_VERSION } from "./types";
+import { LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGINS, lockfileVersionFor, READABLE_LOCKFILE_VERSIONS } from "./types";
 
 export const DEFAULT_LOCK_FILENAME = "mcp.lock";
 
@@ -22,7 +22,12 @@ const KEY_ORDER = {
   root: ["lockfileVersion", "generatedBy", "policy", "subjects", "unaudited"],
   policy: ["ignoreMetaPrefixes", "allowUnreachable", "allowPartial", "deniedCapabilities"],
   server: ["kind", "source", "transport", "protocol", "serverInfo", "capabilities", "instructions", "tools", "resources", "resourceTemplates", "prompts", "digest"],
-  source: ["client", "file", "scope"],
+  // What the plugin is and where it came from, then its files; `files` itself is sorted by path.
+  plugin: ["kind", "source", "marketplace", "origin", "version", "files", "digest"],
+  marketplace: ["source", "commit"],
+  marketplaceSource: ["source", "repo", "url", "ref", "path", "sparsePaths", "headerKeys", "builtIn"],
+  origin: ["type", "repo", "url", "package", "path", "requested", "commit", "version", "integrity", "sha256"],
+  source: ["client", "file", "scope", "alsoIn"],
   transport: ["type", "command", "args", "envKeys", "cwd", "url", "headerKeys"],
   protocol: ["era", "version", "supportedVersions"],
   serverInfo: ["name", "title", "version", "description", "websiteUrl", "icons"],
@@ -39,6 +44,8 @@ type NodeKind = keyof typeof KEY_ORDER;
 /** Per-key recursion: which declared order (if any) a child node should be printed with. */
 const CHILD_KIND: Partial<Record<string, NodeKind>> = {
   policy: "policy",
+  marketplace: "marketplace",
+  origin: "origin",
   source: "source",
   transport: "transport",
   protocol: "protocol",
@@ -68,6 +75,10 @@ function printScalar(value: unknown): string {
  */
 const childKind = (key: string): NodeKind | undefined => (Object.hasOwn(CHILD_KIND, key) ? CHILD_KIND[key] : undefined);
 
+/** `source` names where a subject was configured, except inside a plugin's `marketplace`, where it is the marketplace's own source. */
+const childKindIn = (parent: NodeKind | undefined, key: string): NodeKind | undefined =>
+  parent === "marketplace" && key === "source" ? "marketplaceSource" : childKind(key);
+
 function printObject(value: Record<string, unknown>, kind: NodeKind | undefined, depth: number): string {
   const declared: readonly string[] = kind && Object.hasOwn(KEY_ORDER, kind) ? KEY_ORDER[kind] : [];
   const present = Object.keys(value).filter((key) => value[key] !== undefined);
@@ -79,7 +90,7 @@ function printObject(value: Record<string, unknown>, kind: NodeKind | undefined,
 
   const pad = INDENT.repeat(depth + 1);
   const body = ordered
-    .map((key) => `${pad}${JSON.stringify(key)}: ${printNode(value[key], childKind(key), depth + 1)}`)
+    .map((key) => `${pad}${JSON.stringify(key)}: ${printNode(value[key], childKindIn(kind, key), depth + 1)}`)
     .join(",\n");
   return `{\n${body}\n${INDENT.repeat(depth)}}`;
 }
@@ -101,9 +112,14 @@ function printNode(value: unknown, kind: NodeKind | undefined, depth: number): s
   return printScalar(value);
 }
 
+/**
+ * The lock as it is written. `lockfileVersion` comes from what the lock holds, not from the caller:
+ * 3 when it pins a plugin and 2 otherwise (see `LOCKFILE_VERSION_WITH_PLUGINS`), so no path that
+ * writes a lock can write a plugin under a version an older CLI would try to read.
+ */
 export function serializeLockfile(lock: Lockfile): string {
   const root: Record<string, unknown> = {
-    lockfileVersion: lock.lockfileVersion,
+    lockfileVersion: lockfileVersionFor(lock.subjects),
     generatedBy: lock.generatedBy,
     policy: lock.policy,
     // Names sorted so that adding one produces a localized diff.
@@ -134,7 +150,11 @@ export function serializeLockfile(lock: Lockfile): string {
         names.length === 0
           ? "{}"
           : `{\n${names
-              .map((name) => `${INDENT.repeat(2)}${JSON.stringify(name)}: ${printNode((value as Record<string, unknown>)[name], "server", 2)}`)
+              .map((name) => {
+                const subject = (value as Record<string, unknown>)[name];
+                const kind = isPlainObject(subject) && subject["kind"] === "plugin" ? "plugin" : "server";
+                return `${INDENT.repeat(2)}${JSON.stringify(name)}: ${printNode(subject, kind, 2)}`;
+              })
               .join(",\n")}\n${pad}}`;
       parts.push(`${pad}${JSON.stringify(key)}: ${body}`);
       continue;
@@ -209,7 +229,11 @@ export function duplicateKey(text: string): { key: string; line: number } | unde
   return undefined;
 }
 
-export function parseLockfile(text: string, path: string): Lockfile {
+/**
+ * `understands` is the versions this build reads. Only tests pass it: a build that reads 2 alone is
+ * what 0.20.1 is, and the message it gives a version 3 lock is the one users of it will see.
+ */
+export function parseLockfile(text: string, path: string, understands: readonly number[] = READABLE_LOCKFILE_VERSIONS): Lockfile {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -226,9 +250,13 @@ export function parseLockfile(text: string, path: string): Lockfile {
 
   const version = isPlainObject(raw) ? raw["lockfileVersion"] : undefined;
   if (version === 1) raw = upgradeFromV1(raw as Record<string, unknown>);
-  else if (typeof version === "number" && version !== LOCKFILE_VERSION) {
+  else if (typeof version === "number" && !understands.includes(version)) {
+    /*
+     * The message an older build prints for a lock that pins plugins, which is why a lock that pins
+     * one is written as version 3: CLIs up to 0.20.1 say exactly this, and an upgrade is the answer.
+     */
     throw new LockfileError(
-      `${path} is lockfileVersion ${version}; this build understands ${LOCKFILE_VERSION}. Upgrade nulladrift rather than letting it guess.`,
+      `${path} is lockfileVersion ${version}; this build understands ${understands.join(" and ")}. Upgrade nulladrift rather than letting it guess.`,
     );
   }
 
@@ -289,6 +317,8 @@ export async function readLockfile(path: string): Promise<Lockfile> {
 
 /** Where a stored digest differs from the one recomputed from the content, or nothing. */
 function staleDigest(stored: LockedSubject, sealed: LockedSubject): string | undefined {
+  // A plugin has one digest, over its files.
+  if (stored.kind === "plugin" || sealed.kind === "plugin") return stored.digest === sealed.digest ? undefined : "server";
   type Member = { digest: string; name?: string; uri?: string; uriTemplate?: string };
   const members: Array<[string, Member[] | undefined, Member[] | undefined]> = [
     ["tool", stored.tools, sealed.tools],
@@ -363,4 +393,26 @@ export async function writeLockfile(path: string, lock: Lockfile): Promise<void>
     if (code === "EACCES" || code === "EPERM") throw new LockfileError(`cannot write ${path}: permission denied.`);
     throw new LockfileError(`cannot write ${path}: ${(error as Error).message}`);
   }
+}
+
+/**
+ * Said the first time a lock is written as version 3, by `init` or by `review`. The version is in
+ * the message on purpose: the release that first reads version 3 is the one CI has to run, and the
+ * Action is pinned to a version, so somebody has to raise it.
+ */
+export const VERSION_3_NOTICE = "This lock pins plugins and needs nulladrift 0.21.0 or later. Raise the version your CI runs as well.";
+
+/** The `lockfileVersion` of the lock at `path` as it is now, or nothing when there is none to read. */
+export async function writtenVersion(path: string): Promise<number | undefined> {
+  try {
+    const parsed = JSON.parse(await readFile(path, "utf8")) as { lockfileVersion?: unknown };
+    return typeof parsed.lockfileVersion === "number" ? parsed.lockfileVersion : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether writing a lock with these subjects over the one at `path` makes it version 3 for the first time. */
+export function firstVersion3(before: number | undefined, subjects: Parameters<typeof lockfileVersionFor>[0]): boolean {
+  return lockfileVersionFor(subjects) === LOCKFILE_VERSION_WITH_PLUGINS && before !== LOCKFILE_VERSION_WITH_PLUGINS;
 }

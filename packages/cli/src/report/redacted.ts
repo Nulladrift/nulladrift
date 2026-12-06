@@ -1,6 +1,7 @@
 import { countRedacted } from "../lock/credentials";
 import { visibleControls } from "../lib/ui";
 import type { Lockfile } from "../lock/types";
+import { mcpServers } from "../lock/types";
 
 /**
  * What to say when a config wrote a credential literally and the lock left it out (redactArgs,
@@ -18,7 +19,7 @@ export function redactedLine(count: number): string {
  * name is the config's, so a pull request's, and is escaped like any text this tool did not write.
  */
 export function redactedNotes(lock: Lockfile): string[] {
-  return Object.entries(lock.subjects).flatMap(([name, entry]) => {
+  return mcpServers(lock).flatMap(([name, entry]) => {
     const count = countRedacted(entry.transport as { args?: string[]; url?: string });
     return count > 0 ? [`${visibleControls(name)}: ${redactedLine(count)}`] : [];
   });

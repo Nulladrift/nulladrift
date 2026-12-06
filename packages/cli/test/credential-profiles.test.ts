@@ -18,6 +18,7 @@ import { discoverServers } from "../src/config/discover";
 import { profileServers } from "../src/config/profiles";
 import { parseLockfile, readLockfile, serializeLockfile, writeLockfile } from "../src/lock/io";
 import type { Lockfile, LockPolicy } from "../src/lock/types";
+import { serverIn } from "./helpers";
 
 const PROTOCOL = "2026-07-28";
 const READ = { name: "read_issue", description: "Read an issue.", inputSchema: { type: "object", properties: { id: { type: "string" } } } };
@@ -79,7 +80,8 @@ const capture = (policy: LockPolicy = ADMIN) => captureAll({ projectRoot: root, 
 describe("a credential profile", () => {
   it("reads the server again with its own credential, and pins that reading on its own", async () => {
     const result = await capture();
-    const { api, "api#admin": admin } = result.lock.subjects;
+    const api = serverIn(result.lock, "api");
+    const admin = serverIn(result.lock, "api#admin");
     expect(api?.tools?.map((tool) => tool.name)).toEqual(["read_issue"]);
     expect(admin?.tools?.map((tool) => tool.name)).toEqual(["create_issue", "read_issue"]);
     expect(admin?.credential).toEqual({ server: "api", profile: "admin" });
@@ -101,14 +103,14 @@ describe("a credential profile", () => {
     const result = await capture();
     await writeLockfile(join(root, "mcp.lock"), result.lock);
     const read = await readLockfile(join(root, "mcp.lock"));
-    expect(read.subjects["api#admin"]?.credential).toEqual({ server: "api", profile: "admin" });
+    expect(serverIn(read, "api#admin")?.credential).toEqual({ server: "api", profile: "admin" });
     expect(read.policy?.credentials).toEqual(ADMIN.credentials);
   });
 
   it("leaves the audit incomplete when its variable is not set, and says which", async () => {
     delete process.env.HIGH_TOKEN;
     const result = await capture();
-    expect(result.lock.subjects["api#admin"]).toBeUndefined();
+    expect(serverIn(result.lock, "api#admin")).toBeUndefined();
     expect(result.unreachable).toContainEqual(expect.objectContaining({ server: "api#admin", reason: expect.stringMatching(/HIGH_TOKEN is not set/) }));
     // An agreement to leave it unaudited is to the server's definition, as for any other.
     expect(result.unaudited["api#admin"]?.transport).toMatchObject({ type: "http", headerKeys: ["Authorization"] });

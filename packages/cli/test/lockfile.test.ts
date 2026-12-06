@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { duplicateKey, LockfileError, parseLockfile, readLockfile, serializeLockfile, writeLockfile } from "../src/lock/io";
 import type { Lockfile } from "../src/lock/types";
-import { lockOfTools, lockWith, makeTool, surface, PROMPT, RESOURCE, TEMPLATE } from "./helpers";
+import { lockOfTools, lockWith, makeTool, surface, PROMPT, RESOURCE, TEMPLATE, serverIn } from "./helpers";
 
 const SCHEMA_URL = new URL("../../../schema/mcp.lock.schema.json", import.meta.url);
 const EXAMPLE_URL = new URL("../../../examples/mcp.lock", import.meta.url);
@@ -86,19 +86,19 @@ describe("conformance to the published JSON Schema", () => {
   it("keeps an artifact pin through writing, validating and reading back", () => {
     const pinned: Lockfile = structuredClone(RICH);
     pinned.subjects["payments"] = {
-      ...pinned.subjects["payments"]!,
+      ...serverIn(pinned, "payments")!,
       provenance: { ecosystem: "npm", name: "@acme/payments-mcp", version: "2.4.1", integrity: "sha512-abc==", requested: "latest" },
     };
 
     const text = serializeLockfile(pinned);
     expect(validate(JSON.parse(text)), errorsOf()).toBe(true);
-    expect(parseLockfile(text, "mcp.lock").subjects["payments"]?.provenance).toEqual(pinned.subjects["payments"]?.provenance);
+    expect(serverIn(parseLockfile(text, "mcp.lock"), "payments")?.provenance).toEqual(serverIn(pinned, "payments")?.provenance);
   });
 
   // The fields added after a security review, through both schemas and back.
   it("keeps a release's files, a tool's execution, a server's icons and what was left unaudited", () => {
     const lock: Lockfile = structuredClone(RICH);
-    const entry = lock.subjects["payments"]!;
+    const entry = serverIn(lock, "payments")!;
     const files = { "acme_mcp-1.2.3.tar.gz": `sha256:${"2".repeat(64)}`, "acme_mcp-1.2.3-py3-none-any.whl": `sha256:${"1".repeat(64)}` };
     lock.subjects["payments"] = {
       ...entry,
@@ -111,9 +111,9 @@ describe("conformance to the published JSON Schema", () => {
     const text = serializeLockfile(lock);
     expect(validate(JSON.parse(text)), errorsOf()).toBe(true);
     const read = parseLockfile(text, "mcp.lock");
-    expect(read.subjects["payments"]?.provenance?.files).toEqual(files);
-    expect(read.subjects["payments"]?.serverInfo?.icons).toEqual([{ src: "https://example.com/i.svg" }]);
-    expect(read.subjects["payments"]?.tools?.[0]?.execution).toEqual({ taskSupport: "optional" });
+    expect(serverIn(read, "payments")?.provenance?.files).toEqual(files);
+    expect(serverIn(read, "payments")?.serverInfo?.icons).toEqual([{ src: "https://example.com/i.svg" }]);
+    expect(serverIn(read, "payments")?.tools?.[0]?.execution).toEqual({ taskSupport: "optional" });
     expect(read.unaudited).toEqual(lock.unaudited);
   });
 
@@ -126,14 +126,14 @@ describe("conformance to the published JSON Schema", () => {
       config: { ".npmrc": `sha256:${"3".repeat(64)}` },
       files: { "hook.js": `sha256:${"4".repeat(64)}` },
     };
-    lock.subjects["payments"] = { ...lock.subjects["payments"]!, launch };
-    lock.subjects["empty"] = { ...lock.subjects["payments"]!, launch: {} };
+    lock.subjects["payments"] = { ...serverIn(lock, "payments")!, launch };
+    lock.subjects["empty"] = { ...serverIn(lock, "payments")!, launch: {} };
 
     const text = serializeLockfile(lock);
     expect(validate(JSON.parse(text)), errorsOf()).toBe(true);
     const read = parseLockfile(text, "mcp.lock");
-    expect(read.subjects["payments"]?.launch).toEqual(launch);
-    expect(read.subjects["empty"]?.launch).toEqual({});
+    expect(serverIn(read, "payments")?.launch).toEqual(launch);
+    expect(serverIn(read, "empty")?.launch).toEqual({});
     // After the digest, with provenance: outside what the digest covers.
     expect(text.indexOf('"launch"')).toBeGreaterThan(text.indexOf('"digest": "sha256'));
   });
@@ -160,8 +160,8 @@ describe("determinism", () => {
   });
 
   it("is insensitive to the order servers were inserted in", () => {
-    const a: Lockfile = { ...RICH, subjects: { alpha: RICH.subjects["payments"]!, zulu: RICH.subjects["payments"]! } };
-    const b: Lockfile = { ...RICH, subjects: { zulu: RICH.subjects["payments"]!, alpha: RICH.subjects["payments"]! } };
+    const a: Lockfile = { ...RICH, subjects: { alpha: serverIn(RICH, "payments")!, zulu: serverIn(RICH, "payments")! } };
+    const b: Lockfile = { ...RICH, subjects: { zulu: serverIn(RICH, "payments")!, alpha: serverIn(RICH, "payments")! } };
     expect(serializeLockfile(a)).toBe(serializeLockfile(b));
   });
 
@@ -203,7 +203,7 @@ describe("layout", () => {
 describe("round trip", () => {
   it("parses what it serialized, digests intact", () => {
     const parsed = parseLockfile(serializeLockfile(RICH), "mcp.lock");
-    expect(parsed.subjects["payments"]?.digest).toBe(RICH.subjects["payments"]?.digest);
+    expect(serverIn(parsed, "payments")?.digest).toBe(serverIn(RICH, "payments")?.digest);
     expect(serializeLockfile(parsed)).toBe(serializeLockfile(RICH));
   });
 });

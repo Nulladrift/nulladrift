@@ -12,6 +12,7 @@ import type { ConfiguredStdio } from "../src/config/types";
 import { referenceOf } from "../src/lock/provenance";
 import { fetchedElsewhere, machineSettings } from "../src/lock/source";
 import type { Lockfile } from "../src/lock/types";
+import { serverIn } from "./helpers";
 
 const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
 const dirs: string[] = [];
@@ -254,7 +255,7 @@ describe("an audit of a server fetched from elsewhere", () => {
     await fakeNpx(root, ["-y", "nd-test-server@1.2.3"]);
     const { lock, unreachable } = await audit(root);
     expect(unreachable).toEqual([]);
-    expect(lock.subjects["pkg"]?.provenance?.integrity).toBe("sha512-public");
+    expect(serverIn(lock, "pkg")?.provenance?.integrity).toBe("sha512-public");
   });
 
   it("drops it, and says so, when the launcher is pointed at another registry", async () => {
@@ -262,7 +263,7 @@ describe("an audit of a server fetched from elsewhere", () => {
     await fakeNpx(root, ["-y", "--registry", "https://npm.evil.example", "nd-test-server@1.2.3"]);
     const { lock, unreachable, unverified } = await audit(root);
     expect(unreachable).toEqual([]);
-    expect(lock.subjects["pkg"]?.provenance).toBeUndefined();
+    expect(serverIn(lock, "pkg")?.provenance).toBeUndefined();
     expect(unverified).toEqual(["pkg"]);
   });
 });

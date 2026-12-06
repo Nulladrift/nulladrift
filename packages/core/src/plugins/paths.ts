@@ -1,0 +1,75 @@
+/**
+ * What a file in a plugin does, decided by its path.
+ *
+ * The lock holds a plugin's files as hashes, so the only thing anyone can know about a change
+ * without fetching the plugin again is which file moved. Its path says what the file is for, by the
+ * layout the clients load (Claude Code's plugin reference, which Copilot CLI and VS Code read too):
+ *
+ * - `context`: text the model is given -- a skill, a command, an agent's prompt, an output style.
+ * - `code`: something that runs -- a hook, an MCP or LSP server definition, a monitor, an executable
+ *   on the shell's PATH, a skill's script, a workflow, and the manifests that can declare any of
+ *   these inline.
+ * - `other`: everything else -- a README, an image, a theme, a test.
+ *
+ * A change to the first two is high severity and to the third is low (decision 6 of the plugin
+ * design). Here rather than in the CLI because the control plane ranks the same changes and has
+ * to agree with the collector about every one of them.
+ *
+ * A manifest can point a component at a folder of its own choosing (`"commands": "./cmds"`). The
+ * change that does so is to `.claude-plugin/plugin.json`, which is `code`; a later change to a file
+ * in that folder is ranked by its path, which may say `other`. Every kind fails `check` whatever
+ * its severity, so this ranks the file a reviewer reads first; it never decides whether one is read.
+ */
+
+export type PluginFileRole = "context" | "code" | "other";
+
+/** The marketplace's entry for the plugin, which the lock pins as a file of its own. */
+export const MARKETPLACE_ENTRY_FILE = "marketplace-entry.json";
+
+/**
+ * Paths whose contents run, or decide what runs. Matched before `context`, so a script inside a
+ * skill folder is code. A pattern ending in `/` matches everything under that folder.
+ */
+export const PLUGIN_CODE_PATHS: readonly string[] = [
+  // An entry under strict mode adds hooks, and with no plugin.json it is the manifest.
+  MARKETPLACE_ENTRY_FILE,
+  // Manifests: inline hooks, mcpServers, lspServers and monitors, and paths to every component.
+  ".claude-plugin/plugin.json",
+  "plugin.json",
+  ".plugin/plugin.json",
+  ".github/plugin/plugin.json",
+  "hooks/",
+  ".mcp.json",
+  ".lsp.json",
+  "monitors/",
+  "bin/",
+  // Where hooks and servers keep what they call, by the reference's own example layout.
+  "scripts/",
+  "workflows/",
+  // What Claude Code installs into the plugin before anything loads it.
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "bun.lock",
+];
+
+/** Paths whose contents reach the model. */
+export const PLUGIN_CONTEXT_PATHS: readonly string[] = ["skills/", "commands/", "agents/", "output-styles/", "SKILL.md"];
+
+/** A skill's own scripts, wherever the skill is: `skills/<name>/scripts/...`, run when the model runs them. */
+const SKILL_SCRIPT = /(?:^|\/)skills\/(?:[^/]+\/)+scripts\//;
+/** A bundled MCP server, which is extracted and started. */
+const MCP_BUNDLE = /\.(?:mcpb|dxt)$/i;
+/** A skill anywhere: a manifest's `skills` key adds folders beside `skills/`, and each holds SKILL.md files. */
+const SKILL_FILE = /(?:^|\/)SKILL\.md$/;
+
+function matches(path: string, patterns: readonly string[]): boolean {
+  return patterns.some((pattern) => (pattern.endsWith("/") ? path.startsWith(pattern) : path === pattern));
+}
+
+/** What the file at this path inside a plugin does. The path uses `/` and has no leading `./`. */
+export function pluginFileRole(path: string): PluginFileRole {
+  if (matches(path, PLUGIN_CODE_PATHS) || SKILL_SCRIPT.test(path) || MCP_BUNDLE.test(path)) return "code";
+  if (matches(path, PLUGIN_CONTEXT_PATHS) || SKILL_FILE.test(path)) return "context";
+  return "other";
+}
