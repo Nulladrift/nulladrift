@@ -17,7 +17,7 @@ import { MARKETPLACE_ENTRY_FILE } from "@nulladrift/core";
 import { own } from "../lib/own";
 import { zipEntries } from "./archives";
 import { fetchCommit, listTree, loadFiles, MAX_MARKETPLACE_BYTES, readPath, scratchRepository, type GitOptions, type ListedEntry, type Scratch } from "./git";
-import { download } from "./http";
+import { download, forbiddenHost } from "./http";
 import { npmPlugin } from "./npm";
 import { discoverPlugins, type DeclaredMarketplace, type EnabledPlugin, type PluginDiscovery } from "./settings";
 import { hashTree, insidePath, MAX_PLUGIN_BYTES, MAX_PLUGIN_FILES, under, type TreeEntry } from "./tree";
@@ -121,10 +121,22 @@ export function recordedGitUrl(url: string): string {
   return sanitizeUrl(url);
 }
 
-/** What a git URL is, for deciding whether it can be fetched and pinned. */
-function gitRemote(url: string, local: boolean): { ok: true } | { ok: false; reason: string } {
+/**
+ * What a git URL is, for deciding whether it can be fetched and pinned.
+ *
+ * The host is held to the same rule as a download (`forbiddenHost`), because the URL comes from a
+ * pull request and `check` fetches it from CI. A list of its own here let `127.0.0.2`, `0.0.0.0`,
+ * `[::ffff:127.0.0.1]` and the cloud metadata addresses through to git while `download` refused
+ * them. Git resolves names itself, so a name that resolves to one of them is not caught here; the
+ * literal forms are.
+ */
+export function gitRemote(url: string, local: boolean): { ok: true } | { ok: false; reason: string } {
   if (url.startsWith("-")) return { ok: false, reason: `names the git URL ${JSON.stringify(url)}, which reads as an option` };
-  if (/^[\w.-]+@[\w.-]+:/.test(url) && !url.includes("://")) return { ok: true };
+  const scp = /^[\w.-]+@([\w.-]+):/.exec(url);
+  if (scp && !url.includes("://")) {
+    const host = scp[1] ?? "";
+    return forbiddenHost(new URL(`ssh://${host}`)) ? { ok: false, reason: `comes from ${host}, a loopback, link-local or metadata address, which is not fetched` } : { ok: true };
+  }
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -135,9 +147,9 @@ function gitRemote(url: string, local: boolean): { ok: true } | { ok: false; rea
     return local ? { ok: true } : { ok: false, reason: `comes from ${url}, a path on one machine rather than a repository anyone can fetch, so it cannot be pinned` };
   }
   if (!["https:", "http:", "ssh:"].includes(parsed.protocol)) return { ok: false, reason: `comes from ${parsed.protocol} URL, which is not fetched` };
-  const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host.startsWith("169.254.")) {
-    return { ok: false, reason: `comes from ${host}, a loopback or link-local address, which is not fetched` };
+  if (forbiddenHost(parsed)) {
+    const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    return { ok: false, reason: `comes from ${host}, a loopback, link-local or metadata address, which is not fetched` };
   }
   return { ok: true };
 }

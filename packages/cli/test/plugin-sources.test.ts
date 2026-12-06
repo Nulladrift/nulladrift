@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { tarballEntries, zipEntries } from "../src/plugins/archives";
 import { loadFiles, listTree, scratchRepository, fetchCommit } from "../src/plugins/git";
 import { download, forbiddenAddress } from "../src/plugins/http";
-import { capturePlugins, recordedGitUrl } from "../src/plugins/resolve";
+import { capturePlugins, gitRemote, recordedGitUrl } from "../src/plugins/resolve";
 import { discoverPlugins } from "../src/plugins/settings";
 import { hashTree, insidePath, MAX_PLUGIN_BYTES, TreeError } from "../src/plugins/tree";
 import { catalogue, fileUrl, repository, serve, settings, tarball, zip } from "./plugin-fixtures";
@@ -178,9 +178,31 @@ describe("the fetch layer's limits", () => {
     }
     await expect(download(`${origin}/x`, { maxBytes: 10, timeoutMs: 5_000 })).rejects.toThrow(/not HTTPS/);
     await expect(download("https://127.0.0.1/x", { maxBytes: 10, timeoutMs: 5_000 })).rejects.toThrow(/loopback/);
+    await expect(download("https://[::ffff:127.0.0.1]/x", { maxBytes: 10, timeoutMs: 5_000 })).rejects.toThrow(/loopback/);
     expect(forbiddenAddress("169.254.169.254")).toBe(true);
     expect(forbiddenAddress("::ffff:127.0.0.1")).toBe(true);
+    expect(forbiddenAddress("::ffff:7f00:1")).toBe(true);
+    expect(forbiddenAddress("::ffff:a9fe:a9fe")).toBe(true);
+    expect(forbiddenAddress("::ffff:a00:5")).toBe(false);
     expect(forbiddenAddress("10.0.0.5")).toBe(false);
+  });
+
+  it("holds a git URL's host to the same rule as a download", () => {
+    for (const url of [
+      "https://127.0.0.2/acme/tools.git",
+      "https://0.0.0.0/acme/tools.git",
+      "https://[::ffff:127.0.0.1]/acme/tools.git",
+      "http://169.254.169.254/latest/meta-data/x.git",
+      "https://[fd00:ec2::254]/x.git",
+      "https://tools.localhost/acme/tools.git",
+      "ssh://git@127.0.0.1/acme/tools.git",
+      "git@127.0.0.1:acme/tools.git",
+    ]) {
+      expect(gitRemote(url, false), url).toMatchObject({ ok: false, reason: expect.stringMatching(/loopback, link-local or metadata/) });
+    }
+    for (const url of ["https://github.com/acme/tools.git", "git@github.com:acme/tools.git", "https://10.0.0.5/acme/tools.git"]) {
+      expect(gitRemote(url, false), url).toEqual({ ok: true });
+    }
   });
 
   it("refuses a git URL that reads as an option, and keeps credentials out of a recorded one", async () => {

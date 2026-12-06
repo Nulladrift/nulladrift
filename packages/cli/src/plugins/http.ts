@@ -27,9 +27,27 @@ export interface DownloadOptions {
 
 const MAX_REDIRECTS = 5;
 
+/**
+ * An IPv4-mapped IPv6 address as the IPv4 address it reaches, in either spelling: `::ffff:127.0.0.1`,
+ * or `::ffff:7f00:1`, which is how `new URL` writes the first one. Reading only the dotted form let
+ * `https://[::ffff:127.0.0.1]/` through, because the URL had already rewritten it in hex, and Node
+ * connects to an address literal without the guarded lookup.
+ */
+function mappedV4(address: string): string | undefined {
+  const lower = address.toLowerCase();
+  if (!lower.startsWith("::ffff:")) return undefined;
+  const rest = lower.slice(7);
+  if (isIP(rest) === 4) return rest;
+  const hex = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(rest);
+  if (!hex) return undefined;
+  const high = Number.parseInt(hex[1] ?? "0", 16);
+  const low = Number.parseInt(hex[2] ?? "0", 16);
+  return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
+}
+
 /** Whether an address is one no download may reach: loopback, unspecified, link-local, or a cloud metadata service. */
 export function forbiddenAddress(address: string): boolean {
-  const v4 = address.startsWith("::ffff:") && isIP(address.slice(7)) === 4 ? address.slice(7) : address;
+  const v4 = mappedV4(address) ?? address;
   if (isIP(v4) === 4) {
     const [a, b] = v4.split(".").map(Number);
     return a === 127 || a === 0 || (a === 169 && b === 254) || v4 === "100.100.100.200";
