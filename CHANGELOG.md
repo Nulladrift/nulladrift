@@ -38,6 +38,11 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   added after this one, would otherwise fail `check` here the way a new name fails it in 0.20.1.
   This only accepts more: every lock that was valid still is, the names written are unchanged, and
   the JSON Schema still lists them, with any other string allowed. `lockfileVersion` stays 2.
+- **`policy check --client codex` compares a deployed `requirements.toml`.** It used to stop and say
+  to compare the export by hand. Both copies are read as TOML and compared by each server's name
+  and identity, as Codex matches them, so a file laid out differently from the export still
+  matches, and a `prefix` or `regex` rule or a bare `command` is reported as allowing more than the
+  lock approves. With `--api`, the control plane's `codex/requirements.toml` is compared.
 - **One new dependency, `smol-toml`** (BSD-3-Clause, no dependencies of its own), to read Codex's
   TOML. It reads TOML 1.1, as Codex's own parser does.
 

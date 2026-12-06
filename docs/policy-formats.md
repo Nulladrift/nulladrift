@@ -111,7 +111,11 @@ Source: <https://learn.chatgpt.com/docs/enterprise/managed-configuration.md>.
   - `cwd` and `env` are not inspected.
 - **Written on one line per entry:** TOML 1.0 does not allow line breaks inside an inline table.
   The documentation's own example spans lines, which needs a TOML 1.1 parser.
-- **Not yet compared by `policy check`.**
+- **Compared by `policy check`** (from 0.21.0), both copies read as TOML: each server's name
+  with its identity, so a deployed file laid out differently from the export still matches, and a
+  `prefix` or `regex` rule, or a bare `command`, is reported as allowing more than the lock
+  approves. An entry Codex cannot read (a regex rule with `value`, a matcher with extra keys) is
+  reported too. Other requirements in the file are not compared.
 
 ## Not covered
 
