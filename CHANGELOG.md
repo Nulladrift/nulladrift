@@ -45,6 +45,41 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   lock approves. With `--api`, the control plane's `codex/requirements.toml` is compared.
 - **One new dependency, `smol-toml`** (BSD-3-Clause, no dependencies of its own), to read Codex's
   TOML. It reads TOML 1.1, as Codex's own parser does.
+- **`init` and `check` pin plugins that a project's settings enable from outside the repository.**
+  One line in `.claude/settings.json` turns on a plugin that Claude Code, Copilot CLI and Copilot's
+  cloud agent fetch from a marketplace somewhere else, and a change there reached every developer
+  and CI run with nothing in the repository changed. `enabledPlugins` and `extraKnownMarketplaces`
+  are read from `.claude/settings.json` and `.github/copilot/settings.json` (never
+  `settings.local.json` or user settings), and each enabled plugin is pinned as
+  `plugin:<name>@<marketplace>`: the sha256 of every file in it, its marketplace entry, and the
+  commit or npm version it came from. Git sources are read from a scratch repository without a
+  checkout, so no hook, submodule or LFS filter runs; npm tarballs are checked against
+  `dist.integrity` and archives against their `sha256`; nothing from a plugin is ever run. A change
+  is reported by file: `plugin.context.changed` (a skill, command, agent or output style, high),
+  `plugin.code.changed` (a hook, MCP or LSP definition, monitor, executable or script, high),
+  `plugin.file.changed` (anything else, low), `plugin.source.changed` (high), `plugin.added`
+  (medium) and `plugin.removed` (low), with a GitHub compare link where both commits are on GitHub.
+  A commit that moves with the same files is not drift. Passages in skills, commands and agents
+  that read as instructions to the model are shown as tool descriptions are, and never change the
+  exit code. `review` accepts plugin changes like server changes.
+- **A plugin that cannot be pinned leaves the audit incomplete (exit 2)**, as an unreachable server
+  does: a `command` source, which is never run, a marketplace or directory outside the repository,
+  an npm range, or a marketplace nobody declared. `--allow-unreachable` and an entry in the lock's
+  `unaudited`, written by `init --allow-unreachable` or by accepting it in `review`, acknowledge it,
+  and a changed command is asked about again.
+- **A lock that pins a plugin is written as `lockfileVersion: 3`.** CLI 0.20.1 and the Action
+  pinned to it refuse it with "Upgrade nulladrift rather than letting it guess", rather than passing
+  while ignoring the plugins, so raise the version CI runs when you pin one; `init` and `review` say
+  so the first time. A lock without plugins stays at version 2, readable by every release that reads
+  2. **In a repository that already enables plugins, the first `check` after upgrading fails** with
+  `plugin.added` until `review` pins them. The JSON Schema describes both versions and the new kind.
+- **An MCP server may not be named `plugin:...`**, which the lock keeps for plugins; `init` and
+  `check` refuse one. `push` sends MCP servers only until the control plane reads plugins, and
+  `policy export`, `run`, `scan` and `deniedCapabilities` apply to MCP servers only. The opt-in
+  drift statistics count server changes only, as before.
+- **The README's CODEOWNERS example names the skill and instruction files committed in a
+  repository** (`.claude/skills/`, `.agents/skills/`, `.github/skills/`, `AGENTS.md`, `CLAUDE.md`)
+  and the two settings files that enable plugins, so the right person reviews a change to them.
 
 ## [0.20.1] - 2026-12-03
 

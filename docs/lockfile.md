@@ -31,6 +31,11 @@ Digests still earn their place:
 The cost is file size. A project with ten servers lands in the low hundreds of kilobytes.
 That is acceptable for a file that is read by humans at review time and by one tool in CI.
 
+Plugins are the exception, and deliberately: a plugin is somebody else's files, and committing
+them would copy that code into every repository that uses it. A plugin is pinned by the hash of
+each file, with the commit or version it came from, and a change names the file and links to a
+comparison where the lines can be read (§15).
+
 ## 2. Canonical form
 
 Hashes are computed over **RFC 8785 (JSON Canonicalization Scheme)** of the covered
@@ -187,6 +192,11 @@ rule ids, and as the `kind` field in opt-in telemetry.
 | `tool.capability.gained` | The tool can now do something it could not, such as execute a process. Carries the capability and the evidence it was derived from, and takes its severity from the capability rather than from the schema change. A new tool names its capabilities on `tool.added` instead. |
 | `tool.changed` | A change to a field the specific kinds do not cover: `title`, `annotations.title`, `icons`, how the tool may be run (`execution`) or `_meta`. Reported beside any other finding for the tool, so a title that changed together with the description is not hidden behind it; and if the digest moved with nothing to explain it, reported anyway rather than swallowed. |
 | `resource.*`, `resource_template.*`, `prompt.*` | `added`, `removed`, `changed`. Resources are keyed by `uri` and templates by `uriTemplate`, so a changed URI is reported as an add plus a remove, the URI *is* the capability, and pretending otherwise would hide a widened template. |
+| `plugin.added` / `plugin.removed` | A plugin enabled in a settings file and not in the lock, and one in the lock no longer enabled. Medium and low. See §15. |
+| `plugin.source.changed` | The marketplace or the plugin's source points somewhere else. High. |
+| `plugin.context.changed` | A file that reaches the model (a skill, command, agent or output style) was added or changed. High. `member` is the file's path. |
+| `plugin.code.changed` | A file that runs or decides what runs (a hook, MCP or LSP definition, monitor, `bin/` file, skill script, manifest, or the marketplace entry) was added or changed. High. |
+| `plugin.file.changed` | Any other file was added or changed, or any file was removed. Low. |
 
 **Every kind fails `check`.** The labels rank output and feed SARIF severity; they never
 decide pass or fail. That distinction matters for `widened` in particular: deciding whether
@@ -544,6 +554,82 @@ other there until it can hold both.
   surface on every run, not against the diff, so accepting a change into the lock cannot make a
   denied capability allowed.
 
+## 15. Plugins
+
+A plugin a project's committed settings enable is a subject of kind `plugin`, keyed
+`plugin:<name>@<marketplace>`. The prefix keeps it apart from a server of the same name, and no
+server may be named with it: `init` and `check` refuse one that is.
+
+Two files are read, both the project's own: `.claude/settings.json` and
+`.github/copilot/settings.json`, for `enabledPlugins` (entries set to `true`) and
+`extraKnownMarketplaces` (or its alias `additionalMarketplaces`). Copilot reads both and merges
+them, so they are read as one: a plugin enabled in both is pinned once, with the second file in
+`source.alsoIn`, and a marketplace the two declare differently leaves its plugins unpinned until
+the project settles which it means.
+
+```json
+"plugin:formatter@acme-tools": {
+  "kind": "plugin",
+  "source": { "client": "claude-code", "file": ".claude/settings.json", "scope": "project" },
+  "marketplace": { "source": { "source": "github", "repo": "acme/tools", "ref": "main" }, "commit": "9c1e…" },
+  "origin": { "type": "github", "repo": "acme/formatter", "requested": "v2.0.0", "commit": "a1b2…" },
+  "version": "2.0.0",
+  "files": { "marketplace-entry.json": "sha256:…", "skills/format/SKILL.md": "sha256:…" },
+  "digest": "sha256:…"
+}
+```
+
+- **`files`**: every file in the plugin, by path, with its sha256, and
+  `marketplace-entry.json`, the marketplace's entry for the plugin as RFC 8785 canonical JSON. An
+  entry under strict mode can add commands, agents, skills and hooks, so a hook added in the
+  marketplace is a change to that file. Text is hashed with CRLF read as LF; a file with a NUL
+  byte as its bytes. A symbolic link hashes as `symlink <target>` and is never followed, so a file
+  whose text happens to be a path cannot pass for a link to it; one that points out of the plugin
+  is reported as a gap. A git submodule hashes as `submodule <commit>`, is never fetched, and is
+  reported as a gap.
+- **`digest`**: over `files` alone. `marketplace`, `origin` and `version` are kept for the
+  reviewer and are outside it, as `provenance` is for a server, so a commit that moves with every
+  file the same is not drift.
+- **`marketplace.source`**: as the settings declare it, without header values (only
+  `headerKeys`) or a `headersHelper` command, which is never run. A marketplace a client knows
+  without being told carries `builtIn: true`.
+- **`origin`**: `type`, the location and `requested` say where the entry points, and any change
+  to them is `plugin.source.changed`. `commit`, `version`, `integrity` and `sha256` are what that
+  resolved to. A change links `https://github.com/<repo>/compare/<old>...<new>` when both commits
+  are on GitHub, or gives the `npm diff` command for npm.
+
+Which change kind a file's change is depends on its path, by the layout the clients load. The
+lists are in `packages/core/src/plugins/paths.ts`, shared with the control plane. A component a
+manifest keeps outside its default folder is ranked by its path; the manifest change that moved it
+is `plugin.code.changed`, and every kind fails `check` whatever its severity.
+
+A plugin that cannot be pinned (a `command` source, never run; a marketplace or directory outside
+the repository; an npm range; a marketplace nobody declared) leaves the audit incomplete, as an
+unreachable server does. It is acknowledged the same way, in `unaudited`, by where it comes from:
+
+```json
+"unaudited": {
+  "plugin:runner@acme-tools": { "plugin": { "marketplace": { "source": "github", "repo": "acme/tools" }, "origin": { "source": "command", "command": "acme-tool plugin-path" } } }
+}
+```
+
+Under `--allow-unreachable`, such a plugin passes only while that record matches, so a changed
+command is asked about again.
+
+## Version 3: a lock that pins a plugin
+
+A lock is written as `lockfileVersion: 3` when it pins at least one plugin, and as 2 otherwise.
+CLIs up to 0.20.1 refuse a subject kind they do not know, and the error zod gives ("Invalid
+discriminator value") tells nobody what to do. They refuse version 3 by its version instead, with
+the message they already have: "mcp.lock is lockfileVersion 3; this build understands 2. Upgrade
+nulladrift rather than letting it guess." Either way the older build fails closed; it never passes
+a lock while ignoring what it pins. A lock without plugins stays readable by every build that
+reads version 2.
+
+The version is decided by what the lock holds, when it is written, not by the caller. `init` and
+`review` say so the first time they write version 3, and removing the last plugin writes version 2
+again. This build reads 2 and 3, and upgrades 1 on read as before.
+
 ## Version 2: the root stopped naming a protocol
 
 Version 1 keyed everything under `servers`. That made the format MCP's rather than the
@@ -564,9 +650,10 @@ So version 2 keys everything under `subjects`, each saying what it is:
 }
 ```
 
-`LockedSubject` is a union of one today. A second kind is a new member of it, and every switch
-over the result stops compiling until it handles the new branch, which is the behaviour worth
-having: a surface that silently passed through unsealed would be the failure that mattered.
+`LockedSubject` was a union of one when version 2 shipped. A second kind is a new member of it,
+and every switch over the result stops compiling until it handles the new branch, which is the
+behaviour worth having: a surface that silently passed through unsealed would be the failure that
+mattered. The second kind is `plugin` (§15).
 
 **A version 1 file is upgraded on read, not refused**, and the upgrade is lossless. `kind` sits
 outside every digest, because `reseal()` covers a named list of fields rather than spreading
