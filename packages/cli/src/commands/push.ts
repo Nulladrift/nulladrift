@@ -16,6 +16,7 @@ import { redactedNotes } from "../report/redacted";
 import { acquireBuildToken, acquireReadingToken, BUILD_TOKEN_HEADER, READING_TOKEN_HEADER, readingAudience, readingAudienceBase } from "../lib/build-token";
 import { VERSION } from "../lib/version";
 import { readingOrigin } from "../lib/origin";
+import { lockClient } from "../lock/types";
 import type { CommonOptions } from "./options";
 
 export interface PushOptions extends CommonOptions {
@@ -184,7 +185,8 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     transport: entry.transport.type,
     protocolEra: entry.protocol.era,
     protocolVersion: entry.protocol.version,
-    client: entry.source.client,
+    // A lock a later version wrote may name a client control planes up to 0.6.3 refuse; it is read as `generic`.
+    client: lockClient(entry.source.client),
     sourceFile: entry.source.file,
     serverInfo: entry.serverInfo,
     digest: entry.digest,

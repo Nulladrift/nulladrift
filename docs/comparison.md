@@ -200,7 +200,7 @@ Beyond the per-change table, for the tools that pin more than tool definitions:
 | Committed lockfile | ✅ | ✅ | optional | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Readable content, not only digests | ✅ | previews | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
 | OAuth / credentialled servers | ✅ | static headers | ❌ | ❌ | ❌ | ❌ | static headers | ❌ | ❌ | ✅ |
-| Reads existing client configs | 7 formats | 15 clients | project JSON | limited | ❌⁸ | `.mcp.json` | 7 clients | 6 clients | ❌ | ❌⁸ |
+| Reads existing client configs | 13 clients | 15 clients | project JSON | limited | ❌⁸ | `.mcp.json` | 7 clients | 6 clients | ❌ | ❌⁸ |
 | **Signed readings** | **✅⁴** | ❌ | ❌ | ❌ | ❌ | ❌ | local key | opt-in | **✅** | **✅** |
 | **Third-party attestation** | **❌** | own feed | ❌ | ❌ | ❌ | ❌ | ❌ | opt-in | **✅** | ❌ |
 | **Artifact / provenance pinning** | **✅** | npm, PyPI | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | **✅** |

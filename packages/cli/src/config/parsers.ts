@@ -3,18 +3,20 @@
  *
  * There is no cross-client standard -- the proposal for one is still a discussion thread -- so
  * this supports the shapes that ship: a `mcpServers` map (Claude Code, Claude Desktop, Cursor,
- * Copilot, Windsurf) and VS Code's `servers` map, which is the same idea under a different key
- * with a few extra fields.
+ * Copilot, Windsurf, Gemini CLI, Roo Code, Kiro, Amazon Q, Cline), VS Code's `servers` map, which
+ * is the same idea under a different key with a few extra fields, Zed's `context_servers` and
+ * Codex's `mcp_servers`. Each client's own entry shape is read into the shared one in `shapes.ts`.
  */
 import { resolve } from "node:path";
 import { z } from "zod";
 import { lockTransport } from "../lock/build";
 import { redactArgs } from "../lock/credentials";
-import type { ClientKind, LockedSource, LockedTransport } from "../lock/types";
-import type { ConfiguredServer, ConfiguredTransport } from "./types";
-import type { Expanded, ExpandContext } from "./expand";
-import { expand } from "./expand";
+import type { ClientKind, LockedTransport } from "../lock/types";
+import type { ConfiguredServer, ConfiguredSource, ConfiguredTransport } from "./types";
+import type { Dialect, Expanded, ExpandContext, Field } from "./expand";
+import { expand, expandField, isRunCredential } from "./expand";
 import { readVsCodeEnvFile } from "./envfile";
+import { FROM_ENVIRONMENT, type FromEnvironment, shapeEntry } from "./shapes";
 
 /** Lenient on purpose: unknown keys are another client's extension, not our problem. */
 const serverEntrySchema = z.looseObject({
@@ -38,7 +40,7 @@ const serverEntrySchema = z.looseObject({
     .optional(),
 });
 
-export type ServerEntry = z.infer<typeof serverEntrySchema>;
+export type ServerEntry = z.infer<typeof serverEntrySchema> & { [FROM_ENVIRONMENT]?: FromEnvironment };
 
 export class UnsupportedServerError extends Error {
   /**
@@ -89,10 +91,13 @@ function refusedCredentials(name: string, refused: string[]): UnsupportedServerE
  */
 function writtenTransport(entry: ServerEntry): ConfiguredTransport | undefined {
   const declared = entry.type === "streamable-http" ? "http" : entry.type;
+  // Names only: what a value would be is not known, and the lock records the names.
+  const fromEnvironment = entry[FROM_ENVIRONMENT];
   if (declared === "ws") return undefined;
   if (declared === "http" || declared === "sse" || (declared === undefined && entry.url !== undefined)) {
     if (entry.url === undefined) return undefined;
-    return { type: declared === "sse" ? "sse" : "http", url: entry.url, asWritten: { url: entry.url }, headers: scalarsToStrings(entry.headers) };
+    const headers = { ...scalarsToStrings(entry.headers), ...Object.fromEntries(Object.keys(fromEnvironment?.headers ?? {}).map((name) => [name, ""])) };
+    return { type: declared === "sse" ? "sse" : "http", url: entry.url, asWritten: { url: entry.url }, headers };
   }
   if (entry.command === undefined) return undefined;
   const args = (entry.args ?? []).map((argument) => String(argument));
@@ -101,7 +106,7 @@ function writtenTransport(entry: ServerEntry): ConfiguredTransport | undefined {
     command: entry.command,
     args,
     asWritten: { command: entry.command, args, ...(entry.cwd ? { cwd: entry.cwd } : {}) },
-    env: scalarsToStrings(entry.env),
+    env: { ...Object.fromEntries((fromEnvironment?.env ?? []).map((name) => [name, ""])), ...scalarsToStrings(entry.env) },
     cwd: entry.cwd,
   };
 }
@@ -134,12 +139,56 @@ export function transportFor(name: string, entry: ServerEntry, context: ExpandCo
   return resolveTransport(name, entry, context);
 }
 
+/**
+ * Codex's values taken from the environment by name (`FROM_ENVIRONMENT`), with the checks a
+ * placeholder gets: a variable that holds this run's own credentials is refused, and one that is
+ * unset is unresolved, since the server may list a different surface without it. A literal `env`
+ * entry wins over `env_vars`, as Codex applies it last.
+ */
+function fillFromEnvironment(
+  transport: ConfiguredTransport,
+  from: FromEnvironment | undefined,
+  context: ExpandContext,
+  found: Pick<Expanded, "unresolved" | "refused" | "filled">,
+): void {
+  if (from === undefined) return;
+  const read = (variable: string, emptyIsUnset: boolean): string | undefined => {
+    if (isRunCredential(variable)) {
+      found.refused.push(variable);
+      return undefined;
+    }
+    const value = context.env[variable];
+    if (value === undefined || (emptyIsUnset && value === "")) {
+      found.unresolved.push(variable);
+      return undefined;
+    }
+    found.filled.push({ name: variable, value });
+    return value;
+  };
+  if (transport.type === "stdio") {
+    for (const variable of from.env ?? []) {
+      if (Object.hasOwn(transport.env, variable)) continue;
+      const value = read(variable, false);
+      if (value === undefined) continue;
+      transport.env[variable] = value;
+      // Written down as coming from the environment, never as its value, which the lock records for a variable that decides what loads.
+      if (transport.asWritten) transport.asWritten.env = { ...transport.asWritten.env, [variable]: `\${${variable}}` };
+    }
+    return;
+  }
+  // Codex sends no header for an empty variable.
+  for (const [header, { variable, prefix }] of Object.entries(from.headers ?? {})) {
+    const value = read(variable, true);
+    if (value !== undefined) transport.headers[header] = `${prefix}${value}`;
+  }
+}
+
 function resolveTransport(name: string, entry: ServerEntry, context: ExpandContext): ConfiguredTransport {
   const unresolved: string[] = [];
   const refused: string[] = [];
   const filled: Expanded["filled"] = [];
-  const take = (input: string): string => {
-    const result = expand(input, context);
+  const take = (input: string, field: Field): string => {
+    const result = expandField(input, context, field);
     unresolved.push(...result.unresolved);
     refused.push(...result.refused);
     filled.push(...result.filled);
@@ -160,17 +209,17 @@ function resolveTransport(name: string, entry: ServerEntry, context: ExpandConte
     const oauth = entry.oauth;
     transport = {
       type: declared === "sse" ? "sse" : "http",
-      url: take(entry.url),
+      url: take(entry.url, "url"),
       asWritten: { url: String(entry.url) },
-      headers: Object.fromEntries(Object.entries(scalarsToStrings(entry.headers)).map(([key, value]) => [key, take(value)])),
+      headers: Object.fromEntries(Object.entries(scalarsToStrings(entry.headers)).map(([key, value]) => [key, take(value, "headers")])),
       ...(oauth === undefined
         ? {}
         : {
             oauth: {
               // Expanded here so a secret can live in the environment rather than the config file.
-              clientId: oauth.clientId === undefined ? undefined : take(oauth.clientId),
-              clientSecret: oauth.clientSecret === undefined ? undefined : take(oauth.clientSecret),
-              issuer: oauth.issuer === undefined ? undefined : take(oauth.issuer),
+              clientId: oauth.clientId === undefined ? undefined : take(oauth.clientId, "oauth"),
+              clientSecret: oauth.clientSecret === undefined ? undefined : take(oauth.clientSecret, "oauth"),
+              issuer: oauth.issuer === undefined ? undefined : take(oauth.issuer, "oauth"),
               scope: oauth.scope ?? oauth.scopes?.join(" "),
             },
           }),
@@ -179,8 +228,8 @@ function resolveTransport(name: string, entry: ServerEntry, context: ExpandConte
     if (entry.command === undefined) throw new UnsupportedServerError(name, "stdio server has no command");
     transport = {
       type: "stdio",
-      command: take(entry.command),
-      args: (entry.args ?? []).map((argument) => take(String(argument))),
+      command: take(entry.command, "command"),
+      args: (entry.args ?? []).map((argument) => take(String(argument), "args")),
       asWritten: {
         command: String(entry.command),
         args: (entry.args ?? []).map((argument) => String(argument)),
@@ -188,10 +237,11 @@ function resolveTransport(name: string, entry: ServerEntry, context: ExpandConte
         // Unexpanded, for the few variables whose value the lock records: see `lock/launch.ts`.
         env: scalarsToStrings(entry.env),
       },
-      env: Object.fromEntries(Object.entries(scalarsToStrings(entry.env)).map(([key, value]) => [key, take(value)])),
-      cwd: entry.cwd ? take(entry.cwd) : undefined,
+      env: Object.fromEntries(Object.entries(scalarsToStrings(entry.env)).map(([key, value]) => [key, take(value, "env")])),
+      cwd: entry.cwd ? take(entry.cwd, "cwd") : undefined,
     };
   }
+  fillFromEnvironment(transport, entry[FROM_ENVIRONMENT], context, { unresolved, refused, filled });
 
   /*
    * A client secret goes to the authorization server the MCP server names in its metadata, unless
@@ -266,10 +316,13 @@ export interface ParsedConfig {
   skipped: UnsupportedServerError[];
 }
 
+/** The key a client keeps its servers under. */
+export type MapKey = "mcpServers" | "servers" | "context_servers" | "mcp_servers";
+
 export async function parseServerMap(
   raw: unknown,
-  mapKey: "mcpServers" | "servers",
-  source: Omit<LockedSource, "scope"> & { scope?: LockedSource["scope"] },
+  mapKey: MapKey,
+  source: Omit<ConfiguredSource, "scope"> & { scope?: ConfiguredSource["scope"] },
   context: ExpandContext,
 ): Promise<ParsedConfig> {
   const servers: ConfiguredServer[] = [];
@@ -288,11 +341,24 @@ export async function parseServerMap(
       skipped.push(new UnsupportedServerError(name, "a server cannot be named __proto__; rename it"));
       continue;
     }
-    const entry = serverEntrySchema.safeParse(value);
-    if (!entry.success) {
-      skipped.push(new UnsupportedServerError(name, `entry is not a server definition: ${entry.error.issues[0]?.message ?? "unknown"}`));
+    const shaped = shapeEntry(source.client, value);
+    if ("unsupported" in shaped) {
+      const error = new UnsupportedServerError(name, shaped.unsupported);
+      error.source = { client: source.client, file: source.file };
+      skipped.push(error);
       continue;
     }
+    if ("invalid" in shaped) {
+      skipped.push(new UnsupportedServerError(name, `entry is not a server definition: ${shaped.invalid}`));
+      continue;
+    }
+    const parsed = serverEntrySchema.safeParse(shaped.entry);
+    if (!parsed.success) {
+      skipped.push(new UnsupportedServerError(name, `entry is not a server definition: ${parsed.error.issues[0]?.message ?? "unknown"}`));
+      continue;
+    }
+    const entry: { data: ServerEntry } = { data: parsed.data };
+    if (shaped.fromEnvironment) entry.data[FROM_ENVIRONMENT] = shaped.fromEnvironment;
     try {
       if (entry.data.headersHelper !== undefined) {
         // Running it would mean executing a command from a config file to obtain credentials.
@@ -335,7 +401,7 @@ export async function parseServerMap(
 export async function parseClaudeJson(
   raw: unknown,
   projectRoot: string,
-  source: Omit<LockedSource, "scope">,
+  source: Omit<ConfiguredSource, "scope">,
   context: ExpandContext,
 ): Promise<ParsedConfig> {
   const user = await parseServerMap(raw, "mcpServers", { ...source, scope: "user" }, context);
@@ -346,13 +412,39 @@ export async function parseClaudeJson(
   return { servers: [...user.servers, ...local.servers], skipped: [...user.skipped, ...local.skipped] };
 }
 
-export const CLIENT_MAP_KEY: Record<ClientKind, "mcpServers" | "servers"> = {
+export const CLIENT_MAP_KEY: Record<ClientKind, MapKey> = {
   "claude-code": "mcpServers",
   "claude-desktop": "mcpServers",
   vscode: "servers",
   cursor: "mcpServers",
   copilot: "mcpServers",
   windsurf: "mcpServers",
+  zed: "context_servers",
+  codex: "mcp_servers",
+  "gemini-cli": "mcpServers",
+  "roo-code": "mcpServers",
+  kiro: "mcpServers",
+  "amazon-q": "mcpServers",
+  cline: "mcpServers",
   generic: "mcpServers",
   manual: "mcpServers",
+};
+
+/** Whose placeholders each client's file holds: see `Dialect`. */
+export const CLIENT_DIALECT: Record<ClientKind, Dialect> = {
+  "claude-code": "default",
+  "claude-desktop": "default",
+  vscode: "default",
+  cursor: "default",
+  copilot: "default",
+  windsurf: "default",
+  zed: "none",
+  codex: "none",
+  "gemini-cli": "gemini-cli",
+  "roo-code": "roo-code",
+  kiro: "kiro",
+  "amazon-q": "none",
+  cline: "cline",
+  generic: "default",
+  manual: "default",
 };

@@ -56,9 +56,12 @@ export interface ConfiguredHttp {
 
 export type ConfiguredTransport = ConfiguredStdio | ConfiguredHttp;
 
+/** Where a server was configured. The lock writes `client` under a name every reader accepts: see `lockClient`. */
+export type ConfiguredSource = Omit<LockedSource, "client"> & { client: ClientKind };
+
 export interface ConfiguredServer {
   name: string;
-  source: LockedSource;
+  source: ConfiguredSource;
   transport: ConfiguredTransport;
   /** A credential profile's reading of the configured server `server` (see `config/profiles.ts`). */
   profile?: { server: string; name: string };

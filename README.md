@@ -104,13 +104,37 @@ authorization server the MCP server names, and a compromised server can name its
 not a smaller audit, the spec lets the tool list vary with who is asking, so `check` reports
 those servers as needing credentials rather than pinning whatever an anonymous client sees.
 
-`init` reads the config files your clients already use in the project, `.mcp.json`,
-`.vscode/mcp.json` and `.cursor/mcp.json`, so there is nothing to configure to try it. Your own
-configs (`~/.claude.json`, `~/.cursor/mcp.json`, `claude_desktop_config.json`, Windsurf's
-`~/.codeium/windsurf/mcp_config.json`, Copilot's `~/.copilot/mcp-config.json`) are read with
-`--user-configs`: they are one person's servers, often with their keys and home paths, and the lock
-is the project's and is committed. `init` says when it left them out. `nulladrift logout <server>` deletes what `login`
-stored.
+`init` reads the config files your clients already use in the project, so there is nothing to
+configure to try it. Your own configs are read with `--user-configs`: they are one person's
+servers, often with their keys and home paths, and the lock is the project's and is committed.
+`init` says when it left them out.
+
+| Client | In the project, read by default | Your own, read with `--user-configs` |
+|---|---|---|
+| Claude Code | `.mcp.json` | `~/.claude.json` |
+| VS Code | `.vscode/mcp.json` | |
+| Cursor | `.cursor/mcp.json` | `~/.cursor/mcp.json` |
+| Claude Desktop | | `claude_desktop_config.json` |
+| Windsurf | | `~/.codeium/windsurf/mcp_config.json` |
+| Copilot CLI | | `~/.copilot/mcp-config.json` |
+| Zed | `.zed/settings.json` | `~/.config/zed/settings.json`; `%APPDATA%\Zed\settings.json` on Windows |
+| Codex | `.codex/config.toml` | `~/.codex/config.toml`, or under `CODEX_HOME` |
+| Gemini CLI | `.gemini/settings.json` | `~/.gemini/settings.json` |
+| Roo Code | `.roo/mcp.json` | `mcp_settings.json` in VS Code's storage for the extension |
+| Kiro | `.kiro/settings/mcp.json` | `~/.kiro/settings/mcp.json` |
+| Amazon Q Developer | `.amazonq/mcp.json` | `~/.aws/amazonq/mcp.json` |
+| Cline | | `~/.cline/data/settings/cline_mcp_settings.json` |
+
+Each file is read the way its client reads it: in its own syntax (comments where the client
+accepts them, TOML for Codex), with its own entry shape, and with `${VAR}` filled only where that
+client fills it. Zed, Codex and Amazon Q fill none, so a `${VAR}` in their files is passed to the
+server as text, as they pass it. Servers from Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q and
+Cline are recorded in `mcp.lock` as `"client": "generic"` for now, with `file` naming the config
+they came from, so a lock stays readable by CLI 0.20.1 and the GitHub Action pinned to it.
+JetBrains AI Assistant keeps its servers in IDE settings, with no file to read. For any other
+client, name its JSON file with `--config <file>`.
+
+`nulladrift logout <server>` deletes what `login` stored.
 
 ## What a failing check looks like
 
@@ -558,10 +582,10 @@ format, and what its vendor doesn't document, is recorded in
 
 ### Check a developer machine
 
-`scan` reads every MCP config on the machine, including user files such as `~/.claude.json`,
-`~/.cursor/mcp.json`, Claude Desktop and Copilot, and compares each server with what `mcp.lock`
-approves. Those files are written by more than the developer: in February 2026, a set of npm
-packages added their own `mcpServers` entries to them on install, where no project's CI looks.
+`scan` reads every MCP config on the machine, user files included (the table under
+[30 seconds](#30-seconds) lists them), and compares each server with what `mcp.lock` approves.
+Those files are written by more than the developer: in February 2026, a set of npm packages added
+their own `mcpServers` entries to them on install, where no project's CI looks.
 
 ```sh
 npx nulladrift scan --lock path/to/approved/mcp.lock
@@ -1040,8 +1064,11 @@ where a flag does the same job the flag wins.
 | `NULLADRIFT_DOCS_URL` | `check --sarif` | Where each finding's "learn more" link points. Unset in this build, so SARIF findings carry no link rather than one that 404s. |
 | `NULLADRIFT_TELEMETRY_ENDPOINT` | `telemetry` | Where opt-in drift counts are sent. No collector is configured in this build; see above. |
 | `NO_COLOR` | all | Set to anything to turn colour off. Colour is also off when the output is not a terminal, or `TERM=dumb`. |
-| `XDG_CONFIG_HOME` | `login`, `telemetry` | Where stored server credentials (`nulladrift/auth`) and the telemetry preference (`nulladrift/config.json`) live. Defaults to `~/.config`. |
-| `COPILOT_HOME`, `APPDATA` | `init`, `check` | Where the Copilot CLI's config (default `~/.copilot`) and, on Windows, Claude Desktop's config are looked for. |
+| `XDG_CONFIG_HOME` | `login`, `telemetry`, `init`, `check`, `scan` | Where stored server credentials (`nulladrift/auth`) and the telemetry preference (`nulladrift/config.json`) live. Defaults to `~/.config`. On Linux, also where Zed's settings and VS Code's user data (and so Roo Code's settings) are looked for, as each of them reads it. |
+| `COPILOT_HOME`, `APPDATA` | `init`, `check` | Where the Copilot CLI's config (default `~/.copilot`) and, on Windows, Claude Desktop's, Zed's and VS Code's configs are looked for. |
+| `CODEX_HOME`, `GEMINI_CLI_HOME`, `KIRO_HOME` | `init`, `check`, `scan` | Where Codex's `config.toml` (default `~/.codex`), Gemini CLI's user settings (in place of the home directory) and Kiro's global settings (default `~/.kiro`) are looked for, as each client reads the variable. |
+| `CLINE_MCP_SETTINGS_PATH`, `CLINE_DATA_DIR`, `CLINE_DIR` | `init`, `check`, `scan` | Where Cline's MCP settings are looked for, in that order of precedence, as Cline reads them. Default `~/.cline/data/settings/cline_mcp_settings.json`. |
+| `FLATPAK_XDG_CONFIG_HOME`, `VSCODE_APPDATA`, `VSCODE_PORTABLE` | `init`, `check`, `scan` | Where Zed's settings (in a Flatpak) and VS Code's user data, and so Roo Code's settings, are looked for, as Zed and VS Code read them. |
 
 These are read, never required, and set by the CI provider rather than by you:
 

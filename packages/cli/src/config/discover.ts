@@ -8,13 +8,14 @@
  */
 import { readFile } from "node:fs/promises";
 import { homedir, platform } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ClientKind } from "../lock/types";
 import type { ConfigFile, ConfiguredServer } from "./types";
-import type { ParsedConfig, UnsupportedServerError } from "./parsers";
-import { carryWritten, CLIENT_MAP_KEY, detectMapKey, parseClaudeJson, parseServerMap } from "./parsers";
+import { parse as parseToml } from "smol-toml";
+import type { MapKey, ParsedConfig, UnsupportedServerError } from "./parsers";
+import { carryWritten, CLIENT_DIALECT, CLIENT_MAP_KEY, detectMapKey, parseClaudeJson, parseServerMap } from "./parsers";
 import type { ExpandContext } from "./expand";
-import { parseJsonc, withoutBom } from "./jsonc";
+import { parseJsonc, parseJsonWithComments, withoutBom } from "./jsonc";
 
 function claudeDesktopPath(): string {
   const home = homedir();
@@ -28,19 +29,95 @@ function claudeDesktopPath(): string {
   }
 }
 
+type Env = Record<string, string | undefined>;
+
+/**
+ * Zed's own settings directory, as `config_dir` in Zed's `crates/paths/src/paths.rs` finds it:
+ * `~/.config/zed` on macOS too, `%APPDATA%\Zed` on Windows, and on Linux the Flatpak or XDG
+ * config directory, an XDG one only when it is absolute.
+ */
+export function zedConfigDir(os: NodeJS.Platform = platform(), env: Env = process.env, home: string = homedir()): string {
+  if (os === "win32") return join(env["APPDATA"] ?? join(home, "AppData", "Roaming"), "Zed");
+  if (os === "linux" || os === "freebsd") {
+    const flatpak = env["FLATPAK_XDG_CONFIG_HOME"];
+    if (flatpak) return join(flatpak, "zed");
+    const xdg = env["XDG_CONFIG_HOME"];
+    return join(xdg && isAbsolute(xdg) ? xdg : join(home, ".config"), "zed");
+  }
+  return join(home, ".config", "zed");
+}
+
+/** VS Code's user data directory, as `getUserDataPath` in its `userDataPath.ts` finds it. Extensions keep their global storage under it. */
+export function vscodeUserDir(os: NodeJS.Platform = platform(), env: Env = process.env, home: string = homedir()): string {
+  if (env["VSCODE_PORTABLE"]) return join(env["VSCODE_PORTABLE"], "user-data", "User");
+  if (env["VSCODE_APPDATA"]) return join(env["VSCODE_APPDATA"], "Code", "User");
+  if (os === "win32") return join(env["APPDATA"] ?? join(home, "AppData", "Roaming"), "Code", "User");
+  if (os === "darwin") return join(home, "Library", "Application Support", "Code", "User");
+  return join(env["XDG_CONFIG_HOME"] || join(home, ".config"), "Code", "User");
+}
+
+/** Codex's home: `CODEX_HOME` when set and not empty, else `~/.codex` (`utils/home-dir` in Codex). */
+export function codexHome(env: Env = process.env, home: string = homedir()): string {
+  return env["CODEX_HOME"] || join(home, ".codex");
+}
+
+/**
+ * Kiro's global directory: `KIRO_HOME`, which Kiro ignores, using `~/.kiro`, when it is relative, a
+ * filesystem root, the home directory or one of its ancestors.
+ */
+export function kiroHome(env: Env = process.env, home: string = homedir()): string {
+  const fallback = join(home, ".kiro");
+  const chosen = env["KIRO_HOME"];
+  if (!chosen || !isAbsolute(chosen)) return fallback;
+  const target = resolve(chosen);
+  if (dirname(target) === target) return fallback;
+  const fromTarget = relative(target, resolve(home));
+  return fromTarget === "" || (!fromTarget.startsWith("..") && !isAbsolute(fromTarget)) ? fallback : target;
+}
+
+/**
+ * Cline's shared MCP file, read by its VS Code extension, its CLI and its JetBrains plugin since
+ * Cline 4.0 (`sdk/packages/shared/src/storage/paths.ts`). The file in VS Code's extension storage
+ * that earlier versions used is migrated into it once and not read again.
+ */
+export function clineMcpSettingsPath(env: Env = process.env, home: string = homedir()): string {
+  if (env["CLINE_MCP_SETTINGS_PATH"]) return env["CLINE_MCP_SETTINGS_PATH"];
+  if (env["CLINE_DATA_DIR"]) return join(env["CLINE_DATA_DIR"], "settings", "cline_mcp_settings.json");
+  return join(env["CLINE_DIR"] || join(home, ".cline"), "data", "settings", "cline_mcp_settings.json");
+}
+
+/*
+ * Where each client keeps its MCP servers, as its own source or documentation says. JetBrains AI
+ * Assistant is not here: it keeps its servers in IDE settings, with no file its documentation names.
+ */
 export function candidateConfigFiles(projectRoot: string): ConfigFile[] {
   const home = homedir();
   const copilotHome = process.env["COPILOT_HOME"] ?? join(home, ".copilot");
+  // Gemini CLI reads its user settings from `GEMINI_CLI_HOME` in place of the home directory.
+  const geminiHome = process.env["GEMINI_CLI_HOME"] || home;
 
   return [
     { client: "claude-code", path: join(projectRoot, ".mcp.json"), scope: "project" },
     { client: "vscode", path: join(projectRoot, ".vscode", "mcp.json"), scope: "project" },
     { client: "cursor", path: join(projectRoot, ".cursor", "mcp.json"), scope: "project" },
+    { client: "zed", path: join(projectRoot, ".zed", "settings.json"), scope: "project" },
+    { client: "codex", path: join(projectRoot, ".codex", "config.toml"), scope: "project" },
+    { client: "gemini-cli", path: join(projectRoot, ".gemini", "settings.json"), scope: "project" },
+    { client: "roo-code", path: join(projectRoot, ".roo", "mcp.json"), scope: "project" },
+    { client: "kiro", path: join(projectRoot, ".kiro", "settings", "mcp.json"), scope: "project" },
+    { client: "amazon-q", path: join(projectRoot, ".amazonq", "mcp.json"), scope: "project" },
     { client: "claude-code", path: join(home, ".claude.json"), scope: "user" },
     { client: "cursor", path: join(home, ".cursor", "mcp.json"), scope: "user" },
     { client: "claude-desktop", path: claudeDesktopPath(), scope: "user" },
     { client: "windsurf", path: join(home, ".codeium", "windsurf", "mcp_config.json"), scope: "user" },
     { client: "copilot", path: join(copilotHome, "mcp-config.json"), scope: "user" },
+    { client: "zed", path: join(zedConfigDir(), "settings.json"), scope: "user" },
+    { client: "codex", path: join(codexHome(), "config.toml"), scope: "user" },
+    { client: "gemini-cli", path: join(geminiHome, ".gemini", "settings.json"), scope: "user" },
+    { client: "roo-code", path: join(vscodeUserDir(), "globalStorage", "rooveterinaryinc.roo-cline", "settings", "mcp_settings.json"), scope: "user" },
+    { client: "kiro", path: join(kiroHome(), "settings", "mcp.json"), scope: "user" },
+    { client: "amazon-q", path: join(home, ".aws", "amazonq", "mcp.json"), scope: "user" },
+    { client: "cline", path: clineMcpSettingsPath(), scope: "user" },
   ];
 }
 
@@ -98,14 +175,29 @@ type ReadResult = { present: false } | { present: true; ok: true; value: unknown
 /*
  * The config files whose own client reads them as JSON with comments and trailing commas. VS Code
  * reads `mcp.json` as `jsonc` with trailing commas allowed (its source says so); Cursor and Copilot
- * CLI accept both in their current releases. Claude Code and Claude Desktop parse with JSON.parse
- * and refuse both, and nothing published says what Windsurf does, so for those a comment is
- * reported, as their client would fail on it. A file named with --config could be anyone's: it is
- * read leniently only when it is in VS Code's format.
+ * CLI accept both in their current releases, and Zed reads its settings with `serde_json_lenient`,
+ * which allows both. Gemini CLI strips comments and then calls JSON.parse, so it takes a comment
+ * and refuses a trailing comma. Claude Code, Claude Desktop, Roo Code, Cline and Amazon Q's IDE
+ * plugins parse with JSON.parse and refuse both, and nothing published says what Windsurf or Kiro
+ * does, so for those a comment is reported, as their client would fail on it. A file named with
+ * --config could be anyone's: it is read leniently only when it is in VS Code's format.
  */
-const JSONC_CLIENTS = new Set<ClientKind>(["vscode", "cursor", "copilot"]);
+const JSONC_CLIENTS = new Set<ClientKind>(["vscode", "cursor", "copilot", "zed"]);
+const COMMENT_CLIENTS = new Set<ClientKind>(["gemini-cli"]);
+/** Codex's `config.toml`. */
+const TOML_CLIENTS = new Set<ClientKind>(["codex"]);
 
-async function readJsonIfPresent(path: string, client: ClientKind): Promise<ReadResult> {
+/**
+ * A TOML parser's complaint, without the lines of the file it quotes: a config file holds
+ * credentials, and the reason is printed in CI logs.
+ */
+function tomlReason(error: unknown): string {
+  const { message, line, column } = error as { message?: string; line?: number; column?: number };
+  const first = (message ?? String(error)).split("\n")[0]!.replace(/^Invalid TOML document: /, "");
+  return line === undefined ? first : `${first} (line ${line}, column ${column ?? 0})`;
+}
+
+async function readConfigIfPresent(path: string, client: ClientKind): Promise<ReadResult> {
   let text: string;
   try {
     text = await readFile(path, "utf8");
@@ -115,12 +207,30 @@ async function readJsonIfPresent(path: string, client: ClientKind): Promise<Read
     if (code === "EACCES") return { present: true, ok: false, reason: "permission denied" };
     throw error;
   }
-  // A byte order mark is not JSON, and an editor on Windows may save one. Every client strips it.
+  /*
+   * A byte order mark is not JSON, and an editor on Windows may save one. It is taken off for every
+   * client, those whose own reader would refuse it included (Gemini CLI, Roo Code, Cline): a server
+   * pinned from a file its client cannot read yet is one already pinned when it can.
+   */
   const body = withoutBom(text);
+  if (TOML_CLIENTS.has(client)) {
+    try {
+      return { present: true, ok: true, value: parseToml(body) as unknown };
+    } catch (error) {
+      return { present: true, ok: false, reason: `not valid TOML: ${tomlReason(error)}` };
+    }
+  }
   try {
     return { present: true, ok: true, value: JSON.parse(body) as unknown };
   } catch (strict) {
     let reason = (strict as Error).message;
+    if (COMMENT_CLIENTS.has(client)) {
+      try {
+        return { present: true, ok: true, value: parseJsonWithComments(body) };
+      } catch (lenient) {
+        reason = (lenient as Error).message;
+      }
+    }
     if (JSONC_CLIENTS.has(client) || client === "generic") {
       try {
         const value = parseJsonc(body);
@@ -182,9 +292,10 @@ export async function discoverServers(
 
   /*
    * Project configs only, unless asked. User-level files (`~/.claude.json`, Claude Desktop,
-   * Cursor, Windsurf, Copilot) describe one person's servers: pinning them wrote their arguments,
-   * home paths and key names into the project's committed lock and into every reading pushed,
-   * and a teammate or a CI runner without those files saw them as removed.
+   * Cursor, Windsurf, Copilot, and every other client's own) describe one person's servers:
+   * pinning them wrote their arguments, home paths and key names into the project's committed
+   * lock and into every reading pushed, and a teammate or a CI runner without those files saw
+   * them as removed.
    */
   const candidates = candidateConfigFiles(projectRoot);
   const userFiles = candidates.filter((file) => file.scope === "user");
@@ -206,7 +317,7 @@ export async function discoverServers(
   const requested = new Set(files.filter((file) => file.client === "generic").map((file) => file.path));
 
   for (const file of files) {
-    const read = await readJsonIfPresent(file.path, file.client);
+    const read = await readConfigIfPresent(file.path, file.client);
     if (!read.present) {
       if (requested.has(file.path)) {
         problems.push({ file: portablePath(file.path, projectRoot), reason: "no such file; it was named with --config" });
@@ -227,7 +338,7 @@ export async function discoverServers(
      * than assumed. Guessing wrong used to parse to zero servers and still exit 0 -- a silent
      * pass over a project nothing had actually audited.
      */
-    let mapKey: "mcpServers" | "servers" | undefined = CLIENT_MAP_KEY[file.client];
+    let mapKey: MapKey | undefined = CLIENT_MAP_KEY[file.client];
     if (file.client === "generic") {
       mapKey = detectMapKey(raw);
       if (mapKey === undefined) {
@@ -236,10 +347,12 @@ export async function discoverServers(
       }
     }
 
+    // Each file's placeholders are filled as its own client fills them.
+    const fileContext: ExpandContext = { ...context, dialect: CLIENT_DIALECT[file.client] };
     const parsed: ParsedConfig =
       file.client === "claude-code" && file.scope === "user"
-        ? await parseClaudeJson(raw, projectRoot, source, context)
-        : await parseServerMap(raw, mapKey, { ...source, scope: file.scope }, context);
+        ? await parseClaudeJson(raw, projectRoot, source, fileContext)
+        : await parseServerMap(raw, mapKey, { ...source, scope: file.scope }, fileContext);
 
     skipped.push(...parsed.skipped);
     for (const server of parsed.servers.map((entry) => anchorCwd(entry, projectRoot))) {
@@ -270,7 +383,7 @@ export async function discoverServers(
     userConfigsSkipped:
       options.userConfigs === true
         ? []
-        : (await Promise.all(userFiles.map(async (file) => ((await readJsonIfPresent(file.path, file.client)).present ? portablePath(file.path, projectRoot) : undefined)))).filter(
+        : (await Promise.all(userFiles.map(async (file) => ((await readConfigIfPresent(file.path, file.client)).present ? portablePath(file.path, projectRoot) : undefined)))).filter(
             (path): path is string => path !== undefined,
           ),
     shadowed,

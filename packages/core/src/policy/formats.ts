@@ -229,12 +229,95 @@ function listOf(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
+const isTable = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** One Codex argument rule, as Codex's `McpServerValueMatcher` reads it: `value` for exact and prefix, `expression` for regex, nothing else. */
+function codexMatcher(rule: unknown, what = "an argument rule"): { match: string; value: string } | string {
+  if (!isTable(rule)) return `${what} is not a table`;
+  const { match, ...rest } = rule;
+  const key = match === "regex" ? "expression" : "value";
+  if (match !== "exact" && match !== "prefix" && match !== "regex") return `\`match\` is ${JSON.stringify(match)}, not exact, prefix or regex`;
+  if (Object.keys(rest).length !== 1 || typeof rest[key] !== "string") return `a ${match} rule takes \`${key}\` and nothing else`;
+  return { match, value: rest[key] };
+}
+
+type CodexIdentity = { command: string } | { executable: string; args: Array<{ match: string; value: string }> } | { url: { match: string; value: string } };
+
+/**
+ * A server's `identity` in a Codex `requirements.toml` (`protocol/src/mcp_policy.rs`): a bare
+ * `command`, which matches whatever the arguments are; a structured command, whose executable,
+ * argument count and each argument must match; or a URL, exactly or by a rule. A plain `url`
+ * string and an exact URL rule mean the same, so they compare the same. A reason when it is none.
+ */
+function codexIdentity(entry: unknown): CodexIdentity | string {
+  if (!isTable(entry) || !isTable(entry["identity"])) return "it has no `identity` table";
+  const { command, url } = entry["identity"];
+  if (typeof command === "string") return { command };
+  if (isTable(command)) {
+    const { executable, args, ...rest } = command;
+    if (typeof executable !== "string" || !Array.isArray(args) || Object.keys(rest).length > 0) return "`command` takes `executable` and `args` and nothing else";
+    const rules = args.map((rule) => codexMatcher(rule));
+    const bad = rules.find((rule): rule is string => typeof rule === "string");
+    return bad ?? { executable, args: rules as Array<{ match: string; value: string }> };
+  }
+  if (command !== undefined) return "`command` is neither a string nor a table";
+  if (typeof url === "string") return { url: { match: "exact", value: url } };
+  if (url !== undefined) {
+    const rule = codexMatcher(url, "`url`");
+    return typeof rule === "string" ? rule : { url: rule };
+  }
+  return "its `identity` has no `command` or `url`";
+}
+
+function describeCodex(name: string, identity: CodexIdentity): string {
+  const rule = ({ match, value }: { match: string; value: string }) => (match === "exact" ? value : `<${match} ${value}>`);
+  if ("command" in identity) return `${name}: command ${identity.command}, with any arguments`;
+  if ("executable" in identity) return `${name}: command ${[identity.executable, ...identity.args.map(rule)].join(" ")}`;
+  return `${name}: url ${rule(identity.url)}`;
+}
+
+/**
+ * Compare a deployed Codex `requirements.toml` with the one the approved state would generate,
+ * both already parsed from TOML (core reads no TOML itself).
+ *
+ * Codex enables a server only when an entry under `[mcp_servers]` has its name and an identity it
+ * matches, so an entry is its name and its identity together. A rule broader than `exact`
+ * (`prefix`, `regex`, a bare command) is never what the export writes, so it is reported as
+ * allowing what is not approved. Codex has no denylist. Only `mcp_servers` is read, so the file may
+ * hold other requirements; a plugin's own `mcp_servers` is not compared.
+ */
+export function compareCodexRequirements(expected: unknown, deployed: unknown): PolicyDrift {
+  const drift: PolicyDrift = { allowsUnapproved: [], missesApproved: [], missingDenials: [], problems: [] };
+  const servers = isTable(deployed) ? deployed["mcp_servers"] : undefined;
+  if (servers === undefined) drift.problems.push("`mcp_servers` is not set, so Codex allows every MCP server");
+  else if (!isTable(servers)) drift.problems.push("`mcp_servers` is not a table, so Codex cannot read it as an allowlist");
+
+  const entries = (table: unknown, problems?: string[]): Map<string, string> => {
+    const out = new Map<string, string>();
+    for (const [name, entry] of Object.entries(isTable(table) ? table : {})) {
+      const identity = codexIdentity(entry);
+      if (typeof identity === "string") {
+        problems?.push(`${name}: not an entry Codex can read (${identity})`);
+        continue;
+      }
+      out.set(stableKey({ name, identity }), describeCodex(name, identity));
+    }
+    return out;
+  };
+  const want = entries(isTable(expected) ? expected["mcp_servers"] : undefined);
+  const have = entries(servers, drift.problems);
+  drift.allowsUnapproved = [...have].filter(([key]) => !want.has(key)).map(([, text]) => text);
+  drift.missesApproved = [...want].filter(([key]) => !have.has(key)).map(([, text]) => text);
+  return drift;
+}
+
 /**
  * Compare a deployed policy file with what the approved state would generate.
  *
  * Supports the JSON formats: Claude Code and Copilot settings, and Cursor's `permissions.json`.
- * Only the MCP keys are read, so a deployed file may carry other settings. Codex's TOML and
- * Cursor's dashboard list are not compared here.
+ * Only the MCP keys are read, so a deployed file may carry other settings. Codex's TOML is
+ * compared by `compareCodexRequirements`, from parsed TOML; Cursor's dashboard list is not
+ * compared.
  */
 export function comparePolicy(client: PolicyClient, expectedContent: string, deployedContent: string): PolicyDrift {
   const drift: PolicyDrift = { allowsUnapproved: [], missesApproved: [], missingDenials: [], problems: [] };

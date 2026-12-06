@@ -10,7 +10,41 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **`init`, `check` and `scan` read seven more clients' configs: Zed, Codex, Gemini CLI, Roo Code,
+  Kiro, Amazon Q Developer and Cline.** A server in a config this tool could not read went unpinned
+  unless someone knew to pass `--config`, and Zed's and Codex's files could not be read even then.
+  Project files (`.zed/settings.json`, `.codex/config.toml`, `.gemini/settings.json`,
+  `.roo/mcp.json`, `.kiro/settings/mcp.json`, `.amazonq/mcp.json`) are read by default; each
+  client's own files in your home directory, and Cline's, which has no project file, with
+  `--user-configs`, as before. Each is read as its client reads it, checked against the client's
+  source or documentation: Codex's TOML, comments in Zed's and Gemini CLI's files, Zed's
+  `context_servers` and the older nested `command` it still accepts, Gemini CLI's `httpUrl`, a URL
+  with no `type` as SSE in Roo Code and Cline as they read it, and Codex's `env_vars`,
+  `env_http_headers` and `bearer_token_env_var`. A `${VAR}` is filled only where the client fills
+  it: Gemini CLI's `$VAR`, `${VAR}` and `${VAR:-default}`, Roo Code's `${env:VAR}` and
+  `${workspaceFolder}`, Cline's `${env:VAR}`, Kiro's `${VAR}` in `env` and headers, and nothing in
+  Zed, Codex or Amazon Q, whose servers get the text as written. A server that a Zed extension
+  provides is reported as one that cannot be audited, since its settings do not say what runs.
+  JetBrains AI Assistant is not read: it keeps its servers in IDE settings, with no documented file.
+- **Servers from these clients are recorded in `mcp.lock` as `"client": "generic"` for now**, with
+  `file` naming the config they came from. CLI 0.20.1, the GitHub Action pinned to it and control
+  planes up to 0.6.3 refuse a lock that names a client they do not know, so writing `"zed"` would
+  have failed every check on a project still using them. A later release writes each client's own
+  name.
+- **A lock's `source.client` may now be any string**, and a name this version does not know is read
+  as `generic`, including in what `push` sends. A lock written by a later release, naming a client
+  added after this one, would otherwise fail `check` here the way a new name fails it in 0.20.1.
+  This only accepts more: every lock that was valid still is, the names written are unchanged, and
+  the JSON Schema still lists them, with any other string allowed. `lockfileVersion` stays 2.
+- **`policy check --client codex` compares a deployed `requirements.toml`.** It used to stop and say
+  to compare the export by hand. Both copies are read as TOML and compared by each server's name
+  and identity, as Codex matches them, so a file laid out differently from the export still
+  matches, and a `prefix` or `regex` rule or a bare `command` is reported as allowing more than the
+  lock approves. With `--api`, the control plane's `codex/requirements.toml` is compared.
+- **One new dependency, `smol-toml`** (BSD-3-Clause, no dependencies of its own), to read Codex's
+  TOML. It reads TOML 1.1, as Codex's own parser does.
 
 ## [0.20.1] - 2026-12-03
 

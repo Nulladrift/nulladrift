@@ -5,7 +5,7 @@
  * client trusts, so a change to any byte of it should be a deliberate change to a test.
  */
 import { describe, expect, it } from "vitest";
-import { comparePolicy, generatePolicies, hasDrift, POLICY_CLIENTS, policyDigest, policyInput, policyInputFromLock, type PolicyFile } from "../src/index";
+import { compareCodexRequirements, comparePolicy, generatePolicies, hasDrift, POLICY_CLIENTS, policyDigest, policyInput, policyInputFromLock, type PolicyFile } from "../src/index";
 import type { Lockfile } from "../src/lock/types";
 import { lock, server } from "./builders";
 
@@ -237,6 +237,64 @@ describe("comparing a deployed policy with the approved state", () => {
     const drift = comparePolicy("cursor", want, JSON.stringify({ mcpAllowlist: ["*:*"] }));
     expect(drift.allowsUnapproved).toEqual(["pattern: *:*"]);
     expect(drift.missesApproved).toHaveLength(1);
+  });
+});
+
+/*
+ * Codex's requirements, compared from parsed TOML: core reads no TOML, and the CLI parses both
+ * copies. The values below are what a TOML parser returns for the export of `approved()`.
+ */
+describe("comparing a deployed Codex requirements file", () => {
+  const expected = {
+    mcp_servers: {
+      filesystem: { identity: { command: { executable: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem@2026.1.14", "./src"].map((value) => ({ match: "exact", value })) } } },
+      payments: { identity: { url: "https://mcp.example-payments.com/mcp" } },
+    },
+  };
+
+  it("finds nothing in the same entries beside other requirements, a URL written as an exact rule, and keys Codex ignores", () => {
+    const deployed = {
+      allowed_sandbox_modes: ["read-only"],
+      mcp_servers: {
+        filesystem: { ...expected.mcp_servers.filesystem, description: "ignored by Codex" },
+        payments: { identity: { url: { match: "exact", value: "https://mcp.example-payments.com/mcp" } } },
+      },
+    };
+    expect(hasDrift(compareCodexRequirements(expected, deployed))).toBe(false);
+  });
+
+  it("reads a prefix, a regex and a bare command as allowing more than the approved server", () => {
+    const deployed = {
+      mcp_servers: {
+        ...expected.mcp_servers,
+        prefixed: { identity: { command: { executable: "npx", args: [{ match: "prefix", value: "@acme/" }] } } },
+        any: { identity: { url: { match: "regex", expression: "https://.*" } } },
+        bare: { identity: { command: "uvx" } },
+      },
+    };
+    expect(compareCodexRequirements(expected, deployed).allowsUnapproved).toEqual([
+      "prefixed: command npx <prefix @acme/>",
+      "any: url <regex https://.*>",
+      "bare: command uvx, with any arguments",
+    ]);
+  });
+
+  it("reports what Codex cannot read, and a file with no allowlist", () => {
+    const drift = compareCodexRequirements(expected, {
+      mcp_servers: {
+        noIdentity: { command: "x" },
+        extra: { identity: { command: { executable: "npx", args: [], cwd: "/" } } },
+        badMatch: { identity: { command: { executable: "npx", args: [{ match: "glob", value: "*" }] } } },
+      },
+    });
+    expect(drift.problems).toEqual([
+      "noIdentity: not an entry Codex can read (it has no `identity` table)",
+      "extra: not an entry Codex can read (`command` takes `executable` and `args` and nothing else)",
+      'badMatch: not an entry Codex can read (`match` is "glob", not exact, prefix or regex)',
+    ]);
+    expect(drift.missesApproved).toHaveLength(2);
+    expect(compareCodexRequirements(expected, {}).problems).toEqual(["`mcp_servers` is not set, so Codex allows every MCP server"]);
+    expect(compareCodexRequirements(expected, { mcp_servers: [] }).problems).toEqual(["`mcp_servers` is not a table, so Codex cannot read it as an allowlist"]);
   });
 });
 

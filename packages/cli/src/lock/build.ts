@@ -5,7 +5,7 @@ import type { CapturedSurface } from "../mcp/types";
 import { digest, toJson } from "./canonical";
 import { redactArgs, redactCommand, redactCwd } from "./credentials";
 import { sanitizeUrl } from "./normalize";
-import type { LockedMcpServer, LockedTransport, LockPolicy } from "./types";
+import { lockClient, type LockedMcpServer, type LockedTransport, type LockPolicy } from "./types";
 
 // Moved to @nulladrift/core, so an agent checking its live tools builds the digests the lock holds.
 export { lockIcons } from "@nulladrift/core/lock/members";
@@ -55,7 +55,11 @@ export function buildLockedServer(server: ConfiguredServer, surface: CapturedSur
   const prompts = byName(surface.prompts.map((prompt) => lockPrompt(prompt, ignoredMeta)));
 
   const entry = {
-    source: server.source,
+    /*
+     * Under a name every reader in use accepts: one 0.20.1 does not know is written as `generic`,
+     * and `file` still says which client's config the server came from. See LOCK_CLIENTS.
+     */
+    source: { ...server.source, client: lockClient(server.source.client) },
     transport: lockTransport(server),
     protocol: surface.protocol,
     serverInfo: surface.serverInfo,
