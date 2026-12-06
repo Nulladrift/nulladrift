@@ -4,7 +4,7 @@ import { diffLockfiles } from "../diff";
 import type { Change } from "../diff/types";
 import { buildLockedServer } from "../lock/build";
 import type { Lockfile, LockedMcpServer } from "../lock/types";
-import { LOCKFILE_VERSION } from "../lock/types";
+import { LOCKFILE_VERSION, mcpServers } from "../lock/types";
 import { captureSurface } from "../mcp/capture";
 import { isAuthFailure } from "../mcp/types";
 import { own, setOwn } from "../lib/own";
@@ -260,7 +260,8 @@ export async function crawl(options: CrawlOptions): Promise<CrawlResult> {
    * that have nothing to do with the registry's contents, nothing is pruned at all.
    */
   const inCorpus = new Set(corpus.targets.map((target) => target.name));
-  const subjects: Record<string, LockedMcpServer> = { ...previous.subjects, ...fresh };
+  // The crawl pins MCP servers and nothing else; a corpus file holding anything else is not carried.
+  const subjects: Record<string, LockedMcpServer> = { ...Object.fromEntries(mcpServers(previous)), ...fresh };
   const pruned: string[] = [];
 
   for (const name of Object.keys(subjects)) {

@@ -76,6 +76,11 @@ export function parseJsonc(text: string): unknown {
   return JSON.parse(withoutTrailingCommas(withoutComments(text)));
 }
 
+/** `JSON.parse` that also takes comments, and nothing else: Gemini CLI strips comments and refuses a trailing comma. */
+export function parseJsonWithComments(text: string): unknown {
+  return JSON.parse(withoutComments(text));
+}
+
 /** A leading byte order mark, which is not JSON, taken off. */
 export function withoutBom(text: string): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;

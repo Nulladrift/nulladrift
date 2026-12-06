@@ -16,6 +16,7 @@ import { CAPTURE_REVISION, PRUNE_AFTER_ABSENT_RUNS, readHistory, writeHistory } 
 import { readLockfile } from "../src/lock/io";
 import { corpusFile, readCorpus } from "../src/crawl/corpus";
 import { isAuthFailure, UnreachableServerError } from "../src/mcp/types";
+import { serverIn } from "./helpers";
 
 const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
 const DAY = 24 * 60 * 60 * 1_000;
@@ -109,7 +110,7 @@ describe("a crawl over time", () => {
 
       // And its pinned entry survives, so a transient outage does not discard the baseline.
       const lock = await readCorpus(state);
-      expect(lock.subjects["alpha"]?.tools?.length).toBeGreaterThan(0);
+      expect(serverIn(lock, "alpha")?.tools?.length).toBeGreaterThan(0);
     },
     120_000,
   );
@@ -145,7 +146,7 @@ describe("a crawl over time", () => {
 
       expect(result.run.outcomes).toMatchObject({ baseline: 1, unreachable: 0 });
       const lock = await readCorpus(state);
-      expect(lock.subjects["alpha"]?.tools?.length).toBeGreaterThan(0);
+      expect(serverIn(lock, "alpha")?.tools?.length).toBeGreaterThan(0);
     },
     120_000,
   );
@@ -179,12 +180,12 @@ describe("a crawl over time", () => {
         expect(last.pruned).toEqual([]);
       }
       // Still pinned on the last run before the threshold: a short walk is not a delisting.
-      expect((await readCorpus(state)).subjects["alpha"]).toBeDefined();
+      expect(serverIn(await readCorpus(state), "alpha")).toBeDefined();
       expect(last.history.absent["alpha"]).toBe(PRUNE_AFTER_ABSENT_RUNS - 1);
 
       const final = await crawl({ stateDir: state, corpus: corpusOf([]), now: new Date(T0 + PRUNE_AFTER_ABSENT_RUNS * DAY) });
       expect(final.pruned).toEqual(["alpha"]);
-      expect((await readCorpus(state)).subjects["alpha"]).toBeUndefined();
+      expect(serverIn(await readCorpus(state), "alpha")).toBeUndefined();
 
       // The observation survives the snapshot: it is the record the all-time rate is built from.
       expect(final.history.servers["alpha"]).toBeDefined();
@@ -203,7 +204,7 @@ describe("a crawl over time", () => {
         expect(result.pruned).toEqual([]);
       }
 
-      expect((await readCorpus(state)).subjects["alpha"]).toBeDefined();
+      expect(serverIn(await readCorpus(state), "alpha")).toBeDefined();
     },
     120_000,
   );

@@ -46,6 +46,11 @@ export function newSteering(committed: Lockfile, observed: Lockfile): ServerStee
   const found: ServerSteering[] = [];
 
   for (const [server, subject] of Object.entries(observed.subjects ?? {})) {
+    /*
+     * MCP servers only. A plugin's lock entry holds hashes, not text, so there is nothing in it to
+     * scan; its files are scanned when they are fetched, and the collector reports what is new.
+     */
+    if (subject?.kind === "plugin") continue;
     // An own entry only: `subjects["constructor"]` is a function on any lock without that server.
     const approved = committed.subjects && Object.hasOwn(committed.subjects, server) ? committed.subjects[server] : undefined;
     const before = new Set(signalsFor(approved).map(identity));

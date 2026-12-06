@@ -25,6 +25,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Change } from "../diff/types";
+import { isPluginChange } from "../diff/types";
 import { configHome } from "../lib/config-home";
 import { telemetryEndpoint } from "../lib/meta";
 import { VERSION } from "../lib/version";
@@ -112,7 +113,12 @@ export async function resolveInstallId(now = Date.now()): Promise<string> {
   return installId;
 }
 
-export function buildPayload(report: AuditReport, changes: Change[], installId: string): TelemetryPayload {
+export function buildPayload(report: AuditReport, all: Change[], installId: string): TelemetryPayload {
+  /*
+   * Servers only, for now. The statistics are about MCP servers (`serverCount`), and the collector
+   * that receives them is the control plane, which does not read plugins until it is taught to.
+   */
+  const changes = all.filter((change) => !isPluginChange(change.kind));
   const counts = new Map<string, number>();
   for (const change of changes) counts.set(change.kind, (counts.get(change.kind) ?? 0) + 1);
 

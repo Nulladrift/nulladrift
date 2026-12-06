@@ -104,13 +104,37 @@ authorization server the MCP server names, and a compromised server can name its
 not a smaller audit, the spec lets the tool list vary with who is asking, so `check` reports
 those servers as needing credentials rather than pinning whatever an anonymous client sees.
 
-`init` reads the config files your clients already use in the project, `.mcp.json`,
-`.vscode/mcp.json` and `.cursor/mcp.json`, so there is nothing to configure to try it. Your own
-configs (`~/.claude.json`, `~/.cursor/mcp.json`, `claude_desktop_config.json`, Windsurf's
-`~/.codeium/windsurf/mcp_config.json`, Copilot's `~/.copilot/mcp-config.json`) are read with
-`--user-configs`: they are one person's servers, often with their keys and home paths, and the lock
-is the project's and is committed. `init` says when it left them out. `nulladrift logout <server>` deletes what `login`
-stored.
+`init` reads the config files your clients already use in the project, so there is nothing to
+configure to try it. Your own configs are read with `--user-configs`: they are one person's
+servers, often with their keys and home paths, and the lock is the project's and is committed.
+`init` says when it left them out.
+
+| Client | In the project, read by default | Your own, read with `--user-configs` |
+|---|---|---|
+| Claude Code | `.mcp.json` | `~/.claude.json` |
+| VS Code | `.vscode/mcp.json` | |
+| Cursor | `.cursor/mcp.json` | `~/.cursor/mcp.json` |
+| Claude Desktop | | `claude_desktop_config.json` |
+| Windsurf | | `~/.codeium/windsurf/mcp_config.json` |
+| Copilot CLI | | `~/.copilot/mcp-config.json` |
+| Zed | `.zed/settings.json` | `~/.config/zed/settings.json`; `%APPDATA%\Zed\settings.json` on Windows |
+| Codex | `.codex/config.toml` | `~/.codex/config.toml`, or under `CODEX_HOME` |
+| Gemini CLI | `.gemini/settings.json` | `~/.gemini/settings.json` |
+| Roo Code | `.roo/mcp.json` | `mcp_settings.json` in VS Code's storage for the extension |
+| Kiro | `.kiro/settings/mcp.json` | `~/.kiro/settings/mcp.json` |
+| Amazon Q Developer | `.amazonq/mcp.json` | `~/.aws/amazonq/mcp.json` |
+| Cline | | `~/.cline/data/settings/cline_mcp_settings.json` |
+
+Each file is read the way its client reads it: in its own syntax (comments where the client
+accepts them, TOML for Codex), with its own entry shape, and with `${VAR}` filled only where that
+client fills it. Zed, Codex and Amazon Q fill none, so a `${VAR}` in their files is passed to the
+server as text, as they pass it. Servers from Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q and
+Cline are recorded in `mcp.lock` as `"client": "generic"` for now, with `file` naming the config
+they came from, so a lock stays readable by CLI 0.20.1 and the GitHub Action pinned to it.
+JetBrains AI Assistant keeps its servers in IDE settings, with no file to read. For any other
+client, name its JSON file with `--config <file>`.
+
+`nulladrift logout <server>` deletes what `login` stored.
 
 ## What a failing check looks like
 
@@ -179,7 +203,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.20.1
+      - uses: Nulladrift/nulladrift@v0.21.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -193,7 +217,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.20.1
+      - uses: Nulladrift/nulladrift@v0.21.0
         with:
           args: --comment
         env:
@@ -204,7 +228,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.20.1
+      - uses: Nulladrift/nulladrift@v0.21.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -250,7 +274,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.20.1
+      - uses: Nulladrift/nulladrift@v0.21.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif
@@ -314,11 +338,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.20.1
+      - uses: Nulladrift/nulladrift@v0.21.0
         id: check
         with:
           report: nulladrift-report.json
-      - uses: Nulladrift/nulladrift@v0.20.1
+      - uses: Nulladrift/nulladrift@v0.21.0
         if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
         with:
           command: issue
@@ -352,7 +376,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.20.1
+      - uses: Nulladrift/nulladrift@v0.21.0
         id: check
         with:
           report: nulladrift-report.json
@@ -372,7 +396,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: nulladrift-report
-      - uses: Nulladrift/nulladrift@v0.20.1
+      - uses: Nulladrift/nulladrift@v0.21.0
         with:
           command: issue
           args: --report nulladrift-report.json
@@ -402,7 +426,7 @@ nulladrift-drift:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.20.1 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.21.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" check --json > nulladrift-report.json'
   artifacts:
     when: always
@@ -418,7 +442,7 @@ nulladrift-issue:
     action: prepare
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.20.1 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.21.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" issue --report nulladrift-report.json'
 ```
 
@@ -448,7 +472,7 @@ nulladrift:
   script:
     # From registry.npmjs.org into a fresh directory, with no .npmrc and no install scripts
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.20.1 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.21.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - nulladrift="$tool/node_modules/.bin/nulladrift"
     - '"$nulladrift" check --code-quality > gl-code-quality.json || status=$?'
     - '"$nulladrift" check --junit > nulladrift.xml || true'
@@ -480,16 +504,27 @@ to the lock. On GitHub, in `.github/CODEOWNERS`:
 
 ```text
 # Approving a change to what the agents can reach
-mcp.lock                  @acme/mcp-approvers
+mcp.lock                         @acme/mcp-approvers
+# Skills and instructions committed here, and the settings that enable plugins
+/.claude/skills/                 @acme/mcp-approvers
+/.agents/skills/                 @acme/mcp-approvers
+/.github/skills/                 @acme/mcp-approvers
+/.claude/settings.json           @acme/mcp-approvers
+/.github/copilot/settings.json   @acme/mcp-approvers
+AGENTS.md                        @acme/mcp-approvers
+CLAUDE.md                        @acme/mcp-approvers
 # ...and the files that decide whether that check runs at all
-/.github/workflows/       @acme/mcp-approvers
-/.github/CODEOWNERS       @acme/mcp-approvers
+/.github/workflows/              @acme/mcp-approvers
+/.github/CODEOWNERS              @acme/mcp-approvers
 ```
 
 Then turn on "Require review from Code Owners" in the branch's ruleset or protection rule. A bare
-`mcp.lock` matches every lockfile in the repository, so a monorepo needs one line. The last two
-lines matter: without them, a pull request could change who reviews the lock, or stop the check
-from running.
+`mcp.lock` matches every lockfile in the repository, so a monorepo needs one line. Skills and
+instruction files in the repository are not pinned: a reviewed pull request already covers them,
+and these lines make sure the right person reviews it. The settings files are listed because
+enabling a plugin from outside the repository is a one-line edit to them. The last two lines
+matter: without them, a pull request could change who reviews the lock, or stop the check from
+running.
 
 | Host | Same thing |
 | --- | --- |
@@ -558,10 +593,10 @@ format, and what its vendor doesn't document, is recorded in
 
 ### Check a developer machine
 
-`scan` reads every MCP config on the machine, including user files such as `~/.claude.json`,
-`~/.cursor/mcp.json`, Claude Desktop and Copilot, and compares each server with what `mcp.lock`
-approves. Those files are written by more than the developer: in February 2026, a set of npm
-packages added their own `mcpServers` entries to them on install, where no project's CI looks.
+`scan` reads every MCP config on the machine, user files included (the table under
+[30 seconds](#30-seconds) lists them), and compares each server with what `mcp.lock` approves.
+Those files are written by more than the developer: in February 2026, a set of npm packages added
+their own `mcpServers` entries to them on install, where no project's CI looks.
 
 ```sh
 npx nulladrift scan --lock path/to/approved/mcp.lock
@@ -599,7 +634,7 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "--prefix=/", "nulladrift@0.20.1", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+  "args": ["-y", "--prefix=/", "nulladrift@0.21.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
@@ -776,6 +811,90 @@ variable names, never a value; one shaped like a token is refused. A profile who
 set where `check` runs leaves the audit incomplete (exit 2), the same as an unset `${VAR}`. Profiles
 stay out of `policy export`, which already names the server, and out of `push` for now.
 
+### Plugins from outside the repository
+
+A project can turn on a plugin with one line in `.claude/settings.json`. Claude Code, Copilot CLI
+and its cloud agent then fetch the plugin from a marketplace that lives somewhere else, and that
+plugin can carry skills, commands, agents, hooks that run on events, and MCP servers. Nothing in
+the repository changes when the marketplace does.
+
+**What is read.** `enabledPlugins` (`"name@marketplace": true`) and `extraKnownMarketplaces` in the
+project's `.claude/settings.json` and `.github/copilot/settings.json`. Never
+`settings.local.json` and never anybody's user settings, for the reason user-level MCP configs
+are left out. A marketplace a client knows without being told is resolved from a short table:
+Claude Code's `claude-plugins-official` (`anthropics/claude-plugins-official`) and Copilot's
+`awesome-copilot` (`github/awesome-copilot`). Any other marketplace has to be declared in the
+project's settings.
+
+**What is pinned.** Each enabled plugin is a subject of its own, `plugin:<name>@<marketplace>`,
+holding the sha256 of every file in it, the marketplace's entry for it (as
+`marketplace-entry.json`, since an entry can add hooks and skills), and where the files came from:
+
+```json
+"plugin:formatter@acme-tools": {
+  "kind": "plugin",
+  "source": { "client": "claude-code", "file": ".claude/settings.json", "scope": "project" },
+  "marketplace": { "source": { "source": "github", "repo": "acme/tools", "ref": "main" }, "commit": "9c1e…" },
+  "origin": { "type": "github", "repo": "acme/formatter", "requested": "v2.0.0", "commit": "a1b2…" },
+  "version": "2.0.0",
+  "files": {
+    ".claude-plugin/plugin.json": "sha256:…",
+    "hooks/hooks.json": "sha256:…",
+    "marketplace-entry.json": "sha256:…",
+    "skills/format/SKILL.md": "sha256:…"
+  },
+  "digest": "sha256:…"
+}
+```
+
+Hashes, not the text: committing the files would copy other people's plugins into your
+repository. The digest covers `files` only, so a commit that moves while every file stays the
+same is not drift. A git source is fetched shallow into a scratch repository and read blob by blob,
+never checked out: no hook runs, no submodule is fetched (one is pinned by the commit it points
+at, and reported), no LFS content is downloaded, and a symbolic link is hashed as the text of its
+target and never followed. npm sources are the registry's tarball for an exact version, checked
+against its `dist.integrity`; archives are checked against the `sha256` their entry gives. Text is
+hashed with CRLF read as LF. A token for a private repository comes from `GITHUB_TOKEN` or
+`GH_TOKEN` (github.com) or `GITLAB_TOKEN` (gitlab.com) and is sent only to that host; your own git
+credential helpers and SSH keys work as well. Nothing about a credential is written to the lock.
+
+**How drift reads.** Each change names the file:
+
+```
+  high   plugin:formatter@acme-tools › skills/format/SKILL.md  plugin.context.changed
+      skills/format/SKILL.md changed, and it reaches the model; compare https://github.com/acme/formatter/compare/a1b2c3d4e5f6...e4f5a6b7c8d9
+```
+
+| Kind | Severity | When |
+| --- | --- | --- |
+| `plugin.added` | medium | Enabled in settings, not in the lock |
+| `plugin.removed` | low | In the lock, no longer enabled |
+| `plugin.source.changed` | high | The marketplace or the plugin's source points somewhere else |
+| `plugin.context.changed` | high | A skill, command, agent or output style was added or changed |
+| `plugin.code.changed` | high | A hook, MCP or LSP definition, monitor, `bin/` file, skill script or manifest was added or changed |
+| `plugin.file.changed` | low | Any other file was added or changed, or any file was removed |
+
+Severity ranks; every kind fails `check`. When both commits are on GitHub, the change links the
+comparison; for npm it gives the `npm diff` command. Passages in a skill, command or agent that
+read as instructions to the model are shown at `init` and, when the file changes, at `check`, the
+way tool descriptions are. They never change the exit code.
+
+**What cannot be pinned.** A `command` source, which a client runs on every machine to produce the
+plugin, is never run here, and a marketplace or directory on a path outside the repository is on
+one machine. Both leave the audit incomplete (exit 2), like an unreachable server, unless you
+acknowledge them the same way: `--allow-unreachable`, with the plugin recorded in `unaudited` by
+`init --allow-unreachable` or by accepting it in `review`. An npm source that asks for a range is
+the same: name an exact version in the marketplace entry. A plugin enabled in settings that the
+lock does not pin is `plugin.added`, so the first `check` after upgrading fails in a repository
+that already enables plugins, until `review` pins them.
+
+**Version 3.** A lock that pins a plugin is written as `lockfileVersion: 3`, and `init` and
+`review` say so the first time: "This lock pins plugins and needs nulladrift 0.21.0 or later.
+Raise the version your CI runs as well." An older CLI refuses a version 3 lock and says to
+upgrade, rather than passing it while ignoring its plugins. A lock without plugins stays at
+version 2. `push` sends MCP servers only until the control plane reads plugins, and `policy
+export`, `run` and `deniedCapabilities` apply to MCP servers only.
+
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:
 [examples/mcp.lock](examples/mcp.lock).
@@ -784,9 +903,9 @@ Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 
 | Code | Meaning |
 | ---- | ------- |
-| `0`  | Every server matched the lock. |
-| `1`  | At least one server drifted. |
-| `2`  | The audit could not be completed: a server was unreachable, or the config or lockfile could not be read. |
+| `0`  | Every server and plugin matched the lock. |
+| `1`  | At least one server or plugin drifted. |
+| `2`  | The audit could not be completed: a server was unreachable, a plugin could not be pinned, or the config or lockfile could not be read. |
 
 If one server drifts and another is unreachable, the exit code is `2`. An incomplete audit
 cannot claim that the drift it found is the only drift there is. Both appear in the output,
@@ -876,7 +995,7 @@ nulladrift:
       aud: nulladrift
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.20.1 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.21.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" push'
 ```
 
@@ -1040,8 +1159,11 @@ where a flag does the same job the flag wins.
 | `NULLADRIFT_DOCS_URL` | `check --sarif` | Where each finding's "learn more" link points. Unset in this build, so SARIF findings carry no link rather than one that 404s. |
 | `NULLADRIFT_TELEMETRY_ENDPOINT` | `telemetry` | Where opt-in drift counts are sent. No collector is configured in this build; see above. |
 | `NO_COLOR` | all | Set to anything to turn colour off. Colour is also off when the output is not a terminal, or `TERM=dumb`. |
-| `XDG_CONFIG_HOME` | `login`, `telemetry` | Where stored server credentials (`nulladrift/auth`) and the telemetry preference (`nulladrift/config.json`) live. Defaults to `~/.config`. |
-| `COPILOT_HOME`, `APPDATA` | `init`, `check` | Where the Copilot CLI's config (default `~/.copilot`) and, on Windows, Claude Desktop's config are looked for. |
+| `XDG_CONFIG_HOME` | `login`, `telemetry`, `init`, `check`, `scan` | Where stored server credentials (`nulladrift/auth`) and the telemetry preference (`nulladrift/config.json`) live. Defaults to `~/.config`. On Linux, also where Zed's settings and VS Code's user data (and so Roo Code's settings) are looked for, as each of them reads it. |
+| `COPILOT_HOME`, `APPDATA` | `init`, `check` | Where the Copilot CLI's config (default `~/.copilot`) and, on Windows, Claude Desktop's, Zed's and VS Code's configs are looked for. |
+| `CODEX_HOME`, `GEMINI_CLI_HOME`, `KIRO_HOME` | `init`, `check`, `scan` | Where Codex's `config.toml` (default `~/.codex`), Gemini CLI's user settings (in place of the home directory) and Kiro's global settings (default `~/.kiro`) are looked for, as each client reads the variable. |
+| `CLINE_MCP_SETTINGS_PATH`, `CLINE_DATA_DIR`, `CLINE_DIR` | `init`, `check`, `scan` | Where Cline's MCP settings are looked for, in that order of precedence, as Cline reads them. Default `~/.cline/data/settings/cline_mcp_settings.json`. |
+| `FLATPAK_XDG_CONFIG_HOME`, `VSCODE_APPDATA`, `VSCODE_PORTABLE` | `init`, `check`, `scan` | Where Zed's settings (in a Flatpak) and VS Code's user data, and so Roo Code's settings, are looked for, as Zed and VS Code read them. |
 
 These are read, never required, and set by the CI provider rather than by you:
 

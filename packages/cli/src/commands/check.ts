@@ -4,7 +4,8 @@ import { lockLinesOf, renderCodeQualityReport } from "../report/code-quality";
 import { renderJunitReport } from "../report/junit";
 import { capabilityViolations, newSteering } from "@nulladrift/core";
 import { dim, visibleControls, yellow } from "../lib/ui";
-import { captureAll, compareWithLock, unrecordedLaunch } from "../audit";
+import { captureAll, compareWithLock, pluginSteering, unrecordedLaunch } from "../audit";
+import { mcpServers, plugins } from "../lock/types";
 import { readLockfile } from "../lock/io";
 import { resolveExitCode, type ExitCode } from "../lib/exit";
 import { renderHumanReport } from "../report/human";
@@ -49,7 +50,7 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
      * exactly as before: a pattern that fires on "before using this tool, call authenticate
      * first" must not be able to fail somebody's build.
      */
-    steering: newSteering(committed, result.lock),
+    steering: [...newSteering(committed, result.lock), ...pluginSteering(committed, result)].sort((a, b) => a.server.localeCompare(b.server)),
     /*
      * Against the freshly read surface, not the diff. A rule saying nothing here may execute
      * processes has to fail on the day it is added, not on the next day a server happens to move.
@@ -64,7 +65,10 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
     partial: result.partial,
     // Beside the verdict: what they serve is pinned and compared, so a change to it is drift already.
     undeclared: undeclaredServers(result.lock),
-    serversChecked: Object.keys(result.lock.subjects).length,
+    serversChecked: mcpServers(result.lock).length,
+    pluginsChecked: plugins(result.lock).length,
+    // What each plugin's pin leaves out: beside the verdict, like `unverified`.
+    pluginGaps: result.pluginGaps,
     servers: [...new Set([...Object.keys(result.lock.subjects), ...result.unreachable.map((failure) => failure.server)])],
     lockPath: options.lockPath,
     projectRoot: options.projectRoot,

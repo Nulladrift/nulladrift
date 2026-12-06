@@ -10,6 +10,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runPolicy, type PolicyOptions } from "../src/commands/policy";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE } from "../src/lib/exit";
@@ -161,15 +162,75 @@ describe("policy check", () => {
     expect((JSON.parse(run.stdout) as { missesApproved: string[] }).missesApproved).toEqual(["command: npx -y added-server@2.0.0"]);
   });
 
-  it("needs a client and a deployed file, and does not read Codex's TOML yet", async () => {
+  it("needs a client and a deployed file", async () => {
     await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]) });
     expect((await captured(() => runPolicy(options({ action: "check", deployed: "x" })))).result).toBe(EXIT_INCOMPLETE);
     expect((await captured(() => runPolicy(options({ action: "check", client: "copilot" })))).result).toBe(EXIT_INCOMPLETE);
-    expect((await captured(() => runPolicy(options({ action: "check", client: "codex", deployed: "x" })))).result).toBe(EXIT_INCOMPLETE);
+    expect((await captured(() => runPolicy(options({ action: "check", client: "codex" })))).result).toBe(EXIT_INCOMPLETE);
   });
 
   it("refuses an unknown action", async () => {
     expect((await captured(() => runPolicy(options({ action: "apply" })))).result).toBe(EXIT_INCOMPLETE);
+  });
+});
+
+/*
+ * Codex's requirements.toml, read as TOML. `policy check` used to refuse it and say to compare the
+ * export by hand. The fixture is laid out the way an administrator keeps it, not as export writes
+ * it, so what is compared is what Codex reads: each server's name with its identity.
+ */
+describe("policy check for Codex", () => {
+  const FIXTURE = fileURLToPath(new URL("./fixtures/clients/codex-requirements.toml", import.meta.url));
+  const approved = { docs: http("https://mcp.example.com/docs"), memory: stdio("npx", ["-y", "@modelcontextprotocol/server-memory@2026.8.31"]) };
+  const check = (json = false) => captured(() => runPolicy(options({ action: "check", client: "codex", deployed: "requirements.toml", json })));
+  const deploy = async (text: string) => writeFile(join(root, "requirements.toml"), text, "utf8");
+
+  it("passes when the deployed file allows what the lock approves, however it is laid out", async () => {
+    await writeLock(approved);
+    await deploy(await readFile(FIXTURE, "utf8"));
+    const run = await check();
+    expect(run.stdout).toContain("the deployed codex policy matches what mcp.lock approves");
+    expect(run.result).toBe(EXIT_CLEAN);
+    // And what export writes, byte for byte, matches too.
+    await captured(() => runPolicy(options({ client: "codex" })));
+    await deploy(await readFile(join(root, "nulladrift-policy", "codex", "requirements.toml"), "utf8"));
+    expect((await check()).result).toBe(EXIT_CLEAN);
+  });
+
+  it("fails on a server the lock does not approve, a rule broader than exact, and an approved server it leaves out", async () => {
+    await writeLock({ ...approved, added: stdio("npx", ["-y", "added-server@2.0.0"]) });
+    await deploy(
+      `${await readFile(FIXTURE, "utf8")}\n[mcp_servers.helper.identity]\ncommand = { executable = "npx", args = [{ match = "prefix", value = "helper" }] }\n\n[mcp_servers.shell]\nidentity = { command = "sh" }\n`,
+    );
+    const run = await check(true);
+    expect(run.result).toBe(EXIT_DRIFT);
+    const drift = JSON.parse(run.stdout) as { client: string; matches: boolean; allowsUnapproved: string[]; missesApproved: string[]; problems: string[] };
+    expect(drift).toMatchObject({ client: "codex", matches: false, problems: [] });
+    expect(drift.allowsUnapproved).toEqual(["helper: command npx <prefix helper>", "shell: command sh, with any arguments"]);
+    expect(drift.missesApproved).toEqual(["added: command npx -y added-server@2.0.0"]);
+  });
+
+  it("compares the name as well as what runs, as Codex does", async () => {
+    await writeLock(approved);
+    await deploy((await readFile(FIXTURE, "utf8")).replace("[mcp_servers.docs]", "[mcp_servers.documentation]"));
+    const run = await check(true);
+    expect(run.result).toBe(EXIT_DRIFT);
+    expect(JSON.parse(run.stdout)).toMatchObject({ allowsUnapproved: ["documentation: url https://mcp.example.com/docs"], missesApproved: ["docs: url https://mcp.example.com/docs"] });
+  });
+
+  it("reports a file with no allowlist, one Codex cannot read, and one that is not TOML", async () => {
+    await writeLock(approved);
+    await deploy('allowed_approval_policies = ["never"]\n');
+    expect((await check()).stdout).toMatch(/Weakens the policy:\s+`mcp_servers` is not set, so Codex allows every MCP server/);
+
+    await deploy('[mcp_servers.docs.identity]\nurl = { match = "regex", value = ".*" }\n');
+    const unreadable = JSON.parse((await check(true)).stdout) as { problems: string[] };
+    expect(unreadable.problems).toEqual(["docs: not an entry Codex can read (a regex rule takes `expression` and nothing else)"]);
+
+    await deploy("[mcp_servers.docs\nidentity = 1\n");
+    const run = await check(true);
+    expect(run.result).toBe(EXIT_DRIFT);
+    expect((JSON.parse(run.stdout) as { problems: string[] }).problems).toEqual([expect.stringMatching(/^the deployed file is not valid TOML/)]);
   });
 });
 
@@ -212,6 +273,17 @@ describe("policy check against the control plane", () => {
     expect(run.result).toBe(EXIT_CLEAN);
     expect(run.stdout).toContain("matches what the control plane approves");
     expect(seen).toEqual([{ url: "/api/v1/policy/allowlists?client=claude-code&project=web", authorization: `Bearer ${TOKEN}` }]);
+  });
+
+  it("takes Codex's requirements.toml from the control plane's answer", async () => {
+    await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]) });
+    await captured(() => runPolicy(options({ client: "codex" })));
+    const toml = await readFile(join(root, "nulladrift-policy", "codex", "requirements.toml"), "utf8");
+    answer = { status: 200, body: JSON.stringify({ files: [{ client: "codex", path: "codex/requirements.toml", content: toml }] }) };
+    await writeFile(join(root, "deployed.toml"), toml);
+    const run = await captured(() => runPolicy(options({ action: "check", client: "codex", deployed: "deployed.toml", apiUrl: base, token: TOKEN })));
+    expect(run.result).toBe(EXIT_CLEAN);
+    expect(run.stdout).toContain("the deployed codex policy matches what the control plane approves");
   });
 
   it("fails when the deployed file allows what the control plane does not approve", async () => {

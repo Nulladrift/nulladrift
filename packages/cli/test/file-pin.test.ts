@@ -19,6 +19,7 @@ import type { CommonOptions } from "../src/commands/options";
 import { EXIT_CLEAN, EXIT_DRIFT } from "../src/lib/exit";
 import { hashRegularFile, readRegularFileSync } from "../src/lock/files";
 import { readLockfile } from "../src/lock/io";
+import { serverIn } from "./helpers";
 
 const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
 const TIMEOUT_MS = 20_000;
@@ -71,7 +72,7 @@ describe("a pinned file the runtime would resolve to something else", () => {
     await writeFile(join(root, "server.js"), importsFixture, "utf8");
     await configure(root, { local: { command: process.execPath, args: ["./server.js"] } });
     expect((await run(root, () => runInit(options(root)))).result).toBe(EXIT_CLEAN);
-    expect((await readLockfile(join(root, "mcp.lock"))).subjects["local"]?.provenance).toMatchObject({ ecosystem: "file", name: "server.js" });
+    expect(serverIn(await readLockfile(join(root, "mcp.lock")), "local")?.provenance).toMatchObject({ ecosystem: "file", name: "server.js" });
 
     await rm(join(root, "server.js"), { recursive: true });
     await substitute(root);

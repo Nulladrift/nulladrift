@@ -50,6 +50,17 @@ export const CHANGE_KINDS = [
   "prompt.added",
   "prompt.removed",
   "prompt.changed",
+  /*
+   * A plugin a project's settings enable. Its files are pinned by hash, so a change names the file
+   * (`member`) rather than the lines. Which of the three file kinds a change is depends on what the
+   * file does, by its path in the plugin; see `pluginFileRole`.
+   */
+  "plugin.added",
+  "plugin.removed",
+  "plugin.source.changed",
+  "plugin.context.changed",
+  "plugin.code.changed",
+  "plugin.file.changed",
 ] as const;
 
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
@@ -102,6 +113,16 @@ export const SEVERITY: Record<ChangeKind, Severity> = {
   "prompt.added": "medium",
   "prompt.removed": "low",
   "prompt.changed": "medium",
+  "plugin.added": "medium",
+  "plugin.removed": "low",
+  // The marketplace or the entry points somewhere else: a different plugin, as a transport change is a different server.
+  "plugin.source.changed": "high",
+  // A skill, command, agent or output style: text the model is given.
+  "plugin.context.changed": "high",
+  // A hook, an MCP or LSP definition, a monitor, an executable or a skill's script: code that runs.
+  "plugin.code.changed": "high",
+  // Anything else added or changed, and any file removed.
+  "plugin.file.changed": "low",
 };
 
 export const SEVERITY_RANK: Record<Severity, number> = { high: 0, medium: 1, low: 2 };
@@ -110,14 +131,19 @@ export const SEVERITY_RANK: Record<Severity, number> = { high: 0, medium: 1, low
 export interface Change {
   kind: ChangeKind;
   severity: Severity;
-  /** Name of the server in the lock. */
+  /** The subject's key in the lock: a server's name, or `plugin:<name>@<marketplace>`. */
   server: string;
-  /** Tool, resource, template or prompt name, where the change is scoped to one. */
+  /** Tool, resource, template or prompt name, or a plugin's file path, where the change is scoped to one. */
   member?: string;
   /** One line, written for a reviewer who has not read the lockfile. */
   summary: string;
   before?: unknown;
   after?: unknown;
+}
+
+/** Whether a change is about a plugin rather than an MCP server. */
+export function isPluginChange(kind: ChangeKind): boolean {
+  return kind.startsWith("plugin.");
 }
 
 export function sortChanges(changes: Change[]): Change[] {
@@ -161,6 +187,8 @@ export function serversThatShippedNothing(changes: readonly Change[]): string[] 
   const moved = new Set<string>();
   const versioned = new Set<string>();
   for (const change of changes) {
+    // A plugin has no version beside its files to have shipped; this is about servers.
+    if (isPluginChange(change.kind)) continue;
     const uncaptured = change.kind === "server.removed" || (change.kind === "server.added" && change.after === undefined);
     const relaunch = change.kind === "server.transport.changed" && change.severity === "low";
     if (!uncaptured && !relaunch) moved.add(change.server);

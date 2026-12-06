@@ -5,6 +5,7 @@ import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls, 
 import { floatingLine } from "./floating";
 import type { AuditReport } from "./types";
 import { undeclaredLine } from "./undeclared";
+import { checkedLine, isPluginName } from "./subjects";
 
 const MARK: Record<Severity, (text: string) => string> = {
   high: red,
@@ -46,7 +47,7 @@ function renderSteering(report: AuditReport): string[] {
 
   const total = found.reduce((sum, server) => sum + server.signals.length, 0);
   const lines = [
-    yellow(`${total} new passage(s) in ${found.length} server(s) read as instructions to the model:`),
+    yellow(`${total} new passage(s) in ${found.length} ${found.every((entry) => isPluginName(entry.server)) ? "plugin(s)" : found.some((entry) => isPluginName(entry.server)) ? "server(s) and plugin(s)" : "server(s)"} read as instructions to the model:`),
     "",
   ];
   for (const { server, signals } of found) {
@@ -105,15 +106,15 @@ export function renderHumanReport(report: AuditReport): string {
      * none. Say that instead of pairing the two numbers as if they were a fraction.
      */
     const drifted = new Set(report.changes.map((change) => change.server)).size;
+    const checked = report.serversChecked + (report.pluginsChecked ?? 0);
+    const noun = (report.pluginsChecked ?? 0) > 0 ? "subject(s)" : "server(s)";
     /*
      * Not a fraction. `drifted` counts servers in the lock that moved, including ones the config
      * no longer declares; `serversChecked` counts the ones that answered. A lock carrying entries
      * for servers that are gone printed "Drift in 50001 of 1 server(s)".
      */
     const heading =
-      drifted > report.serversChecked
-        ? `Drift in ${drifted} server(s); ${report.serversChecked} still configured:`
-        : `Drift in ${drifted} of ${report.serversChecked} server(s):`;
+      drifted > checked ? `Drift in ${drifted} ${noun}; ${checked} still configured:` : `Drift in ${drifted} of ${checked} ${noun}:`;
     lines.push("", bold(heading), "");
     for (const change of report.changes) lines.push(...renderChange(change), "");
 
@@ -134,10 +135,19 @@ export function renderHumanReport(report: AuditReport): string {
   }
 
   if (report.unreachable.length > 0) {
-    lines.push(bold(`Could not audit ${report.unreachable.length} server(s):`), "");
+    const unpinned = report.unreachable.filter((failure) => failure.subject === "plugin" || isPluginName(failure.server)).length;
+    const unread = report.unreachable.length - unpinned;
+    const what = [unread > 0 ? `audit ${unread} server(s)` : "", unpinned > 0 ? `pin ${unpinned} plugin(s)` : ""].filter(Boolean).join(" or ");
+    lines.push(bold(`Could not ${what}:`), "");
     for (const failure of report.unreachable) {
       const label =
-        failure.kind === "auth" ? yellow("needs creds") : failure.kind === "forbidden" ? yellow("not permitted") : red("unreachable");
+        failure.subject === "plugin" || isPluginName(failure.server)
+          ? red("not pinned")
+          : failure.kind === "auth"
+            ? yellow("needs creds")
+            : failure.kind === "forbidden"
+              ? yellow("not permitted")
+              : red("unreachable");
       lines.push(`  ${label} ${bold(visibleControls(failure.server))}`, `      ${visibleLines(failure.reason, "      ")}`, "");
     }
   }
@@ -190,10 +200,18 @@ export function renderHumanReport(report: AuditReport): string {
     lines.push(dim("  Compared as far as they were read. This fails the audit; --allow-partial makes it a warning."), "");
   }
 
+  // Said on a clean run too, like `unverified`: what the pin leaves out, not a change to it.
+  const gaps = Object.entries(report.pluginGaps ?? {}).filter(([, list]) => list.length > 0);
+  if (gaps.length > 0) {
+    lines.push(yellow(`${gaps.length} plugin(s) are pinned with something left out:`));
+    for (const [name, list] of gaps) lines.push(`  ${bold(visibleControls(name))}`, ...list.map((gap) => `      ${visibleLines(gap, "      ")}`));
+    lines.push(dim("  This did not change the verdict."), "");
+  }
+
   lines.push(...renderSteering(report));
 
   if (report.changes.length === 0 && report.unreachable.length === 0 && (report.violations ?? []).length === 0 && partial.length === 0) {
-    lines.push(green(`✓ ${report.serversChecked} server(s) match ${report.lockPath}`));
+    lines.push(green(`✓ ${checkedLine(report)} match ${report.lockPath}`));
     return `${lines.join("\n")}\n`;
   }
 
@@ -205,7 +223,7 @@ export function renderHumanReport(report: AuditReport): string {
     lines.push(dim("Review with `nulladrift review`, or accept everything with `nulladrift review --accept-all`."));
   }
   if (report.unreachable.length > 0) {
-    lines.push(dim("A server that cannot be checked fails the audit. Use --allow-unreachable to downgrade that to a warning."));
+    lines.push(dim("A server that cannot be checked, or a plugin that cannot be pinned, fails the audit. Use --allow-unreachable to downgrade that to a warning."));
     if (report.unreachable.some((failure) => failure.kind === "auth")) {
       lines.push(
         dim("`needs creds` means the server would not accept this client, not that it is down. The tool"),

@@ -17,6 +17,7 @@ import { runReview } from "../src/commands/review";
 import type { CommonOptions } from "../src/commands/options";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE } from "../src/lib/exit";
 import { readLockfile } from "../src/lock/io";
+import { serverIn } from "./helpers";
 
 const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
 const TIMEOUT_MS = 20_000;
@@ -83,7 +84,7 @@ describe("a pinned server that does not answer this time", () => {
 
       const review = await run(root, () => runReview({ ...options(root), acceptAll: true }));
       expect(review.result).toBe(EXIT_CLEAN);
-      expect((await readLockfile(join(root, "mcp.lock"))).subjects["fixture"]?.serverInfo?.version).toBe("1.0.0");
+      expect(serverIn(await readLockfile(join(root, "mcp.lock")), "fixture")?.serverInfo?.version).toBe("1.0.0");
 
       // Back, and changed: the changes it made, not a server nobody has seen.
       await configure(root, { fixture: fixture("drifted") });
@@ -113,7 +114,7 @@ describe("a pinned server that does not answer this time", () => {
       expect(review.result).toBe(EXIT_DRIFT);
       expect(review.output).toContain("pin is kept");
       const lock = await readLockfile(join(root, "mcp.lock"));
-      expect(lock.subjects["fixture"]?.transport).toMatchObject({ args: [SERVER] });
+      expect(serverIn(lock, "fixture")?.transport).toMatchObject({ args: [SERVER] });
       expect(lock.unaudited).toBeUndefined();
     },
     TIMEOUT_MS * 3,
@@ -127,7 +128,7 @@ describe("a pinned server that does not answer this time", () => {
       await writeFile(script, `await import(${JSON.stringify(pathToFileURL(SERVER).href)});\n`, "utf8");
       await configure(root, { local: { command: process.execPath, args: ["./server.mjs"], env: { NULLADRIFT_FIXTURE_VARIANT: "base" } } });
       await run(root, () => runInit(options(root, { allowUnreachable: false, provenance: true })));
-      expect((await readLockfile(join(root, "mcp.lock"))).subjects["local"]?.provenance?.ecosystem).toBe("file");
+      expect(serverIn(await readLockfile(join(root, "mcp.lock")), "local")?.provenance?.ecosystem).toBe("file");
 
       // What a pull request would do to make the pinned code something else and keep it from being read.
       await writeFile(script, "process.exit(1);\n", "utf8");

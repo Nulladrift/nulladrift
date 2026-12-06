@@ -12,6 +12,7 @@
 import { REDACTED } from "../lock/credentials";
 import { stableKey } from "../lock/canonical";
 import type { Lockfile, LockedTransport } from "../lock/types";
+import { mcpServers } from "../lock/types";
 
 export const POLICY_CLIENTS = ["claude-code", "copilot", "cursor", "codex"] as const;
 export type PolicyClient = (typeof POLICY_CLIENTS)[number];
@@ -140,10 +141,13 @@ export function policyInput(approved: PolicySource[], refused: PolicySource[] = 
 export function policyInputFromLock(lock: Lockfile, deny: Array<{ name: string; transport: LockedTransport }> = []): PolicyInput {
   const approved: PolicySource[] = [
     // A credential profile is the same server read with another credential; its configured entry already names it.
-    ...Object.entries(lock.subjects)
+    // MCP servers only: a plugin is not started from a client's MCP config, so no MCP allowlist can name it.
+    ...mcpServers(lock)
       .filter(([, subject]) => subject.credential === undefined)
       .map(([name, subject]) => ({ name, transport: subject.transport })),
-    ...Object.entries(lock.unaudited ?? {}).map(([name, agreed]) => ({ name, transport: agreed.transport })),
+    ...Object.entries(lock.unaudited ?? {})
+      .filter(([, agreed]) => agreed.plugin === undefined)
+      .map(([name, agreed]) => ({ name, transport: agreed.transport })),
   ];
   const input = policyInput(approved, deny);
   return {

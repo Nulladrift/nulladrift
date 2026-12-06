@@ -12,6 +12,7 @@ import { randomBytes } from "node:crypto";
 import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
+  compareCodexRequirements,
   comparePolicy,
   generatePolicies,
   hasDrift,
@@ -29,10 +30,13 @@ import {
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, green, red, visibleControls, yellow } from "../lib/ui";
 import { own } from "../lib/own";
+import { parse as parseToml } from "smol-toml";
+import { withoutBom } from "../config/jsonc";
 import { readLockfile } from "../lock/io";
 import { refuseApiUrl } from "./push";
 import { floatingRequest, referenceOf } from "../lock/provenance";
 import type { Lockfile } from "../lock/types";
+import { isMcpServer } from "../lock/types";
 
 export const DEFAULT_POLICY_DIR = "nulladrift-policy";
 
@@ -87,7 +91,8 @@ function floatingServers(lock: Lockfile, input: PolicyInput, projectRoot: string
     const [command, ...args] = entry.command;
     const reference = referenceOf({ type: "stdio", command: command!, args, env: {} }, projectRoot);
     if (reference === undefined) continue;
-    const floating = floatingRequest(reference, own(lock.subjects, entry.name)?.provenance);
+    const pinned = own(lock.subjects, entry.name);
+    const floating = floatingRequest(reference, isMcpServer(pinned) ? pinned.provenance : undefined);
     if (floating !== undefined) notes.push({ server: entry.name, asked: floating.asked, ...(floating.exact === undefined ? {} : { exact: floating.exact }) });
   }
   return notes;
@@ -281,6 +286,24 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
   return failing ? EXIT_DRIFT : EXIT_CLEAN;
 }
 
+/** The file of a client's export that `check` compares: Codex's `requirements.toml`, and the JSON file of the others. */
+function compared(client: PolicyClient, path: string): boolean {
+  return path.endsWith(client === "codex" ? ".toml" : ".json");
+}
+
+/** Codex's `requirements.toml`, both copies read as TOML and compared in core. */
+function compareCodex(expectedContent: string, deployedContent: string): PolicyDrift {
+  let deployed: unknown;
+  try {
+    deployed = parseToml(withoutBom(deployedContent));
+  } catch (error) {
+    // The parser's first line only: the rest quotes the file.
+    const first = ((error as Error).message ?? "").split("\n")[0]!.replace(/^Invalid TOML document: /, "");
+    return { allowsUnapproved: [], missesApproved: [], missingDenials: [], problems: [`the deployed file is not valid TOML (${first}), and Codex does not load requirements it cannot parse`] };
+  }
+  return compareCodexRequirements(parseToml(expectedContent), deployed);
+}
+
 function printDrift(drift: PolicyDrift): void {
   const section = (title: string, items: string[]) => {
     if (items.length === 0) return;
@@ -300,10 +323,6 @@ async function runCheck(options: PolicyOptions): Promise<ExitCode> {
     return EXIT_INCOMPLETE;
   }
   const client = clients[0]!;
-  if (client === "codex") {
-    process.stderr.write(`${red("policy check does not read Codex's TOML yet; compare codex/requirements.toml from policy export by hand.")}\n`);
-    return EXIT_INCOMPLETE;
-  }
   if (options.deployed === undefined) {
     process.stderr.write(`${red("--deployed <file> is required: the policy file as deployed.")}\n`);
     return EXIT_INCOMPLETE;
@@ -320,7 +339,7 @@ async function runCheck(options: PolicyOptions): Promise<ExitCode> {
   if (options.apiUrl === undefined) {
     const lock = await readLockfile(options.lockPath);
     const input = policyInputFromLock(lock);
-    expectedContent = generatePolicies(options.wrap === undefined ? input : wrapPolicyInput(input, options.wrap), [client]).files.find((file) => file.path.endsWith(".json"))!.content;
+    expectedContent = generatePolicies(options.wrap === undefined ? input : wrapPolicyInput(input, options.wrap), [client]).files.find((file) => compared(client, file.path))!.content;
   } else {
     const fetched = await fromControlPlane(client, options.apiUrl, options);
     if ("problem" in fetched) {
@@ -336,7 +355,7 @@ async function runCheck(options: PolicyOptions): Promise<ExitCode> {
     process.stderr.write(`${red(`cannot read ${options.deployed}: ${(error as NodeJS.ErrnoException).code ?? String(error)}`)}\n`);
     return EXIT_INCOMPLETE;
   }
-  const drift = comparePolicy(client, expectedContent, deployed);
+  const drift = client === "codex" ? compareCodex(expectedContent, deployed) : comparePolicy(client, expectedContent, deployed);
   const differs = hasDrift(drift);
   if (options.json) {
     process.stdout.write(`${JSON.stringify({ client, matches: !differs, ...drift }, null, 2)}\n`);
@@ -385,7 +404,7 @@ async function fromControlPlane(client: PolicyClient, rawUrl: string, options: P
   } catch {
     return { problem: "the control plane's answer was not JSON." };
   }
-  const file = body.files?.find((candidate) => candidate.client === client && typeof candidate.path === "string" && candidate.path.endsWith(".json"));
+  const file = body.files?.find((candidate) => candidate.client === client && typeof candidate.path === "string" && compared(client, candidate.path));
   if (file === undefined || typeof file.content !== "string") return { problem: `the control plane sent no ${client} policy.` };
   return { content: file.content };
 }

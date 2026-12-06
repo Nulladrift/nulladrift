@@ -16,7 +16,7 @@ import { diffLockfiles } from "@nulladrift/core";
 import { LOCKFILE_VERSION } from "../src/lock/types";
 import { readLockfile } from "../src/lock/io";
 import type { Lockfile } from "../src/lock/types";
-import { configured, lockWith, makeTool, surface } from "./helpers";
+import { configured, lockWith, makeTool, surface, serverIn } from "./helpers";
 
 async function writeRaw(body: unknown): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "nulladrift-upgrade-"));
@@ -44,7 +44,7 @@ describe("reading a version 1 lockfile", () => {
     const read = await readLockfile(path);
     expect(read.lockfileVersion).toBe(LOCKFILE_VERSION);
     expect(Object.keys(read.subjects)).toEqual(["alpha"]);
-    expect(read.subjects["alpha"]?.kind).toBe("mcp-server");
+    expect(serverIn(read, "alpha")?.kind).toBe("mcp-server");
   });
 
   it("keeps every digest exactly as it was", async () => {
@@ -53,8 +53,8 @@ describe("reading a version 1 lockfile", () => {
     const path = await writeRaw(downgrade(built));
     const read = await readLockfile(path);
 
-    expect(read.subjects["alpha"]?.digest).toBe(built.subjects["alpha"]?.digest);
-    expect(read.subjects["alpha"]?.tools?.map((tool) => tool.digest)).toEqual(built.subjects["alpha"]?.tools?.map((tool) => tool.digest));
+    expect(serverIn(read, "alpha")?.digest).toBe(serverIn(built, "alpha")?.digest);
+    expect(serverIn(read, "alpha")?.tools?.map((tool) => tool.digest)).toEqual(serverIn(built, "alpha")?.tools?.map((tool) => tool.digest));
   });
 
   it("reseals to the same digest, so the control plane agrees with the collector", async () => {
@@ -62,8 +62,8 @@ describe("reading a version 1 lockfile", () => {
     const path = await writeRaw(downgrade(built));
     const read = await readLockfile(path);
 
-    const resealed = reseal(read.subjects["alpha"]!);
-    expect(resealed.digest).toBe(built.subjects["alpha"]?.digest);
+    const resealed = reseal(serverIn(read, "alpha")!);
+    expect(resealed.digest).toBe(serverIn(built, "alpha")?.digest);
   });
 
   it("reports no drift against the version 2 lock it came from", async () => {

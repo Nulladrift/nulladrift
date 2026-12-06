@@ -41,9 +41,9 @@ export interface ArtifactReference {
 /** What `npm`'s own validation accepts, minus the legacy forms nobody publishes any more. */
 const NPM_NAME = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
 /** `1.2.3`, `1.2.3-rc.1`, `1.2.3+build`. Anything looser is a range, which floats. */
-const NPM_EXACT = /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
+export const NPM_EXACT = /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
 /** A dist-tag: `latest`, `next`, `beta`. The registry resolves these; it does not resolve ranges. */
-const NPM_TAG = /^[a-z][\w.-]*$/i;
+export const NPM_TAG = /^[a-z][\w.-]*$/i;
 
 /** `@scope/name@1.2.3` → name and requested. The scope's own `@` is not a version separator. */
 export function splitNpmSpec(spec: string): { name: string; requested?: string } | undefined {

@@ -8,7 +8,7 @@
 import { CAPABILITY_KINDS, redactArgs } from "@nulladrift/core";
 import { z } from "zod";
 import type { JsonValue } from "./types";
-import { LOCKFILE_VERSION } from "./types";
+import { LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGINS } from "./types";
 
 /**
  * JSON exactly as JSON.parse produced it, checked without being rebuilt.
@@ -147,7 +147,12 @@ const launch = z.object({
 const server = z.object({
   kind: z.literal("mcp-server"),
   source: z.object({
-    client: z.enum(["claude-code", "claude-desktop", "vscode", "cursor", "copilot", "windsurf", "generic", "manual"]),
+    /*
+     * Any name, not the list this version writes (LOCK_CLIENTS). A lock written by a later version
+     * may name a client this one does not know, and refusing it would fail every `check` on a
+     * project whose lock a newer CLI wrote; the name is read as `generic` (lockClient).
+     */
+    client: z.string(),
     file: z.string(),
     scope: z.enum(["project", "user", "local"]).optional(),
   }),
@@ -179,6 +184,67 @@ const server = z.object({
   prompts: z.array(prompt).optional(),
   digest: digestString,
 });
+
+/*
+ * A plugin: the hashes of its files, and where they came from. Every field is listed, as for a
+ * server, or it is stripped on read and compared as nothing.
+ */
+const marketplaceSource = z
+  .object({
+    source: z.enum(["github", "git", "url", "file", "directory", "settings"]),
+    repo: z.string().optional(),
+    url: z.string().optional(),
+    ref: z.string().optional(),
+    path: z.string().optional(),
+    sparsePaths: z.array(z.string()).optional(),
+    headerKeys: z.array(z.string()).optional(),
+    builtIn: z.literal(true).optional(),
+  })
+  .strict();
+
+const commit = z.string().regex(/^[0-9a-f]{40}$/, "expected a full commit id");
+
+/*
+ * A path inside a plugin, as the collector writes it: relative, `/`-separated, no `.` or `..`
+ * segment. Refused otherwise, so a hand-edited lock cannot name a file outside the plugin for a
+ * report to print as though it were in it.
+ */
+const pluginPath = z
+  .string()
+  .min(1)
+  .refine((path) => !path.startsWith("/") && !path.includes("\\") && path.split("/").every((part) => part !== "" && part !== "." && part !== ".."), "expected a relative path inside the plugin");
+
+const plugin = z
+  .object({
+    kind: z.literal("plugin"),
+    source: z
+      .object({
+        client: z.string(),
+        file: z.string(),
+        scope: z.enum(["project", "user", "local"]).optional(),
+        alsoIn: z.array(z.string()).optional(),
+      })
+      .strict(),
+    marketplace: z.object({ source: marketplaceSource, commit: commit.optional() }).strict(),
+    origin: z
+      .object({
+        type: z.enum(["relative", "github", "url", "git-subdir", "npm", "archive"]),
+        repo: z.string().optional(),
+        url: z.string().optional(),
+        package: z.string().optional(),
+        path: z.string().optional(),
+        requested: z.string().optional(),
+        commit: commit.optional(),
+        version: z.string().optional(),
+        integrity: z.string().optional(),
+        sha256: digestString.optional(),
+      })
+      .strict(),
+    version: z.string().optional(),
+    files: z.record(pluginPath, digestString),
+    digest: digestString,
+  })
+  .strict();
 
 /** A shell variable's name. A credential profile holds these, and only these. */
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -213,7 +279,7 @@ export const lockfileSchema = z.object({
    * An unknown version is refused rather than read optimistically: a format we do not understand
    * is exactly the case where guessing produces a confident wrong answer about what changed.
    */
-  lockfileVersion: z.literal(LOCKFILE_VERSION),
+  lockfileVersion: z.union([z.literal(LOCKFILE_VERSION), z.literal(LOCKFILE_VERSION_WITH_PLUGINS)]),
   generatedBy: z.string().optional(),
   policy: z
     .object({
@@ -244,11 +310,18 @@ export const lockfileSchema = z.object({
     })
     .optional(),
   /*
-   * One map for everything pinned, each entry saying what it is. `z.discriminatedUnion` on a
-   * union of one looks odd now and is the point: a second kind is a new member here, and every
-   * switch over the result stops compiling until it handles it.
+   * One map for everything pinned, each entry saying what it is. A kind added here is a new member
+   * of the union, and every switch over the result stops compiling until it handles it.
    */
-  subjects: z.record(z.string(), z.discriminatedUnion("kind", [server])),
+  subjects: z.record(z.string(), z.discriminatedUnion("kind", [server, plugin])),
   // Listed here or lost, like provenance: an acknowledgement stripped on read is one `check` ignores.
-  unaudited: z.record(z.string(), z.object({ transport: transport.optional() })).optional(),
+  unaudited: z
+    .record(
+      z.string(),
+      z.object({
+        transport: transport.optional(),
+        plugin: z.object({ marketplace: marketplaceSource, origin: jsonObject.optional() }).strict().optional(),
+      }),
+    )
+    .optional(),
 });

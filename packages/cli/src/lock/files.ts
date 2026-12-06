@@ -204,3 +204,16 @@ export function readRegularFileSync(path: string, max = MAX_CONFIG_BYTES): Buffe
 export function sha256(bytes: Buffer): string {
   return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 }
+
+/**
+ * The sha256 of bytes already in memory, by the rule `hashRegularFile` applies to a file: text with
+ * CRLF read as LF, and anything with a NUL byte in it as its bytes. For content that never touches
+ * the disk, such as a blob read out of git or an entry read out of an archive, so a plugin hashes
+ * the same whether it was checked out on Windows or Linux and however it was fetched.
+ */
+export function hashContent(bytes: Buffer): string {
+  if (bytes.includes(0)) return sha256(bytes);
+  const text = new TextHash();
+  text.update(bytes);
+  return text.crlf ? text.digest() : sha256(bytes);
+}

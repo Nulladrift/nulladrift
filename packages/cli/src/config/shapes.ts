@@ -1,0 +1,195 @@
+/**
+ * Each client's own server entry, read into the shape `parsers.ts` resolves: `type`, `command`,
+ * `args`, `env`, `cwd`, `url` and `headers`.
+ *
+ * The clients read before these all write that shape, so their entries pass through as they are.
+ * The others name things differently, pick a transport differently when `type` is missing, or
+ * keep fields the shared shape does not have, and each is read here the way its own source reads
+ * it. Only the fields the client itself uses are taken, so a key another client gives a meaning
+ * to (`envFile`, `headersHelper`, `oauth`) means nothing in a file whose client ignores it.
+ */
+import type { ClientKind } from "../lock/types";
+
+/**
+ * Values Codex takes from the environment by a variable's name, rather than from a placeholder in
+ * a string: `env_vars`, `env_http_headers` and `bearer_token_env_var`. Kept apart from the entry's
+ * strings, which Codex never expands, so a `${...}` written in one of those stays text. A symbol,
+ * so that no config file can set it.
+ */
+export const FROM_ENVIRONMENT = Symbol("fromEnvironment");
+
+export interface FromEnvironment {
+  /** Variables passed to a stdio server under their own names (`env_vars`). */
+  env?: string[];
+  /** Headers whose value is a variable's, after a fixed prefix (`env_http_headers`; `bearer_token_env_var` as `Authorization`). */
+  headers?: Record<string, { variable: string; prefix: string }>;
+}
+
+export type Shaped =
+  | { entry: unknown; fromEnvironment?: FromEnvironment }
+  /** A definition the client would start, which this tool cannot audit; the reason says why. */
+  | { unsupported: string }
+  /** Not a server definition the client would read. */
+  | { invalid: string };
+
+type Shaper = (value: Record<string, unknown>) => Shaped;
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Fields that are present, so an absent one stays absent rather than becoming `undefined`. A
+ * `null` is absent too: Zed reads `"env": null` as no environment.
+ */
+function present(fields: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined && value !== null));
+}
+
+const stdio = (value: Record<string, unknown>, fields: { cwd?: boolean } = {}) =>
+  present({ type: "stdio", command: value["command"], args: value["args"], env: value["env"], ...(fields.cwd ? { cwd: value["cwd"] } : {}) });
+
+const remote = (type: "http" | "sse", url: unknown, headers: unknown) => present({ type, url, headers });
+
+/**
+ * Zed: `context_servers`, read by an untagged enum (`crates/settings_content/src/project.rs`): a
+ * `command` makes it stdio, else a `url` makes it Streamable HTTP, and anything else is a server an
+ * extension provides. No `cwd`: Zed starts it in the project. The nested form
+ * `"command": { "path", "args", "env" }` is still read, because Zed rewrites it to the flat one on
+ * every load (migration `m_2025_06_27`).
+ */
+const zed: Shaper = (value) => {
+  const command = value["command"];
+  if (isRecord(command)) {
+    if (command["path"] === undefined) return { invalid: "`command` is an object without `path`" };
+    return { entry: present({ type: "stdio", command: command["path"], args: command["args"], env: command["env"] }) };
+  }
+  if (command !== undefined) return { entry: stdio(value) };
+  if (value["url"] !== undefined) return { entry: remote("http", value["url"], value["headers"]) };
+  return {
+    unsupported:
+      "it is provided by a Zed extension, which supplies the command when Zed starts it, so the settings file does not say what runs. Add it with `command` and `args` to have it audited.",
+  };
+};
+
+/** Names in Codex's `env_vars`: each a string, or `{ name, source }`. Undefined when the list is not one. */
+function envVarNames(value: unknown): string[] | undefined {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return undefined;
+  const names: string[] = [];
+  for (const item of value) {
+    const name: unknown = isRecord(item) ? item["name"] : item;
+    if (typeof name !== "string") return undefined;
+    names.push(name);
+  }
+  return names;
+}
+
+/**
+ * Codex: `[mcp_servers.<name>]` in `config.toml` (`config/src/mcp_types.rs`). A `command` makes it
+ * stdio and a `url` Streamable HTTP; both, or neither, is refused. Credentials for a remote server
+ * come from variables Codex names: `bearer_token_env_var` becomes `Authorization: Bearer <value>`,
+ * and each of `env_http_headers` a header with the variable's value. `http_headers` are literal.
+ */
+const codex: Shaper = (value) => {
+  const { command, url } = value;
+  if (command !== undefined && url !== undefined) return { unsupported: "it sets both `command` and `url`, which Codex refuses" };
+  if (value["bearer_token"] !== undefined) return { unsupported: "it sets `bearer_token`, which Codex refuses; it reads the token from the variable `bearer_token_env_var` names" };
+  if (command !== undefined) {
+    const names = envVarNames(value["env_vars"]);
+    if (names === undefined) return { invalid: "`env_vars` is not a list of variable names" };
+    return { entry: stdio(value, { cwd: true }), ...(names.length > 0 ? { fromEnvironment: { env: names } } : {}) };
+  }
+  if (url === undefined) return { invalid: "it has neither `command` nor `url`" };
+  if (value["http_headers_helper"] !== undefined) {
+    return { unsupported: "`http_headers_helper` runs a command to produce headers, which this tool will not execute" };
+  }
+  const headers: NonNullable<FromEnvironment["headers"]> = {};
+  const fromHeaders = value["env_http_headers"];
+  if (fromHeaders !== undefined) {
+    if (!isRecord(fromHeaders) || Object.values(fromHeaders).some((variable) => typeof variable !== "string")) {
+      return { invalid: "`env_http_headers` is not a table of header names to variable names" };
+    }
+    for (const [header, variable] of Object.entries(fromHeaders)) headers[header] = { variable: variable as string, prefix: "" };
+  }
+  const bearer = value["bearer_token_env_var"];
+  if (bearer !== undefined) {
+    if (typeof bearer !== "string") return { invalid: "`bearer_token_env_var` is not a variable name" };
+    headers["Authorization"] = { variable: bearer, prefix: "Bearer " };
+  }
+  return { entry: remote("http", url, value["http_headers"]), ...(Object.keys(headers).length > 0 ? { fromEnvironment: { headers } } : {}) };
+};
+
+/**
+ * Gemini CLI: `mcpServers` in `settings.json` (`packages/core/src/tools/mcp-client.ts`). An address
+ * is looked at before a command: `httpUrl` is Streamable HTTP, and `url` is too unless `type` is
+ * `sse`. `tcp` is a WebSocket address.
+ */
+const geminiCli: Shaper = (value) => {
+  if (value["httpUrl"] !== undefined) return { entry: remote("http", value["httpUrl"], value["headers"]) };
+  if (value["url"] !== undefined) return { entry: remote(value["type"] === "sse" ? "sse" : "http", value["url"], value["headers"]) };
+  if (value["command"] !== undefined) return { entry: stdio(value, { cwd: true }) };
+  if (value["tcp"] !== undefined) return { unsupported: "WebSocket transport (`tcp`) is not supported by the MCP specification or the SDK" };
+  return { invalid: "it has no `command`, `url` or `httpUrl`" };
+};
+
+/**
+ * Roo Code: `mcpServers` (`src/services/mcp/McpHub.ts`). `type` is `stdio`, `sse` or
+ * `streamable-http`; a `url` without one is SSE, because that is the first arm of its schema a URL
+ * satisfies. A command and a URL together are refused.
+ */
+const rooCode: Shaper = (value) => {
+  const type = value["type"];
+  if (type !== undefined && type !== "stdio" && type !== "sse" && type !== "streamable-http") return { invalid: "Roo Code reads `type` as stdio, sse or streamable-http" };
+  if (value["command"] !== undefined && value["url"] !== undefined) return { unsupported: "it sets both `command` and `url`, which Roo Code refuses" };
+  if (value["command"] !== undefined && type !== "sse" && type !== "streamable-http") return { entry: stdio(value, { cwd: true }) };
+  if (value["url"] !== undefined && type !== "stdio") return { entry: remote(type === "streamable-http" ? "http" : "sse", value["url"], value["headers"]) };
+  return { invalid: "it has no `command` or `url` for its `type`" };
+};
+
+/**
+ * Cline: `mcpServers`, flat or with the transport nested under `transport` as `cline mcp add` writes
+ * it (`apps/vscode/src/services/mcp/schemas.ts`). `type` is `stdio`, `sse` or `streamableHttp`; a
+ * `url` without one is SSE, as in its schema.
+ */
+const cline: Shaper = (value) => {
+  const flat = isRecord(value["transport"]) ? value["transport"] : value;
+  const type = flat["type"];
+  if (type !== undefined && type !== "stdio" && type !== "sse" && type !== "streamableHttp") return { invalid: "Cline reads `type` as stdio, sse or streamableHttp" };
+  if (flat["command"] !== undefined && (type === undefined || type === "stdio")) return { entry: stdio(flat, { cwd: true }) };
+  if (flat["url"] !== undefined && type !== "stdio") return { entry: remote(type === "streamableHttp" ? "http" : "sse", flat["url"], flat["headers"]) };
+  return { invalid: "it has no `command` or `url` for its `type`" };
+};
+
+/** Kiro: `mcpServers`, with the fields its documentation lists. Nothing in it says `cwd` is read. */
+const kiro: Shaper = (value) => ({
+  entry: present({ type: value["type"], command: value["command"], args: value["args"], env: value["env"], url: value["url"], headers: value["headers"] }),
+});
+
+/**
+ * Amazon Q Developer: `mcpServers`, read as its IDE plugins read it
+ * (`aws/language-servers`, `agenticChat/tools/mcp/mcpUtils.ts`): a command or a URL, not both, and
+ * `type` ignored. A URL is tried as Streamable HTTP first.
+ */
+const amazonQ: Shaper = (value) => {
+  if (value["command"] !== undefined && value["url"] !== undefined) return { unsupported: "it sets both `command` and `url`, and Amazon Q takes one or the other" };
+  if (value["command"] !== undefined) return { entry: stdio(value) };
+  if (value["url"] !== undefined) return { entry: remote("http", value["url"], value["headers"]) };
+  return { invalid: "it has neither `command` nor `url`" };
+};
+
+const SHAPERS: Partial<Record<ClientKind, Shaper>> = {
+  zed,
+  codex,
+  "gemini-cli": geminiCli,
+  "roo-code": rooCode,
+  kiro,
+  "amazon-q": amazonQ,
+  cline,
+};
+
+/** One entry of `client`'s server map, in the shared shape. */
+export function shapeEntry(client: ClientKind, value: unknown): Shaped {
+  const shaper = SHAPERS[client];
+  if (shaper === undefined) return { entry: value };
+  if (!isRecord(value)) return { invalid: "not an object" };
+  return shaper(value);
+}

@@ -16,6 +16,7 @@ import { redactedNotes } from "../report/redacted";
 import { acquireBuildToken, acquireReadingToken, BUILD_TOKEN_HEADER, READING_TOKEN_HEADER, readingAudience, readingAudienceBase } from "../lib/build-token";
 import { VERSION } from "../lib/version";
 import { readingOrigin } from "../lib/origin";
+import { lockClient, mcpServers } from "../lock/types";
 import type { CommonOptions } from "./options";
 
 export interface PushOptions extends CommonOptions {
@@ -151,6 +152,11 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     timeoutMs: options.timeoutMs,
     provenance: options.provenance,
     userConfigs: options.userConfigs,
+    /*
+     * The control plane accepts MCP servers only (`kind: "mcp-server"` on ingest) until it learns to
+     * read plugins, so plugins are neither fetched nor sent: a reading with one in it is refused whole.
+     */
+    plugins: false,
   });
   // What is sent is the locked transport, so a credential left out of the lock is left out of the reading too.
   for (const note of redactedNotes(result.lock)) process.stderr.write(`${yellow("note:")} ${note}\n`);
@@ -170,7 +176,9 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    * and a gate that passes because it found nothing to check is how a project quietly stops
    * being audited at all.
    */
-  if (Object.keys(result.lock.subjects).length === 0 && result.unreachable.length === 0) {
+  const pinnedServers = mcpServers(result.lock);
+  const serverFailures = result.unreachable.filter((failure) => failure.subject !== "plugin");
+  if (pinnedServers.length === 0 && serverFailures.length === 0) {
     const looked =
       result.discovery.filesRead.length > 0
         ? result.discovery.filesRead.join(", ")
@@ -179,12 +187,14 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     return EXIT_INCOMPLETE;
   }
 
-  const servers = Object.entries(result.lock.subjects).map(([name, entry]) => ({
+  // MCP servers only, whatever the lock holds: see `plugins: false` above.
+  const servers = pinnedServers.map(([name, entry]) => ({
     name,
     transport: entry.transport.type,
     protocolEra: entry.protocol.era,
     protocolVersion: entry.protocol.version,
-    client: entry.source.client,
+    // A lock a later version wrote may name a client control planes up to 0.6.3 refuse; it is read as `generic`.
+    client: lockClient(entry.source.client),
     sourceFile: entry.source.file,
     serverInfo: entry.serverInfo,
     digest: entry.digest,
@@ -229,7 +239,7 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     servers,
     // The error, not the server's stderr: stderr is where a server prints its tokens and paths, and
     // this leaves the machine. The full reason is still printed locally.
-    unreachable: result.unreachable.map((failure) => ({ server: failure.server, reason: failure.reason.split("\n  server stderr:")[0] ?? failure.reason })),
+    unreachable: serverFailures.map((failure) => ({ server: failure.server, reason: failure.reason.split("\n  server stderr:")[0] ?? failure.reason })),
   };
 
   /*
