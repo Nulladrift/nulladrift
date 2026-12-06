@@ -69,7 +69,7 @@ export async function npmPlugin(source: NpmSource, options: { timeoutMs: number;
 
   let document: { version?: unknown; dist?: { tarball?: unknown; integrity?: unknown; shasum?: unknown } };
   try {
-    const body = await download(`${registry}/${parsed.name.replace("/", "%2F")}/${encodeURIComponent(wanted)}`, { ...http, maxBytes: MAX_DOCUMENT_BYTES, headers: { accept: "application/json" } });
+    const body = await download(`${registry}/${parsed.name.replaceAll("/", "%2F")}/${encodeURIComponent(wanted)}`, { ...http, maxBytes: MAX_DOCUMENT_BYTES, headers: { accept: "application/json" } });
     document = JSON.parse(body.toString("utf8")) as typeof document;
   } catch (error) {
     if (error instanceof DownloadError) throw error;

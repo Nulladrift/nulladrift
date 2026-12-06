@@ -56,8 +56,18 @@ export const PLUGIN_CODE_PATHS: readonly string[] = [
 /** Paths whose contents reach the model. */
 export const PLUGIN_CONTEXT_PATHS: readonly string[] = ["skills/", "commands/", "agents/", "output-styles/", "SKILL.md"];
 
-/** A skill's own scripts, wherever the skill is: `skills/<name>/scripts/...`, run when the model runs them. */
-const SKILL_SCRIPT = /(?:^|\/)skills\/(?:[^/]+\/)+scripts\//;
+/**
+ * A skill's own scripts, wherever the skill is: `skills/<name>/scripts/...`, run when the model runs
+ * them. By segments rather than a regular expression, so a long path costs one pass over it.
+ */
+function skillScript(path: string): boolean {
+  const parts = path.split("/");
+  const skills = parts.indexOf("skills");
+  if (skills < 0) return false;
+  // A `scripts` folder at least one folder below `skills/`, holding the file.
+  const scripts = parts.indexOf("scripts", skills + 2);
+  return scripts > 0 && scripts < parts.length - 1;
+}
 /** A bundled MCP server, which is extracted and started. */
 const MCP_BUNDLE = /\.(?:mcpb|dxt)$/i;
 /** A skill anywhere: a manifest's `skills` key adds folders beside `skills/`, and each holds SKILL.md files. */
@@ -69,7 +79,7 @@ function matches(path: string, patterns: readonly string[]): boolean {
 
 /** What the file at this path inside a plugin does. The path uses `/` and has no leading `./`. */
 export function pluginFileRole(path: string): PluginFileRole {
-  if (matches(path, PLUGIN_CODE_PATHS) || SKILL_SCRIPT.test(path) || MCP_BUNDLE.test(path)) return "code";
+  if (matches(path, PLUGIN_CODE_PATHS) || skillScript(path) || MCP_BUNDLE.test(path)) return "code";
   if (matches(path, PLUGIN_CONTEXT_PATHS) || SKILL_FILE.test(path)) return "context";
   return "other";
 }
