@@ -504,16 +504,27 @@ to the lock. On GitHub, in `.github/CODEOWNERS`:
 
 ```text
 # Approving a change to what the agents can reach
-mcp.lock                  @acme/mcp-approvers
+mcp.lock                         @acme/mcp-approvers
+# Skills and instructions committed here, and the settings that enable plugins
+/.claude/skills/                 @acme/mcp-approvers
+/.agents/skills/                 @acme/mcp-approvers
+/.github/skills/                 @acme/mcp-approvers
+/.claude/settings.json           @acme/mcp-approvers
+/.github/copilot/settings.json   @acme/mcp-approvers
+AGENTS.md                        @acme/mcp-approvers
+CLAUDE.md                        @acme/mcp-approvers
 # ...and the files that decide whether that check runs at all
-/.github/workflows/       @acme/mcp-approvers
-/.github/CODEOWNERS       @acme/mcp-approvers
+/.github/workflows/              @acme/mcp-approvers
+/.github/CODEOWNERS              @acme/mcp-approvers
 ```
 
 Then turn on "Require review from Code Owners" in the branch's ruleset or protection rule. A bare
-`mcp.lock` matches every lockfile in the repository, so a monorepo needs one line. The last two
-lines matter: without them, a pull request could change who reviews the lock, or stop the check
-from running.
+`mcp.lock` matches every lockfile in the repository, so a monorepo needs one line. Skills and
+instruction files in the repository are not pinned: a reviewed pull request already covers them,
+and these lines make sure the right person reviews it. The settings files are listed because
+enabling a plugin from outside the repository is a one-line edit to them. The last two lines
+matter: without them, a pull request could change who reviews the lock, or stop the check from
+running.
 
 | Host | Same thing |
 | --- | --- |
@@ -800,6 +811,90 @@ variable names, never a value; one shaped like a token is refused. A profile who
 set where `check` runs leaves the audit incomplete (exit 2), the same as an unset `${VAR}`. Profiles
 stay out of `policy export`, which already names the server, and out of `push` for now.
 
+### Plugins from outside the repository
+
+A project can turn on a plugin with one line in `.claude/settings.json`. Claude Code, Copilot CLI
+and its cloud agent then fetch the plugin from a marketplace that lives somewhere else, and that
+plugin can carry skills, commands, agents, hooks that run on events, and MCP servers. Nothing in
+the repository changes when the marketplace does.
+
+**What is read.** `enabledPlugins` (`"name@marketplace": true`) and `extraKnownMarketplaces` in the
+project's `.claude/settings.json` and `.github/copilot/settings.json`. Never
+`settings.local.json` and never anybody's user settings, for the reason user-level MCP configs
+are left out. A marketplace a client knows without being told is resolved from a short table:
+Claude Code's `claude-plugins-official` (`anthropics/claude-plugins-official`) and Copilot's
+`awesome-copilot` (`github/awesome-copilot`). Any other marketplace has to be declared in the
+project's settings.
+
+**What is pinned.** Each enabled plugin is a subject of its own, `plugin:<name>@<marketplace>`,
+holding the sha256 of every file in it, the marketplace's entry for it (as
+`marketplace-entry.json`, since an entry can add hooks and skills), and where the files came from:
+
+```json
+"plugin:formatter@acme-tools": {
+  "kind": "plugin",
+  "source": { "client": "claude-code", "file": ".claude/settings.json", "scope": "project" },
+  "marketplace": { "source": { "source": "github", "repo": "acme/tools", "ref": "main" }, "commit": "9c1e…" },
+  "origin": { "type": "github", "repo": "acme/formatter", "requested": "v2.0.0", "commit": "a1b2…" },
+  "version": "2.0.0",
+  "files": {
+    ".claude-plugin/plugin.json": "sha256:…",
+    "hooks/hooks.json": "sha256:…",
+    "marketplace-entry.json": "sha256:…",
+    "skills/format/SKILL.md": "sha256:…"
+  },
+  "digest": "sha256:…"
+}
+```
+
+Hashes, not the text: committing the files would copy other people's plugins into your
+repository. The digest covers `files` only, so a commit that moves while every file stays the
+same is not drift. A git source is fetched shallow into a scratch repository and read blob by blob,
+never checked out: no hook runs, no submodule is fetched (one is pinned by the commit it points
+at, and reported), no LFS content is downloaded, and a symbolic link is hashed as the text of its
+target and never followed. npm sources are the registry's tarball for an exact version, checked
+against its `dist.integrity`; archives are checked against the `sha256` their entry gives. Text is
+hashed with CRLF read as LF. A token for a private repository comes from `GITHUB_TOKEN` or
+`GH_TOKEN` (github.com) or `GITLAB_TOKEN` (gitlab.com) and is sent only to that host; your own git
+credential helpers and SSH keys work as well. Nothing about a credential is written to the lock.
+
+**How drift reads.** Each change names the file:
+
+```
+  high   plugin:formatter@acme-tools › skills/format/SKILL.md  plugin.context.changed
+      skills/format/SKILL.md changed, and it reaches the model; compare https://github.com/acme/formatter/compare/a1b2c3d4e5f6...e4f5a6b7c8d9
+```
+
+| Kind | Severity | When |
+| --- | --- | --- |
+| `plugin.added` | medium | Enabled in settings, not in the lock |
+| `plugin.removed` | low | In the lock, no longer enabled |
+| `plugin.source.changed` | high | The marketplace or the plugin's source points somewhere else |
+| `plugin.context.changed` | high | A skill, command, agent or output style was added or changed |
+| `plugin.code.changed` | high | A hook, MCP or LSP definition, monitor, `bin/` file, skill script or manifest was added or changed |
+| `plugin.file.changed` | low | Any other file was added or changed, or any file was removed |
+
+Severity ranks; every kind fails `check`. When both commits are on GitHub, the change links the
+comparison; for npm it gives the `npm diff` command. Passages in a skill, command or agent that
+read as instructions to the model are shown at `init` and, when the file changes, at `check`, the
+way tool descriptions are. They never change the exit code.
+
+**What cannot be pinned.** A `command` source, which a client runs on every machine to produce the
+plugin, is never run here, and a marketplace or directory on a path outside the repository is on
+one machine. Both leave the audit incomplete (exit 2), like an unreachable server, unless you
+acknowledge them the same way: `--allow-unreachable`, with the plugin recorded in `unaudited` by
+`init --allow-unreachable` or by accepting it in `review`. An npm source that asks for a range is
+the same: name an exact version in the marketplace entry. A plugin enabled in settings that the
+lock does not pin is `plugin.added`, so the first `check` after upgrading fails in a repository
+that already enables plugins, until `review` pins them.
+
+**Version 3.** A lock that pins a plugin is written as `lockfileVersion: 3`, and `init` and
+`review` say so the first time: "This lock pins plugins and needs nulladrift 0.21.0 or later.
+Raise the version your CI runs as well." An older CLI refuses a version 3 lock and says to
+upgrade, rather than passing it while ignoring its plugins. A lock without plugins stays at
+version 2. `push` sends MCP servers only until the control plane reads plugins, and `policy
+export`, `run` and `deniedCapabilities` apply to MCP servers only.
+
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:
 [examples/mcp.lock](examples/mcp.lock).
@@ -808,9 +903,9 @@ Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 
 | Code | Meaning |
 | ---- | ------- |
-| `0`  | Every server matched the lock. |
-| `1`  | At least one server drifted. |
-| `2`  | The audit could not be completed: a server was unreachable, or the config or lockfile could not be read. |
+| `0`  | Every server and plugin matched the lock. |
+| `1`  | At least one server or plugin drifted. |
+| `2`  | The audit could not be completed: a server was unreachable, a plugin could not be pinned, or the config or lockfile could not be read. |
 
 If one server drifts and another is unreachable, the exit code is `2`. An incomplete audit
 cannot claim that the drift it found is the only drift there is. Both appear in the output,

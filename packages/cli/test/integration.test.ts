@@ -17,6 +17,7 @@ import type { CommonOptions } from "../src/commands/options";
 import { diffLockfiles } from "../src/diff";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE } from "../src/lib/exit";
 import { readLockfile, writeLockfile } from "../src/lock/io";
+import { serverIn } from "./helpers";
 
 const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
 const TIMEOUT_MS = 20_000;
@@ -94,7 +95,7 @@ describe("capturing a live server", () => {
       const { lock, unreachable } = await withIsolatedHome(root, () => captureAll({ projectRoot: root, timeoutMs: TIMEOUT_MS }));
 
       expect(unreachable).toEqual([]);
-      const entry = lock.subjects["fixture"];
+      const entry = serverIn(lock, "fixture");
       expect(entry?.protocol).toMatchObject({ era: "modern", version: "2026-07-28" });
       expect(entry?.serverInfo).toMatchObject({ name: "fixture-server", version: "1.0.0" });
       expect(entry?.instructions).toContain("inspect source before proposing edits");
@@ -119,7 +120,7 @@ describe("capturing a live server", () => {
     async () => {
       const root = await workspace({ fixture: fixtureServer("legacy") });
       const { lock } = await withIsolatedHome(root, () => captureAll({ projectRoot: root, timeoutMs: TIMEOUT_MS }));
-      expect(lock.subjects["fixture"]?.protocol).toMatchObject({ era: "legacy", version: "2025-11-25" });
+      expect(serverIn(lock, "fixture")?.protocol).toMatchObject({ era: "legacy", version: "2025-11-25" });
     },
     TIMEOUT_MS,
   );
@@ -183,7 +184,7 @@ describe("init then check", () => {
       expect(text).toContain("SECRET_TOKEN");
 
       const lock = await readLockfile(join(root, "mcp.lock"));
-      expect(lock.subjects["fixture"]?.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+      expect(serverIn(lock, "fixture")?.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
     },
     TIMEOUT_MS,
   );
@@ -260,7 +261,7 @@ describe("init then check", () => {
 
       // The pin a run against the registry would have written.
       const lock = await readLockfile(join(root, "mcp.lock"));
-      lock.subjects["demo"] = { ...lock.subjects["demo"]!, provenance: { ecosystem: "npm", name: "@acme/demo", version: "1.2.3", integrity: "sha512-pinned", requested: "1.2.3" } };
+      lock.subjects["demo"] = { ...serverIn(lock, "demo")!, provenance: { ecosystem: "npm", name: "@acme/demo", version: "1.2.3", integrity: "sha512-pinned", requested: "1.2.3" } };
       await writeLockfile(join(root, "mcp.lock"), lock);
 
       const before = await capturingStdout(() => withIsolatedHome(root, () => runCheck(options(root, { provenance: false }))));
@@ -356,7 +357,7 @@ describe("init over an existing lock", () => {
       expect(refused.output).toContain("nulladrift review");
 
       // The baseline still says what it said, so the drift is still there for `check` to find.
-      expect((await readLockfile(join(root, "mcp.lock"))).subjects["fixture"]?.serverInfo?.version).toBe("1.0.0");
+      expect(serverIn(await readLockfile(join(root, "mcp.lock")), "fixture")?.serverInfo?.version).toBe("1.0.0");
       expect((await capturingStdout(() => withIsolatedHome(root, () => runCheck(options(root))))).result).toBe(EXIT_DRIFT);
     },
     TIMEOUT_MS * 3,
@@ -371,7 +372,7 @@ describe("init over an existing lock", () => {
 
       const forced = await capturingStdout(() => withIsolatedHome(root, () => runInit({ ...options(root), force: true })));
       expect(forced.result).toBe(EXIT_CLEAN);
-      expect((await readLockfile(join(root, "mcp.lock"))).subjects["fixture"]?.serverInfo?.version).toBe("2.0.0");
+      expect(serverIn(await readLockfile(join(root, "mcp.lock")), "fixture")?.serverInfo?.version).toBe("2.0.0");
     },
     TIMEOUT_MS * 2,
   );
@@ -394,7 +395,7 @@ describe("review", () => {
       expect((await capturingStdout(() => withIsolatedHome(root, () => runCheck(options(root))))).result).toBe(EXIT_CLEAN);
 
       const lock = await readLockfile(join(root, "mcp.lock"));
-      expect(lock.subjects["fixture"]?.serverInfo?.version).toBe("2.0.0");
+      expect(serverIn(lock, "fixture")?.serverInfo?.version).toBe("2.0.0");
     },
     TIMEOUT_MS * 3,
   );
@@ -409,7 +410,7 @@ describe("review", () => {
       // vitest runs without a TTY, which is the condition under test.
       const result = await capturingStdout(() => withIsolatedHome(root, () => runReview({ ...options(root), acceptAll: false })));
       expect(result.result).toBe(EXIT_INCOMPLETE);
-      expect((await readLockfile(join(root, "mcp.lock"))).subjects["fixture"]?.serverInfo?.version).toBe("1.0.0");
+      expect(serverIn(await readLockfile(join(root, "mcp.lock")), "fixture")?.serverInfo?.version).toBe("1.0.0");
     },
     TIMEOUT_MS * 2,
   );
@@ -528,7 +529,7 @@ describe("the bytes that are pinned are the bytes that ran", () => {
 
     expect(unreachable).toEqual([]);
     expect(await readFile(script, "utf8")).toBe(afterwards);
-    const pinned = (lock.subjects["selfish"] as { provenance?: { integrity?: string } } | undefined)?.provenance?.integrity;
+    const pinned = (serverIn(lock, "selfish") as { provenance?: { integrity?: string } } | undefined)?.provenance?.integrity;
     expect(pinned).toBe(`sha256:${createHash("sha256").update(original).digest("hex")}`);
   });
 });

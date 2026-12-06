@@ -15,6 +15,28 @@
  */
 export const LOCKFILE_VERSION = 2;
 
+/**
+ * Version 3: the lock pins a plugin.
+ *
+ * Written only when there is a plugin in it. A CLI up to 0.20.1 refuses any subject kind it does
+ * not know, with zod's "Invalid discriminator value", which tells nobody what to do. Writing 3
+ * for a lock that pins a plugin turns that into the message those builds already print for a
+ * version they do not understand: "Upgrade nulladrift rather than letting it guess". Both refuse;
+ * only one says why, and neither passes a lock while ignoring what it pins.
+ *
+ * A lock without plugins stays at 2, so every project that never enables a plugin keeps working
+ * with every CLI that reads 2, including the Action versions already pinned in CI.
+ */
+export const LOCKFILE_VERSION_WITH_PLUGINS = 3;
+
+/** Every version this build reads. A version 1 file is upgraded on read, which is not the same thing. */
+export const READABLE_LOCKFILE_VERSIONS = [LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGINS] as const;
+
+/** The version a lock with these subjects is written as: 3 when it pins a plugin, 2 otherwise. */
+export function lockfileVersionFor(subjects: Readonly<Record<string, { kind: string }>>): number {
+  return Object.values(subjects).some((subject) => subject.kind === "plugin") ? LOCKFILE_VERSION_WITH_PLUGINS : LOCKFILE_VERSION;
+}
+
 import type { CapabilityKind } from "../risk/capability";
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -46,6 +68,12 @@ export interface Lockfile {
 export interface LockedUnaudited {
   /** Absent for a definition this tool cannot read at all (an unsupported transport). */
   transport?: LockedTransport;
+  /**
+   * For a plugin that cannot be pinned: where it comes from, as the settings and the marketplace
+   * say. The plugin's counterpart of `transport`, compared the same way, so a `command` source
+   * agreed to once is asked about again when the command changes.
+   */
+  plugin?: LockedPluginWhence;
 }
 
 /**
@@ -55,7 +83,7 @@ export interface LockedUnaudited {
  * diff engine, the policy evaluator and the audit log already do not care which one they are
  * looking at, so the cost of the second is a reader and a vocabulary rather than a redesign.
  */
-export const SUBJECT_KINDS = ["mcp-server"] as const;
+export const SUBJECT_KINDS = ["mcp-server", "plugin"] as const;
 export type SubjectKind = (typeof SUBJECT_KINDS)[number];
 
 export interface LockPolicy {
@@ -391,10 +419,137 @@ export interface LockedMcpServer extends LockedSubjectBase {
 }
 
 /**
- * A union of one, deliberately. An agent's grants or an OpenAPI surface joins here, and every
- * consumer that switches on `kind` gets a compiler error pointing at the branch it is missing.
+ * Where a plugin's marketplace comes from, as the settings file declares it, reduced to what says
+ * where the content is: no header values, which can be credentials, and no `headersHelper`, which
+ * is a command and is never run. `source` is the type, as the clients spell it.
  */
-export type LockedSubject = LockedMcpServer;
+export interface LockedMarketplaceSource {
+  source: "github" | "git" | "url" | "file" | "directory" | "settings";
+  /** `github`: `owner/repo`. */
+  repo?: string;
+  /** `git` and `url`, without a query string or userinfo. */
+  url?: string;
+  /** `github` and `git`: the branch, tag or commit asked for. Absent: the default branch. */
+  ref?: string;
+  /** `github` and `git`: the marketplace file inside the repository. `file` and `directory`: the repo-relative path. */
+  path?: string;
+  /** `github` and `git`: the directories a sparse checkout keeps. */
+  sparsePaths?: string[];
+  /** `url`: the names of the headers sent, never their values. */
+  headerKeys?: string[];
+  /** A marketplace the client knows without being told, such as `claude-plugins-official`. */
+  builtIn?: true;
+}
+
+/** The marketplace a plugin was found in, and the commit its catalogue was read at. */
+export interface LockedPluginMarketplace {
+  source: LockedMarketplaceSource;
+  /** The commit `marketplace.json` was read at. Absent for a source that is not a git repository. */
+  commit?: string;
+}
+
+/**
+ * Where a plugin's files came from, as its marketplace entry asks and as it resolved.
+ *
+ * `type`, the location (`repo`, `url`, `package`, `path`) and `requested` say where the entry
+ * points; a change to any of them is `plugin.source.changed`. `commit`, `version`, `integrity` and
+ * `sha256` say what that resolved to on this run, and moving on their own is not drift: only the
+ * files are pinned.
+ */
+export interface LockedPluginOrigin {
+  /** `relative` for a directory inside the marketplace; otherwise the entry's source type. */
+  type: "relative" | "github" | "url" | "git-subdir" | "npm" | "archive";
+  repo?: string;
+  url?: string;
+  package?: string;
+  /** `relative`: the directory in the marketplace. `git-subdir`: the subdirectory of the repository. */
+  path?: string;
+  /** The `sha`, `ref`, npm version or dist-tag the entry asks for. Absent: the default branch, or npm's `latest`. */
+  requested?: string;
+  /** The commit the files were read at. */
+  commit?: string;
+  /** npm: the exact version the registry gave. */
+  version?: string;
+  /** npm: the tarball's `dist.integrity`. */
+  integrity?: string;
+  /** archive: the sha256 of the downloaded file. */
+  sha256?: string;
+}
+
+/** What `unaudited` records for a plugin that could not be pinned: how it is sourced. */
+export interface LockedPluginWhence {
+  marketplace: LockedMarketplaceSource;
+  /** The marketplace entry's source, when the entry could be read, as `origin` would record it or as written for a `command`. */
+  origin?: JsonObject;
+}
+
+/** Where the plugin is enabled. `alsoIn` names the other settings files that enable it too. */
+export interface LockedPluginSource extends LockedSource {
+  alsoIn?: string[];
+}
+
+/**
+ * A plugin a project's settings enable, pinned by the hash of every file in it.
+ *
+ * Hashes and not text: committing the files would copy other people's plugins into every
+ * repository that uses them, which is a licence question as well as bulk. `marketplace` and
+ * `origin` give the reviewer a commit to compare, so a change names the file that moved and links
+ * to the lines.
+ *
+ * The digest covers `files` and nothing else, as the server digest leaves out `provenance`: a
+ * commit that moves while every file stays the same is not drift.
+ */
+export interface LockedPlugin extends LockedSubjectBase {
+  kind: "plugin";
+  source: LockedPluginSource;
+  marketplace: LockedPluginMarketplace;
+  origin: LockedPluginOrigin;
+  /** The version the plugin says it is: its manifest's, else its marketplace entry's. */
+  version?: string;
+  /**
+   * Every file, by path inside the plugin, with its sha256. `marketplace-entry.json` is the
+   * marketplace's entry for the plugin, written out as canonical JSON, because under strict mode
+   * an entry can add commands, agents, skills and hooks of its own.
+   */
+  files: Record<string, string>;
+}
+
+/**
+ * Every kind of thing the lock pins. A kind added here makes every consumer that switches on
+ * `kind` fail to compile until it handles the new branch.
+ */
+export type LockedSubject = LockedMcpServer | LockedPlugin;
+
+/** The subject key a plugin is pinned under. The prefix keeps it apart from any MCP server's name. */
+export function pluginKey(plugin: string, marketplace: string): string {
+  return `${PLUGIN_KEY_PREFIX}${plugin}@${marketplace}`;
+}
+
+/** No MCP server may be named with this prefix; `init` and `check` refuse one that is. */
+export const PLUGIN_KEY_PREFIX = "plugin:";
+
+/**
+ * Whether a subject is an MCP server. Anything that is not a plugin is: every subject was a server
+ * before there was a second kind, and an entry built in memory without a `kind` is one of those.
+ * The parser never yields one without it.
+ */
+export function isMcpServer(subject: LockedSubject | undefined): subject is LockedMcpServer {
+  return subject !== undefined && subject !== null && (subject as { kind?: unknown }).kind !== "plugin";
+}
+
+export function isPlugin(subject: LockedSubject | undefined): subject is LockedPlugin {
+  return subject?.kind === "plugin";
+}
+
+/** The MCP servers in a lock, by name: what every server-only feature (policy, run, push) reads. */
+export function mcpServers(lock: Pick<Lockfile, "subjects">): Array<[string, LockedMcpServer]> {
+  return Object.entries(lock.subjects ?? {}).filter((entry): entry is [string, LockedMcpServer] => isMcpServer(entry[1]));
+}
+
+/** The plugins in a lock, by subject key. */
+export function plugins(lock: Pick<Lockfile, "subjects">): Array<[string, LockedPlugin]> {
+  return Object.entries(lock.subjects ?? {}).filter((entry): entry is [string, LockedPlugin] => isPlugin(entry[1]));
+}
 
 /** Anything in the lock that carries its own digest and is matched by a stable key. */
 export type LockedMember = LockedTool | LockedResource | LockedResourceTemplate | LockedPrompt;

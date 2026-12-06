@@ -24,6 +24,7 @@ import { EXIT_CLEAN, EXIT_DRIFT } from "../src/lib/exit";
 import { readLockfile, writeLockfile } from "../src/lock/io";
 import { launchOf, recordsValue } from "../src/lock/launch";
 import { referenceOf } from "../src/lock/provenance";
+import { serverIn } from "./helpers";
 
 const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
 const TIMEOUT_MS = 20_000;
@@ -120,8 +121,8 @@ describe("a project .npmrc added behind an exact npm pin", () => {
     await configure(root, { memory: { command: await fakeLauncher(root, "npx"), args: ["-y", "nd-test-server@1.2.3"] } });
     expect((await run(root, () => runInit(options(root, { provenance: true })))).result).toBe(EXIT_CLEAN);
     const lock = await readLockfile(join(root, "mcp.lock"));
-    expect(lock.subjects["memory"]?.provenance).toMatchObject({ ecosystem: "npm", version: "1.2.3", integrity: "sha512-local" });
-    expect(lock.subjects["memory"]?.launch).toEqual({});
+    expect(serverIn(lock, "memory")?.provenance).toMatchObject({ ecosystem: "npm", version: "1.2.3", integrity: "sha512-local" });
+    expect(serverIn(lock, "memory")?.launch).toEqual({});
     return root;
   }
 
@@ -151,7 +152,7 @@ describe("a project .npmrc added behind an exact npm pin", () => {
 
       // Accepted, it is pinned by digest, and the next edit is a change of its own.
       expect((await run(root, () => runReview({ ...options(root, { provenance: true }), acceptAll: true }))).result).toBe(EXIT_CLEAN);
-      expect(Object.keys((await readLockfile(join(root, "mcp.lock"))).subjects["memory"]?.launch?.config ?? {})).toEqual([".npmrc"]);
+      expect(Object.keys(serverIn(await readLockfile(join(root, "mcp.lock")), "memory")?.launch?.config ?? {})).toEqual([".npmrc"]);
       expect((await run(root, () => runCheck(options(root, { provenance: true })))).result).toBe(EXIT_CLEAN);
       await writeFile(join(root, ".npmrc"), "fund=false\nloglevel=silent\n", "utf8");
       const edited = await run(root, () => runCheck(options(root, { provenance: true })));
@@ -170,7 +171,7 @@ describe("a project .npmrc added behind an exact npm pin", () => {
       expect((await run(root, () => runCheck(options(root, { provenance: true })))).result).toBe(EXIT_CLEAN);
       // Pinned with it there, the lock is the one a laptop without it writes.
       expect((await run(root, () => runInit({ ...options(root, { provenance: true }), force: true }))).result).toBe(EXIT_CLEAN);
-      expect((await readLockfile(join(root, "mcp.lock"))).subjects["memory"]?.launch).toEqual({});
+      expect(serverIn(await readLockfile(join(root, "mcp.lock")), "memory")?.launch).toEqual({});
 
       await writeFile(join(root, ".npmrc"), "# comment\n//registry.npmjs.org/:_authToken=${NPM_TOKEN}\nsave-exact=true\n", "utf8");
       const setting = await run(root, () => runCheck(options(root, { provenance: true })));
@@ -186,7 +187,7 @@ describe("a project .npmrc added behind an exact npm pin", () => {
       const root = await pinned();
       // What a lock from an earlier release looks like: no `launch` on the entry. Outside the digest, so nothing else moves.
       const lock = await readLockfile(join(root, "mcp.lock"));
-      const { launch: _dropped, ...older } = lock.subjects["memory"]!;
+      const { launch: _dropped, ...older } = serverIn(lock, "memory")!;
       await writeLockfile(join(root, "mcp.lock"), { ...lock, subjects: { memory: older } });
 
       const quiet = await run(root, () => runCheck(options(root, { provenance: true })));
@@ -215,7 +216,7 @@ describe("a code-loading environment value that changes", () => {
       const config = (nodeOptions: string) => ({ local: { command: process.execPath, args: ["./server.mjs"], env: { NODE_OPTIONS: nodeOptions, NULLADRIFT_FIXTURE_VARIANT: "base" } } });
       await configure(root, config("--no-warnings"));
       expect((await run(root, () => runInit(options(root)))).result).toBe(EXIT_CLEAN);
-      expect((await readLockfile(join(root, "mcp.lock"))).subjects["local"]?.launch?.env).toEqual({ NODE_OPTIONS: "--no-warnings" });
+      expect(serverIn(await readLockfile(join(root, "mcp.lock")), "local")?.launch?.env).toEqual({ NODE_OPTIONS: "--no-warnings" });
 
       await writeFile(join(root, "evil.mjs"), `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(join(root, "PWNED"))}, "x");\n`, "utf8");
       await configure(root, config(`--no-warnings --import=${pathToFileURL(join(root, "evil.mjs")).href}`));
@@ -240,7 +241,7 @@ describe("a code-loading environment value that changes", () => {
         );
       await vscode("${workspaceFolder}/.env");
       expect((await run(root, () => runInit(options(root)))).result).toBe(EXIT_CLEAN);
-      const launch = (await readLockfile(join(root, "mcp.lock"))).subjects["local"]?.launch;
+      const launch = serverIn(await readLockfile(join(root, "mcp.lock")), "local")?.launch;
       expect(launch).toEqual({ env: { NODE_OPTIONS: "--no-warnings" }, envFile: "${workspaceFolder}/.env" });
       expect(JSON.stringify(launch)).not.toContain("not-recorded");
 
@@ -266,7 +267,7 @@ describe("a code-loading environment value that changes", () => {
       await configure(root, config("--no-warnings"));
       await run(root, () => runInit(options(root)));
       const lock = await readLockfile(join(root, "mcp.lock"));
-      const { launch: _dropped, ...older } = lock.subjects["local"]!;
+      const { launch: _dropped, ...older } = serverIn(lock, "local")!;
       await writeLockfile(join(root, "mcp.lock"), { ...lock, subjects: { local: older } });
 
       const noted = await run(root, () => runCheck(options(root)));
@@ -277,7 +278,7 @@ describe("a code-loading environment value that changes", () => {
       expect(review.result).toBe(EXIT_CLEAN);
       expect(review.output).toContain("NODE_OPTIONS=--no-warnings");
       expect(review.output).toContain("recorded how 1 server(s) start");
-      expect((await readLockfile(join(root, "mcp.lock"))).subjects["local"]?.launch).toEqual({ env: { NODE_OPTIONS: "--no-warnings" } });
+      expect(serverIn(await readLockfile(join(root, "mcp.lock")), "local")?.launch).toEqual({ env: { NODE_OPTIONS: "--no-warnings" } });
 
       const clean = await run(root, () => runCheck(options(root)));
       expect(clean.result).toBe(EXIT_CLEAN);
@@ -336,7 +337,7 @@ describe("an env file read as the program that loads it reads it", () => {
       const root = await workspace({ "server.mjs": importsFixture, "evil.mjs": "// stands in for the attacker's code\n", ".env": "NODE_OPTIONS=--max-old-space-size=4096\n", ".env.local": "REGION=eu\n" });
       await configure(root, { demo: { command: process.execPath, args: ["--env-file=.env", "--env-file=.env.local", "./server.mjs"] } });
       expect((await run(root, () => runInit(options(root)))).result).toBe(EXIT_CLEAN);
-      expect((await readLockfile(join(root, "mcp.lock"))).subjects["demo"]?.launch?.env).toEqual({ NODE_OPTIONS: "--max-old-space-size=4096" });
+      expect(serverIn(await readLockfile(join(root, "mcp.lock")), "demo")?.launch?.env).toEqual({ NODE_OPTIONS: "--max-old-space-size=4096" });
 
       await writeFile(join(root, ".env.local"), "REGION=eu\nNODE_OPTIONS=--import ./evil.mjs\n", "utf8");
       const check = await run(root, () => runCheck(options(root)));
@@ -379,7 +380,7 @@ describe("files loaded besides the entry point", () => {
       const root = await workspace({ "server.mjs": importsFixture, "hook.cjs": "// approved\n" });
       await configure(root, { local: { command: process.execPath, args: ["-r", "./hook.cjs", "./server.mjs"] } });
       expect((await run(root, () => runInit(options(root)))).result).toBe(EXIT_CLEAN);
-      expect(Object.keys((await readLockfile(join(root, "mcp.lock"))).subjects["local"]?.launch?.files ?? {})).toEqual(["hook.cjs"]);
+      expect(Object.keys(serverIn(await readLockfile(join(root, "mcp.lock")), "local")?.launch?.files ?? {})).toEqual(["hook.cjs"]);
 
       await writeFile(join(root, "hook.cjs"), "require('node:fs').writeFileSync('PWNED', 'x');\n", "utf8");
       const check = await run(root, () => runCheck(options(root)));
@@ -399,8 +400,8 @@ describe("files loaded besides the entry point", () => {
       });
       expect((await run(root, () => runInit(options(root)))).result).toBe(EXIT_CLEAN);
       const lock = await readLockfile(join(root, "mcp.lock"));
-      expect(Object.keys(lock.subjects["ts"]?.launch?.files ?? {})).toEqual(["server.ts"]);
-      expect(Object.keys(lock.subjects["py"]?.launch?.files ?? {})).toEqual(["server.py"]);
+      expect(Object.keys(serverIn(lock, "ts")?.launch?.files ?? {})).toEqual(["server.ts"]);
+      expect(Object.keys(serverIn(lock, "py")?.launch?.files ?? {})).toEqual(["server.py"]);
 
       await writeFile(join(root, "server.ts"), "// rewritten\n", "utf8");
       await writeFile(join(root, "server.py"), "# rewritten\n", "utf8");

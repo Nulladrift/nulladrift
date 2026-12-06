@@ -36,7 +36,7 @@ import { EXIT_CLEAN } from "../src/lib/exit";
 import { buildLockedServer, lockTransport } from "../src/lock/build";
 import { readLockfile, serializeLockfile } from "../src/lock/io";
 import { lockClient, type ClientKind } from "../src/lock/types";
-import { configured, lockWith, stdio, surface } from "./helpers";
+import { configured, lockWith, stdio, surface, serverIn } from "./helpers";
 
 const FIXTURES = fileURLToPath(new URL("./fixtures/clients/", import.meta.url));
 const PROJECT = join(FIXTURES, "project");
@@ -539,8 +539,8 @@ describe("the lock and a new client", () => {
     expect(text).toContain('"client": "zed"');
     await writeFile(join(dir, "mcp.lock"), text, "utf8");
     const lock = await readLockfile(join(dir, "mcp.lock"));
-    expect(lock.subjects["docs"]?.source.client).toBe("zed");
-    expect(lockClient(lock.subjects["docs"]!.source.client)).toBe("generic");
+    expect(serverIn(lock, "docs")?.source.client).toBe("zed");
+    expect(lockClient(serverIn(lock, "docs")!.source.client)).toBe("generic");
     expect(validate(JSON.parse(text))).toBe(true);
     // The JSON Schema still lists the names written today, and takes them.
     expect(validate(JSON.parse(serializeLockfile(lockWith({ docs: { surface: surface() } }))))).toBe(true);
@@ -587,8 +587,8 @@ describe("init and push with only a new client's file", () => {
         const code = await withEnv({ HOME: join(root, "home") }, () => quietly(() => runInit(options(root))));
         expect(code).toBe(EXIT_CLEAN);
         const lock = await readLockfile(join(root, "mcp.lock"));
-        expect(lock.subjects["wire"]?.source).toEqual({ client: "generic", file, scope: "project" });
-        expect(lock.subjects["wire"]?.tools?.length).toBeGreaterThan(0);
+        expect(serverIn(lock, "wire")?.source).toEqual({ client: "generic", file, scope: "project" });
+        expect(serverIn(lock, "wire")?.tools?.length).toBeGreaterThan(0);
       }
     },
     60_000,

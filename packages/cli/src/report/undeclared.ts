@@ -1,5 +1,6 @@
 import { servedUndeclared, type UndeclaredList } from "@nulladrift/core";
 import type { Lockfile } from "../lock/types";
+import { mcpServers } from "../lock/types";
 
 /** A server that serves lists it does not declare; see `servedUndeclared`. */
 export interface UndeclaredServer {
@@ -9,7 +10,7 @@ export interface UndeclaredServer {
 
 /** Every such server in a lock, by name. */
 export function undeclaredServers(lock: Lockfile): UndeclaredServer[] {
-  return Object.entries(lock.subjects)
+  return mcpServers(lock)
     .flatMap(([server, entry]) => {
       const lists = servedUndeclared(entry);
       return lists.length > 0 ? [{ server, lists }] : [];

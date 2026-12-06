@@ -1,5 +1,5 @@
 /** `nulladrift init` -- discover servers, capture their surface, write the lock. */
-import { servedUndeclared, steeringSignals, surfaceCapabilities, surfaceText } from "@nulladrift/core";
+import { describeMarketplace, describeOrigin, originWhere, servedUndeclared, steeringSignals, surfaceCapabilities, surfaceText, type SteeringSignal } from "@nulladrift/core";
 import { describeSearch } from "../config/discover";
 import { lstat } from "node:fs/promises";
 import { captureAll, unauditedToRecord } from "../audit";
@@ -7,7 +7,9 @@ import { countRedacted } from "../lock/credentials";
 import { floatingLine } from "../report/floating";
 import { redactedLine } from "../report/redacted";
 import { undeclaredLine } from "../report/undeclared";
-import { writeLockfile } from "../lock/io";
+import { firstVersion3, VERSION_3_NOTICE, writeLockfile, writtenVersion } from "../lock/io";
+import { isMcpServer, isPlugin, type LockedPlugin } from "../lock/types";
+import { PLUGIN_SETTINGS_FILES } from "../plugins/settings";
 import { EXIT_CLEAN, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls, visibleLines } from "../lib/ui";
 import { maybeOfferTelemetry } from "./telemetry";
@@ -34,6 +36,30 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
+/**
+ * What a plugin's pin looks like at the moment it is approved: where it comes from, how many files,
+ * and any passage in a file that reaches the model which reads as an instruction to it.
+ */
+export function describePluginPin(name: string, entry: LockedPlugin, signals: Record<string, SteeringSignal[]>, gaps: readonly string[]): string[] {
+  const count = Object.keys(entry.files).length;
+  const lines = [`  ${green("✓")} ${bold(visibleControls(name))}  ${dim(`${count} file${count === 1 ? "" : "s"}${entry.version ? ` · version ${entry.version}` : ""}`)}`];
+  const commit = entry.origin.commit ?? entry.marketplace.commit;
+  const at = commit ? ` @ ${commit.slice(0, 12)}` : entry.origin.version ? ` @ ${entry.origin.version}` : "";
+  lines.push(`      ${dim(visibleControls(`${describeOrigin(originWhere(entry.origin))}${at} · via ${describeMarketplace(entry.marketplace.source)} · from ${entry.source.file}`))}`);
+  const fields = Object.entries(signals);
+  if (fields.length > 0) {
+    lines.push(`      ${yellow(`${fields.length} file(s) carry text read as instructions to the model, not documentation:`)}`);
+    for (const [path, found] of fields.slice(0, 4)) {
+      const more = found.length > 1 ? dim(` (+${found.length - 1} more here)`) : "";
+      lines.push(`        ${dim(visibleControls(`${elideMiddle(path, 52)}: ${truncate(found[0]?.quote ?? "", 72)}`))}${more}`);
+    }
+    if (fields.length > 4) lines.push(`        ${dim(`+${fields.length - 4} more file(s)`)}`);
+    lines.push(`        ${dim("A signal to read, not a verdict. It never fails a build.")}`);
+  }
+  for (const gap of gaps) lines.push(`      ${yellow(visibleControls(`not covered: ${gap}`))}`);
+  return lines;
+}
+
 export async function runInit(options: InitOptions): Promise<ExitCode> {
   /*
    * Checked before anything is captured: re-pinning is a decision about a file that already
@@ -56,6 +82,7 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     return EXIT_INCOMPLETE;
   }
 
+  const before = options.force ? await writtenVersion(options.lockPath) : undefined;
   const result = await captureAll({
     projectRoot: options.projectRoot,
     configFiles: options.configFiles,
@@ -64,13 +91,17 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     userConfigs: options.userConfigs,
   });
 
-  const names = Object.keys(result.lock.subjects);
-  if (names.length === 0 && result.unreachable.length === 0) {
+  const allNames = Object.keys(result.lock.subjects);
+  const names = allNames.filter((name) => isMcpServer(result.lock.subjects[name]));
+  const pluginNames = allNames.filter((name) => isPlugin(result.lock.subjects[name]));
+  if (allNames.length === 0 && result.unreachable.length === 0) {
+    const pluginFiles = new Set(result.plugins?.filesRead ?? []);
     process.stderr.write(
       [
-        "No MCP servers found.",
+        "No MCP servers or plugins found.",
         dim("Looked in:"),
         dim(describeSearch(result.discovery.searched, result.discovery.filesRead)),
+        ...PLUGIN_SETTINGS_FILES.map(({ file }) => dim(`  ${(pluginFiles.has(file) ? "read" : "absent").padEnd(6)}  ${file} (plugins)`)),
         dim("Nothing was written. `nulladrift check` needs a lockfile, so it will fail until a"),
         dim("config declaring at least one server exists."),
         "",
@@ -86,7 +117,7 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
    * built failed to start: the run reported "Pinned 0 server(s)", wrote the file, and told the
    * operator to commit it.
    */
-  const pinnedSomething = names.length > 0;
+  const pinnedSomething = allNames.length > 0;
   /*
    * With --allow-unreachable, what could not be audited is written down as agreed to, with how it
    * is reached, so `check` can tell the server somebody chose to leave out from one a pull request
@@ -95,9 +126,10 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
   const unaudited = options.allowUnreachable ? unauditedToRecord(result) : undefined;
   if (pinnedSomething) await writeLockfile(options.lockPath, unaudited ? { ...result.lock, unaudited } : result.lock);
 
+  const pinnedWhat = [names.length > 0 || pluginNames.length === 0 ? `${names.length} server(s)` : "", pluginNames.length > 0 ? `${pluginNames.length} plugin(s)` : ""].filter(Boolean).join(" and ");
   const lines: string[] = pinnedSomething
-    ? ["", bold(`Pinned ${names.length} server(s) to ${options.lockPath}:`), ""]
-    : ["", bold("Pinned nothing: no server answered."), ""];
+    ? ["", bold(`Pinned ${pinnedWhat} to ${options.lockPath}:`), ""]
+    : ["", bold("Pinned nothing: no server answered and no plugin could be pinned."), ""];
   /*
    * Under the server it is about, pinned or not, because this is the moment the version is being
    * agreed to. Left as it is, the next upstream release fails `check` with nothing in the
@@ -109,7 +141,8 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     return entry ? [`      ${yellow(floatingLine(entry))}`] : [];
   };
   for (const name of names) {
-    const entry = result.lock.subjects[name];
+    const subject = result.lock.subjects[name];
+    const entry = isMcpServer(subject) ? subject : undefined;
     const counts = [
       `${entry?.tools?.length ?? 0} tools`,
       `${entry?.resources?.length ?? 0} resources`,
@@ -174,6 +207,11 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     }
   }
 
+  for (const name of pluginNames) {
+    const entry = result.lock.subjects[name];
+    if (isPlugin(entry)) lines.push(...describePluginPin(name, entry, result.pluginSignals[name] ?? {}, result.pluginGaps[name] ?? []));
+  }
+
   // Pinned as far as it was read, and said so: the lock records it, and `check` will not call it clean.
   for (const partial of result.partial) {
     lines.push(`  ${yellow("◐")} ${bold(visibleControls(partial.server))}  ${dim("pinned as far as it could be read")}`);
@@ -207,6 +245,8 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
   for (const shadow of result.discovery.shadowed) {
     lines.push(dim(visibleControls(`  note: "${shadow.name}" is defined in both ${shadow.keptFrom} and ${shadow.alsoIn}; kept the first.`)));
   }
+
+  if (pinnedSomething && firstVersion3(before, result.lock.subjects)) lines.push("", yellow(VERSION_3_NOTICE));
 
   lines.push(
     "",

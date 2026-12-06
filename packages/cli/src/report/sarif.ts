@@ -87,6 +87,12 @@ const RULE_HELP: Partial<Record<ChangeKind, string>> = {
   "server.identity.changed": "The server reports a different identity or version than the one that was reviewed.",
   "server.artifact.changed":
     "The package, image or file behind this server is a different release than the one pinned. When the declared surface did not change, nothing else in the report describes what the new code does; read the release, not just this diff.",
+  "plugin.context.changed":
+    "A file in a plugin that reaches the model changed: a skill, a command, an agent's prompt or an output style. The lock holds the file's hash, not its text; follow the compare link in the message and read the change in full.",
+  "plugin.code.changed":
+    "A file in a plugin that runs changed: a hook, an MCP or LSP server definition, a monitor, an executable, a skill's script or the manifest that declares them. Hooks run on events without any skill being used.",
+  "plugin.source.changed":
+    "The settings or the marketplace now point this plugin somewhere else: another marketplace, repository, package or ref. Treat it as a different plugin under the same name.",
   "server.artifact.substituted":
     "The same published version now has different contents. Registries treat a version as immutable, so this means a mirror, proxy or registry served different bytes, or an image tag was repointed. Treat it as a supply-chain incident until shown otherwise.",
 };

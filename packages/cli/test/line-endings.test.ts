@@ -20,6 +20,7 @@ import type { CommonOptions } from "../src/commands/options";
 import { EXIT_CLEAN, EXIT_DRIFT } from "../src/lib/exit";
 import { hashRegularFile } from "../src/lock/files";
 import { readLockfile, writeLockfile } from "../src/lock/io";
+import { serverIn } from "./helpers";
 
 const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
 const TIMEOUT_MS = 20_000;
@@ -161,14 +162,14 @@ describe("a project checked out with CRLF", () => {
       expect((await run(root, () => runInit(options(root)))).result).toBe(EXIT_CLEAN);
       // The lock as an earlier release wrote it on this checkout: the bytes' hashes. Outside the digest.
       const lock = await readLockfile(join(root, "mcp.lock"));
-      const entry = lock.subjects["local"]!;
+      const entry = serverIn(lock, "local")!;
       const bytes = async (name: string) => sha256(await readFile(join(root, name)));
       lock.subjects["local"] = { ...entry, provenance: { ...entry.provenance!, integrity: await bytes("server.mjs") }, launch: { ...entry.launch, files: { "hook.cjs": await bytes("hook.cjs") } } };
       await writeLockfile(join(root, "mcp.lock"), lock);
 
       expect((await run(root, () => runCheck(options(root)))).result).toBe(EXIT_CLEAN);
       expect((await run(root, () => runReview({ ...options(root), acceptAll: true }))).result).toBe(EXIT_CLEAN);
-      const today = (await readLockfile(join(root, "mcp.lock"))).subjects["local"]!;
+      const today = serverIn(await readLockfile(join(root, "mcp.lock")), "local")!;
       expect(today.provenance?.integrity).toBe(sha256(importsFixture));
       expect(today.launch?.files).toEqual({ "hook.cjs": sha256("// approved\n// hook\n") });
       await convert(root, (text) => text);

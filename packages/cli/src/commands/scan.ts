@@ -23,6 +23,7 @@ import { VERSION } from "../lib/version";
 import { lockTransport } from "../lock/build";
 import { readLockfile } from "../lock/io";
 import type { LockedTransport } from "../lock/types";
+import { mcpServers } from "../lock/types";
 
 export interface ScanOptions {
   projectRoot: string;
@@ -65,7 +66,8 @@ export async function scanServers(options: Omit<ScanOptions, "format">): Promise
     const key = keyOf(transport);
     approvedByKey.set(key, [...(approvedByKey.get(key) ?? []), name]);
   };
-  for (const [name, subject] of Object.entries(lock.subjects)) approve(name, subject.transport);
+  // MCP servers only: a plugin is not started from any client's MCP config, so nothing here can match one.
+  for (const [name, subject] of mcpServers(lock)) approve(name, subject.transport);
   for (const [name, agreed] of Object.entries(lock.unaudited ?? {})) approve(name, agreed.transport);
 
   // Every location, user files included: they are what this command is for.

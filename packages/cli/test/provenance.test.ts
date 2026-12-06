@@ -25,7 +25,7 @@ import {
   type ArtifactReference,
 } from "../src/lock/provenance";
 import type { Lockfile, LockedProvenance } from "../src/lock/types";
-import { lockOfTools, makeTool } from "./helpers";
+import { lockOfTools, makeTool, serverIn } from "./helpers";
 
 const ROOT = "/work/project";
 const run = (command: string, ...args: string[]): ConfiguredStdio => ({ type: "stdio", command, args, env: {} });
@@ -331,7 +331,7 @@ describe("comparing what ran", () => {
   });
   function locked(provenance: LockedProvenance | undefined, description = "Sends a message."): Lockfile {
     const lock = lockOfTools([makeTool({ ...TOOL, description })]);
-    const entry = lock.subjects["example"]!;
+    const entry = serverIn(lock, "example")!;
     lock.subjects["example"] = provenance ? { ...entry, provenance } : entry;
     return lock;
   }

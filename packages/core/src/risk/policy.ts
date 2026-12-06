@@ -40,7 +40,9 @@ export function capabilityViolations(lock: Lockfile, denied: readonly Capability
   const forbidden = new Set<string>(denied);
   const found: CapabilityViolation[] = [];
 
+  // MCP servers only: a plugin's files are pinned by hash, and none of them is a tool schema to classify.
   for (const [server, subject] of Object.entries(lock?.subjects ?? {})) {
+    if (objectOr(subject).kind === "plugin") continue;
     for (const tool of objectsIn(objectOr(subject).tools)) {
       for (const capability of toolCapabilities(tool)) {
         if (!forbidden.has(capability.kind)) continue;

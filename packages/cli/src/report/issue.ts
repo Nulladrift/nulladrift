@@ -29,6 +29,7 @@ import { visibleControls } from "../lib/ui";
 import { fitted, repositoryOnHost, trimmed } from "./comment";
 import { renderMarkdownReport } from "./markdown";
 import type { AuditReport } from "./types";
+import { checkedLine } from "./subjects";
 
 export interface GithubIssueTarget {
   host: "github";
@@ -348,7 +349,7 @@ function changedNote(report: string): string {
 }
 
 function resolvedNote(input: IssueInput): string {
-  const servers = `${input.report.serversChecked} server${input.report.serversChecked === 1 ? "" : "s"}`;
+  const servers = (input.report.pluginsChecked ?? 0) > 0 ? checkedLine(input.report) : `${input.report.serversChecked} server${input.report.serversChecked === 1 ? "" : "s"}`;
   const skipped = input.report.unreachable.length;
   return [
     "### Resolved: the servers match the lock again",
