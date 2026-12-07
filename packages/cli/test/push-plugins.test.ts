@@ -272,7 +272,7 @@ describe("push with plugins", () => {
   );
 
   it(
-    "names a plugin's changes as it names a server's: the key, then the file",
+    "names a plugin's change by its key and file, set apart as check sets them, and a server's as before",
     async () => {
       await enable({ "formatter@acme-tools": true });
       answer = {
@@ -280,14 +280,18 @@ describe("push with plugins", () => {
         body: verdict({
           verdict: "drift",
           exitCode: 1,
-          changes: [{ kind: "plugin.context.changed", severity: "high", server: KEY, member: "skills/format/SKILL.md", summary: "skills/format/SKILL.md changed, and it reaches the model" }],
+          changes: [
+            { kind: "plugin.context.changed", severity: "high", server: KEY, member: "skills/format/SKILL.md", summary: "skills/format/SKILL.md changed, and it reaches the model" },
+            { kind: "tool.description.changed", severity: "medium", server: "wire", member: "read_file", summary: "description changed" },
+          ],
           plugins: { recorded: 1 },
         }),
       };
 
       const run = await captured(push);
       expect(run.result).toBe(EXIT_DRIFT);
-      expect(run.stdout).toContain(`● ${KEY}/skills/format/SKILL.md  skills/format/SKILL.md changed, and it reaches the model`);
+      expect(run.stdout).toContain(`● ${KEY} › skills/format/SKILL.md  skills/format/SKILL.md changed, and it reaches the model`);
+      expect(run.stdout).toContain("● wire/read_file  description changed");
     },
     TIMEOUT,
   );

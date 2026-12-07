@@ -64,7 +64,8 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   as it was. More than 500 plugins, more than 500 that could not be pinned, or a plugin key longer than
   300 characters is refused before anything is sent (exit 2). A plugin that could not be pinned is
   named on a `not pinned:` line beside the verdict, and one named with a source its client does not
-  install is said as a note, as `check` says it.
+  install is said as a note, as `check` says it. A plugin's change names its key and file as `check`
+  does, `plugin:formatter@acme-tools › skills/format/SKILL.md`; a server's is printed as before.
 
 ## [0.21.0] - 2026-12-06
 

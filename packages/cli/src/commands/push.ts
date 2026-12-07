@@ -14,6 +14,7 @@ import { bold, dim, green, red, visibleControls, yellow } from "../lib/ui";
 import { describeRefusal } from "../report/push-error";
 import { floatingDependenciesNotes, floatingNotes } from "../report/floating";
 import { redactedNotes } from "../report/redacted";
+import { isPluginName } from "../report/subjects";
 import { acquireBuildToken, acquireReadingToken, BUILD_TOKEN_HEADER, READING_TOKEN_HEADER, readingAudience, readingAudienceBase } from "../lib/build-token";
 import { VERSION } from "../lib/version";
 import { readingOrigin } from "../lib/origin";
@@ -421,7 +422,11 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
   if (identity) lines.push(`  ${identity}`);
 
   for (const change of verdict.changes) {
-    lines.push(`  ${change.severity === "high" ? red("●") : change.severity === "medium" ? yellow("●") : dim("●")} ${bold(shown(change.server))}${change.member ? dim(`/${shown(change.member)}`) : ""}  ${shown(change.summary)}`);
+    // A plugin's member is a file in it, set apart from the key as `check` sets it: after `/` the two read as one path.
+    const joiner = isPluginName(String(change.server ?? "")) ? " › " : "/";
+    lines.push(
+      `  ${change.severity === "high" ? red("●") : change.severity === "medium" ? yellow("●") : dim("●")} ${bold(shown(change.server))}${change.member ? dim(`${joiner}${shown(change.member)}`) : ""}  ${shown(change.summary)}`,
+    );
   }
   for (const reason of verdict.decision.reasons) {
     const label = reason.code === "outside_plan" ? yellow("note") : notEnforced ? yellow("would block") : red("blocked");
