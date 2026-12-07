@@ -75,6 +75,13 @@ describe("every other refusal", () => {
 
     expect(describeRefusal(402, body).planLimit).toBe(false);
   });
+
+  it("gives the envelope's code to the caller, and none for a body that is not one", () => {
+    const body = JSON.stringify({ error: { code: "empty_reading", message: "A reading has to contain at least one server or one failure" } });
+
+    expect(describeRefusal(422, body).code).toBe("empty_reading");
+    expect(describeRefusal(502, "<html><body>Bad Gateway</body></html>").code).toBeUndefined();
+  });
 });
 
 /*

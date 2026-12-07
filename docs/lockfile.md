@@ -697,6 +697,10 @@ unreachable server does. It is acknowledged the same way, in `unaudited`, by whe
 Under `--allow-unreachable`, such a plugin passes only while that record matches, so a changed
 command is asked about again.
 
+`push` sends each pinned plugin's entry exactly as it is here, in the reading's `plugins` list, and
+each plugin that could not be pinned, with its reason, in `unreachablePlugins`. Control plane 0.8.0
+or later records them; an older one drops both lists and `push` says so.
+
 ## Version 3: a lock that pins a plugin
 
 A lock is written as `lockfileVersion: 3` when it pins at least one plugin, and as 2 otherwise.
