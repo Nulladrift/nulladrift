@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.22.0] - 2026-12-07
+
 ### Added
 
 - **`init` and `check` pin the plugins Devin's and Codex's project files bring in from outside the
@@ -65,7 +69,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   fix. A commit from a CI variable longer than 100 characters is dropped, as a long project or
   branch from CI already was. A reading changes only where the control plane would have refused it,
   and nothing printed locally is cut.
-
 ## [0.21.0] - 2026-12-06
 
 ### Added
