@@ -141,4 +141,10 @@ describe("where a reading says it came from", () => {
     const root = await repository({ remote: "git@github.com:ridgeline/support-bot.git" });
     expect(readingOrigin(root, {}, { GITHUB_REPOSITORY: "", GITHUB_REF_NAME: " " })).toMatchObject({ project: "ridgeline/support-bot", ref: "main" });
   });
+
+  it("drops a CI commit longer than the control plane's 100 characters, as it drops a long project or branch", async () => {
+    const root = await repository();
+    expect(readingOrigin(root, {}, { GITHUB_SHA: "a".repeat(101) }).commit).toBe(SHA);
+    expect(readingOrigin(root, {}, { GITHUB_SHA: "a".repeat(100) }).commit).toBe("a".repeat(100));
+  });
 });

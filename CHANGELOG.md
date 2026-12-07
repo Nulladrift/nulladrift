@@ -50,6 +50,22 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   reports it as `server.dependencies.floating`, a note (a new rule id; not a change kind); the pull
   request comment lists it, collapsed, when it has something else to say.
 
+### Fixed
+
+- **`push` keeps what it sends within the control plane's limits, so one long string no longer
+  costs the whole reading.** A failure's reason was kept to 2,048 characters plus the count of what
+  was left out, and the control plane accepts 2,000; a failure is named by its server, or by the
+  path of a config file that could not be read, which for one named with `--config` outside the
+  project and the home directory is absolute, and the control plane accepts 200. Either got the
+  reading refused with a 400, every server in it unrecorded. What only labels a thing is now cut to
+  fit, ending in "…": a failure's name to 200 characters, its reason to 2,000 (still saying how much
+  was left out), and a server's source file to 500. What the control plane knows a thing by is
+  refused before anything is sent, by name (exit 2): a server named with more than 200 characters
+  or none, and a project named by a folder longer than 200 characters, for which `--project` is the
+  fix. A commit from a CI variable longer than 100 characters is dropped, as a long project or
+  branch from CI already was. A reading changes only where the control plane would have refused it,
+  and nothing printed locally is cut.
+
 ## [0.21.0] - 2026-12-06
 
 ### Added
