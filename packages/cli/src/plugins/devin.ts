@@ -126,11 +126,14 @@ function fromObject(object: Record<string, unknown>, written: unknown): Parsed {
     };
   }
   let identity: string | undefined;
+  // What is fetched: the entry as written, but with a GitHub `owner/repo.git` read as `owner/repo`, which is how the URL is built.
+  let fetchable = object;
   switch (type) {
     case "github": {
       const repo = str(object["repo"]);
       if (repo === undefined || !GITHUB_REPO.test(repo)) return { ok: false, reason: "has a github source with no owner/repo" };
       identity = trimRepo(repo).toLowerCase();
+      fetchable = { ...object, repo: trimRepo(repo) };
       break;
     }
     case "url": {
@@ -147,6 +150,7 @@ function fromObject(object: Record<string, unknown>, written: unknown): Parsed {
       const inside = path === undefined ? undefined : insidePath(path);
       if (inside === undefined) return { ok: false, reason: "has a git-subdir source with no path inside the repository" };
       identity = `${base}#${inside}`;
+      if (GITHUB_REPO.test(url!)) fetchable = { ...object, url: trimRepo(url!) };
       break;
     }
     default:
@@ -159,7 +163,7 @@ function fromObject(object: Record<string, unknown>, written: unknown): Parsed {
   if (sha !== undefined && ref !== undefined) {
     return { ok: true, key, requested: `sha ${sha} and ref ${ref}`, written, unpinnable: "sets both sha and ref, which Devin refuses: a sha pins and a ref floats, so they cannot both apply" };
   }
-  return { ok: true, key, requested: sha !== undefined ? `sha ${sha}` : ref !== undefined ? `ref ${ref}` : "", written, fetchable: object };
+  return { ok: true, key, requested: sha !== undefined ? `sha ${sha}` : ref !== undefined ? `ref ${ref}` : "", written, fetchable };
 }
 
 /** One entry of a `requiredPlugins` or `optionalPlugins` list, as Devin's docs define them. */

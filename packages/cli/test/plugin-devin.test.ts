@@ -108,6 +108,9 @@ describe("each entry form Devin documents", () => {
     expect(parseDevinEntry({ source: "github", repo: "acme/review-tools", ref: "v2" })).toMatchObject({ key: "plugin:review-tools@devin:acme/review-tools", requested: "ref v2" });
     expect(parseDevinEntry({ source: "url", url: "https://gitlab.com/acme/extra.git" })).toMatchObject({ key: "plugin:extra@devin:gitlab.com/acme/extra" });
     expect(parseDevinEntry({ source: "git-subdir", url: "https://gitlab.com/acme/plugins.git", path: "./plugins/review" })).toMatchObject({ key: "plugin:review@devin:gitlab.com/acme/plugins#plugins/review" });
+    // `owner/repo.git` is the same repository, fetched from github.com/owner/repo.git, not .git.git.
+    expect(parseDevinEntry("acme/review-tools.git")).toMatchObject({ key: "plugin:review-tools@devin:acme/review-tools", fetchable: { source: "github", repo: "acme/review-tools" } });
+    expect(parseDevinEntry("acme/plugins.git#plugins/review")).toMatchObject({ key: "plugin:review@devin:acme/plugins#plugins/review", fetchable: { url: "acme/plugins" } });
     expect(parseDevinEntry("acme/plugins#plugins/review")).toMatchObject({ key: "plugin:review@devin:acme/plugins#plugins/review", fetchable: { source: "git-subdir", url: "acme/plugins", path: "plugins/review" } });
     expect(parseDevinEntry({ source: "github", repo: "acme/x", sha: "a".repeat(40), ref: "main" })).toMatchObject({ unpinnable: expect.stringContaining("sets both sha and ref") });
     expect(parseDevinEntry({ source: "account-upload", bundleId: "bugzilla" })).toMatchObject({ key: "plugin:bugzilla@devin:account-upload", unpinnable: expect.stringContaining("uploaded to Devin") });
