@@ -12,6 +12,28 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Added
 
+- **`push` sends the plugins a project enables, which control plane 0.8.0 records.** `push` now
+  fetches plugins as `check` does and sends each pinned plugin's lock entry in a new `plugins` list
+  (`name`, `client`, `sourceFile`, `digest`, `surface`), and each plugin that could not be pinned in
+  `unreachablePlugins` with its reason, never as a server. A reason goes without an address's
+  userinfo, query or fragment, or a token in an issuer's format, and is cut to 2,000 characters;
+  the name it goes under, a key or a file, is cut to 300 with "…", and printed here in full. A
+  reading of plugins alone is sent rather than stopped as nothing to push, which now reads "No MCP
+  servers or plugins found". Control planes up to 0.7.0 drop both lists unread and still give their
+  verdict on the servers: `push` adds a note that the plugins were not recorded and need control
+  plane 0.8.0 or later, and says the same when such a control plane refuses a reading of plugins
+  alone as empty. Exit codes are unchanged. Both lists are sent, empty when a project has no plugins,
+  so the control plane can mark a project's last plugin removed; the servers' half of the reading is
+  as it was. More than 500 plugins, more than 500 that could not be pinned, or a plugin key longer than
+  300 characters is refused before anything is sent (exit 2). A plugin that could not be pinned is
+  named on a `not pinned:` line beside the verdict, and one named with a source its client does not
+  install is said as a note, as `check` says it. A plugin's change names its key and file as `check`
+  does, `plugin:formatter@acme-tools › skills/format/SKILL.md`; a server's is printed as before.
+
+## [0.22.0] - 2026-12-07
+
+### Added
+
 - **`init` and `check` pin the plugins Devin's and Codex's project files bring in from outside the
   repository.** `requiredPlugins` and `optionalPlugins` in `.devin/config.json` (every entry form
   Devin documents: `owner/repo`, a git URL, `owner/repo#path`, and `github`, `url` and `git-subdir`
@@ -49,23 +71,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   and `summary.floatingDependencies`, and `comment --report` reads them back; `check --sarif`
   reports it as `server.dependencies.floating`, a note (a new rule id; not a change kind); the pull
   request comment lists it, collapsed, when it has something else to say.
-- **`push` sends the plugins a project enables, which control plane 0.8.0 records.** `push` now
-  fetches plugins as `check` does and sends each pinned plugin's lock entry in a new `plugins` list
-  (`name`, `client`, `sourceFile`, `digest`, `surface`), and each plugin that could not be pinned in
-  `unreachablePlugins` with its reason, never as a server. A reason goes without an address's
-  userinfo, query or fragment, or a token in an issuer's format, and is cut to 2,000 characters;
-  the name it goes under, a key or a file, is cut to 300 with "…", and printed here in full. A
-  reading of plugins alone is sent rather than stopped as nothing to push, which now reads "No MCP
-  servers or plugins found". Control planes up to 0.7.0 drop both lists unread and still give their
-  verdict on the servers: `push` adds a note that the plugins were not recorded and need control
-  plane 0.8.0 or later, and says the same when such a control plane refuses a reading of plugins
-  alone as empty. Exit codes are unchanged. Both lists are sent, empty when a project has no plugins,
-  so the control plane can mark a project's last plugin removed; the servers' half of the reading is
-  as it was. More than 500 plugins, more than 500 that could not be pinned, or a plugin key longer than
-  300 characters is refused before anything is sent (exit 2). A plugin that could not be pinned is
-  named on a `not pinned:` line beside the verdict, and one named with a source its client does not
-  install is said as a note, as `check` says it. A plugin's change names its key and file as `check`
-  does, `plugin:formatter@acme-tools › skills/format/SKILL.md`; a server's is printed as before.
 
 ### Fixed
 
@@ -82,7 +87,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   fix. A commit from a CI variable longer than 100 characters is dropped, as a long project or
   branch from CI already was. A reading changes only where the control plane would have refused it,
   and nothing printed locally is cut.
-
 ## [0.21.0] - 2026-12-06
 
 ### Added
