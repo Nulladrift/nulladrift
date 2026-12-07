@@ -770,6 +770,21 @@ at low severity, for the pin and for every upgrade after it, since it names the 
 accept it with `nulladrift review`. An image with a version tag is left alone, and the warning
 never changes the exit code.
 
+**An exact version pins the package, not what it depends on.** `npx pkg@1.2.3` and
+`uvx pkg==1.2.3` run exactly the release the lock pins, but resolve that release's own
+dependencies at launch, so a dependency's new release can change what runs with `mcp.lock`
+unchanged. `init`, `check` and `push` say so once per server: for an npm release that has
+dependencies, ships no `npm-shrinkwrap.json` and does not bundle them all, and for a PyPI release
+whose `requires_dist` names anything an extra does not gate. To pin the rest, run the server from
+a container image pinned by digest, which holds its whole filesystem, or install it from a
+lockfile: an npm release that ships `npm-shrinkwrap.json`, a project install with a committed
+lockfile (which `npx` runs before asking the registry), or for Python a project environment
+installed from a committed `uv.lock`. It comes from the registry answer the pin is read from, so it
+costs no extra request, and it is information only: it is never written to `mcp.lock`, never
+drift and never changes the exit code. `--json` carries it as `floatingDependencies`, and SARIF as
+`server.dependencies.floating`, a note. The lock does not pin the tree itself, which would fail
+the build on every patch release anywhere below the server; see "Not a dependency scanner" below.
+
 ### Credentials stay out
 
 **What it leaves out: credentials, wherever a config puts them.** `env` and header values are

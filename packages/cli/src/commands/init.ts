@@ -4,7 +4,7 @@ import { describeSearch } from "../config/discover";
 import { lstat } from "node:fs/promises";
 import { captureAll, unauditedToRecord } from "../audit";
 import { countRedacted } from "../lock/credentials";
-import { floatingLine } from "../report/floating";
+import { floatingDependenciesLine, floatingLine } from "../report/floating";
 import { redactedLine } from "../report/redacted";
 import { undeclaredLine } from "../report/undeclared";
 import { firstVersion3, VERSION_3_NOTICE, writeLockfile, writtenVersion } from "../lock/io";
@@ -140,6 +140,12 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     const entry = floating.get(name);
     return entry ? [`      ${yellow(floatingLine(entry))}`] : [];
   };
+  // What the pin being agreed to leaves to the launcher: the release's own dependencies.
+  const floatingDependencies = new Map(result.floatingDependencies.map((entry) => [entry.server, entry]));
+  const floatingDependenciesNote = (name: string): string[] => {
+    const entry = floatingDependencies.get(name);
+    return entry ? [`      ${yellow(floatingDependenciesLine(entry))}`] : [];
+  };
   for (const name of names) {
     const subject = result.lock.subjects[name];
     const entry = isMcpServer(subject) ? subject : undefined;
@@ -155,6 +161,7 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     const redacted = entry ? countRedacted(entry.transport as { args?: string[]; url?: string }) : 0;
     if (redacted > 0) lines.push(`      ${yellow(redactedLine(redacted))}`);
     lines.push(...floatingNote(name));
+    lines.push(...floatingDependenciesNote(name));
     // At the moment of approving: these are pinned, and a careful client would never have seen them.
     const undeclared = entry ? servedUndeclared(entry) : [];
     if (undeclared.length > 0) lines.push(`      ${yellow(undeclaredLine({ server: name, lists: undeclared }))}`);
@@ -222,6 +229,7 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     // The reason quotes the server: its error message, its stderr. Escaped like any server text.
     lines.push(`  ${red("✗")} ${bold(visibleControls(failure.server))}  ${dim("not pinned")}`, `      ${visibleLines(failure.reason, "      ")}`);
     lines.push(...floatingNote(failure.server));
+    lines.push(...floatingDependenciesNote(failure.server));
   }
 
   // Said now, or the first `check` after a successful `init` is where somebody finds out.

@@ -384,6 +384,62 @@ export function resolverNpmRegistry(env: Record<string, string | undefined> = pr
   return (npmEnv(env, "npm_config_registry") ?? NPM_PUBLIC).replace(/\/+$/, "");
 }
 
+/**
+ * A release, as its registry answered for it: the pin, and what the pin leaves to the installer.
+ *
+ * `floatingDependencies` is how many of the release's own dependencies an installer resolves when
+ * the server launches, rather than taking from the release itself. Read from the document the pin
+ * was read from, so it costs no request. It is never part of the pin: the lock records the
+ * package, and a dependency tree in it would drift on every patch release of anything below it
+ * (see the README's "Not a dependency scanner"). It is told to whoever reads the report instead.
+ * Absent for an image or a file, which bring their dependencies with them.
+ */
+export interface ResolvedArtifact {
+  provenance: LockedProvenance;
+  floatingDependencies?: number;
+}
+
+/** A JSON object, or an empty one in place of anything else. */
+function objectOf(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+/**
+ * How many dependencies `npx` resolves fresh for one npm release, rather than taking from it.
+ *
+ * None when the release ships an `npm-shrinkwrap.json`, which npm installs from exactly, and which
+ * the registry records as `_hasShrinkwrap` (true on `sfdx-cli@7.209.6` and `twilio-cli@7.3.0`,
+ * whose tarballs both carry the file; false on releases whose tarballs do not). Otherwise the
+ * dependencies it declares, optional ones, and peers npm installs because they are not marked
+ * optional, less those it bundles in its own tarball (`bundleDependencies`, also spelled
+ * `bundledDependencies`; `true` bundles every dependency).
+ */
+export function npmFloatingDependencies(document: Record<string, unknown>): number {
+  if (document["_hasShrinkwrap"] === true) return 0;
+  const peerMeta = objectOf(document["peerDependenciesMeta"]);
+  const declared = new Set([
+    ...Object.keys(objectOf(document["dependencies"])),
+    ...Object.keys(objectOf(document["optionalDependencies"])),
+    ...Object.keys(objectOf(document["peerDependencies"])).filter((name) => objectOf(peerMeta[name])["optional"] !== true),
+  ]);
+  const bundle = document["bundleDependencies"] ?? document["bundledDependencies"];
+  if (bundle === true) return 0;
+  const bundled = new Set(Array.isArray(bundle) ? bundle.filter((name): name is string => typeof name === "string") : []);
+  return [...declared].filter((name) => !bundled.has(name)).length;
+}
+
+/**
+ * How many requirements an installer resolves fresh for one PyPI release: its `Requires-Dist`, less
+ * those only an extra asks for (`; extra == "dev"`), which a launch without the extra never installs.
+ * A release that declares none brings nothing with it to float.
+ */
+export function pypiFloatingDependencies(requiresDist: unknown): number {
+  if (!Array.isArray(requiresDist)) return 0;
+  // The marker is whatever follows the first `;`, cut off by hand so no pattern backtracks over registry text.
+  const marker = (requirement: string) => (requirement.includes(";") ? requirement.slice(requirement.indexOf(";") + 1) : "");
+  return requiresDist.filter((requirement) => typeof requirement === "string" && !/\bextra\s*==/.test(marker(requirement))).length;
+}
+
 export interface ResolveOptions {
   timeoutMs?: number;
   /**
@@ -415,7 +471,7 @@ async function getJson(url: string, options: ResolveOptions): Promise<unknown> {
  * range gets no answer rather than one computed here with a semver implementation that might
  * disagree with npm's.
  */
-async function resolveNpm(reference: ArtifactReference, options: ResolveOptions): Promise<LockedProvenance | undefined> {
+async function resolveNpm(reference: ArtifactReference, options: ResolveOptions): Promise<ResolvedArtifact | undefined> {
   const asked = reference.requested ?? "latest";
   if (!NPM_EXACT.test(asked) && !NPM_TAG.test(asked)) return undefined;
 
@@ -431,7 +487,11 @@ async function resolveNpm(reference: ArtifactReference, options: ResolveOptions)
 
   const integrity =
     typeof body.dist?.integrity === "string" ? body.dist.integrity : typeof body.dist?.shasum === "string" ? `sha1:${body.dist.shasum}` : undefined;
-  return { ecosystem: "npm", name: reference.name, version: body.version, ...(integrity ? { integrity } : {}), ...requestedOf(reference) };
+  return {
+    provenance: { ecosystem: "npm", name: reference.name, version: body.version, ...(integrity ? { integrity } : {}), ...requestedOf(reference) },
+    // The same version document: whether it ships a shrinkwrap, and what it depends on.
+    floatingDependencies: npmFloatingDependencies(body as Record<string, unknown>),
+  };
 }
 
 /**
@@ -442,13 +502,13 @@ async function resolveNpm(reference: ArtifactReference, options: ResolveOptions)
  * the first universal wheel by name -- a choice that stays put when somebody later uploads a
  * wheel for another platform, which PyPI allows and which would otherwise read as a change.
  */
-async function resolvePypi(reference: ArtifactReference, options: ResolveOptions): Promise<LockedProvenance | undefined> {
+async function resolvePypi(reference: ArtifactReference, options: ResolveOptions): Promise<ResolvedArtifact | undefined> {
   if (reference.requested !== undefined && !PYPI_EXACT.test(reference.requested)) return undefined;
 
   const base = (options.pypiIndex ?? process.env["NULLADRIFT_PYPI_URL"] ?? PYPI_JSON_API).replace(/\/+$/, "");
   const url = reference.requested ? `${base}/${reference.name}/${encodeURIComponent(reference.requested)}/json` : `${base}/${reference.name}/json`;
   const body = (await getJson(url, options)) as
-    | { info?: { version?: unknown }; urls?: Array<{ filename?: unknown; packagetype?: unknown; digests?: { sha256?: unknown } }> }
+    | { info?: { version?: unknown; requires_dist?: unknown }; urls?: Array<{ filename?: unknown; packagetype?: unknown; digests?: { sha256?: unknown } }> }
     | undefined;
   if (typeof body?.info?.version !== "string") return undefined;
 
@@ -464,12 +524,16 @@ async function resolvePypi(reference: ArtifactReference, options: ResolveOptions
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   );
   return {
-    ecosystem: "pypi",
-    name: reference.name,
-    version: body.info.version,
-    ...(typeof sha === "string" && /^[a-f0-9]{64}$/.test(sha) ? { integrity: `sha256:${sha}` } : {}),
-    ...requestedOf(reference),
-    ...(Object.keys(published).length > 0 ? { files: published } : {}),
+    provenance: {
+      ecosystem: "pypi",
+      name: reference.name,
+      version: body.info.version,
+      ...(typeof sha === "string" && /^[a-f0-9]{64}$/.test(sha) ? { integrity: `sha256:${sha}` } : {}),
+      ...requestedOf(reference),
+      ...(Object.keys(published).length > 0 ? { files: published } : {}),
+    },
+    // The same answer: the release's own metadata, as its uploader sent it.
+    floatingDependencies: pypiFloatingDependencies(body.info.requires_dist),
   };
 }
 
@@ -590,8 +654,12 @@ function requestedOf(reference: ArtifactReference): { requested?: string } {
   return reference.requested === undefined ? {} : { requested: reference.requested };
 }
 
-/** The artifact behind a reference, or nothing if it could not be established. Never throws. */
-export async function resolveReference(reference: ArtifactReference, options: ResolveOptions = {}): Promise<LockedProvenance | undefined> {
+/**
+ * The artifact behind a reference, and for an npm or PyPI release how many of its dependencies
+ * float, or nothing if it could not be established. Never throws.
+ */
+export async function resolveArtifact(reference: ArtifactReference, options: ResolveOptions = {}): Promise<ResolvedArtifact | undefined> {
+  const pinned = (provenance: LockedProvenance | undefined) => (provenance ? { provenance } : undefined);
   try {
     switch (reference.ecosystem) {
       case "npm":
@@ -599,13 +667,18 @@ export async function resolveReference(reference: ArtifactReference, options: Re
       case "pypi":
         return await resolvePypi(reference, options);
       case "oci":
-        return await resolveOci(reference, options);
+        return pinned(await resolveOci(reference, options));
       case "file":
-        return await resolveFile(reference);
+        return pinned(await resolveFile(reference));
     }
   } catch {
     return undefined;
   }
+}
+
+/** The artifact behind a reference, or nothing if it could not be established. Never throws. */
+export async function resolveReference(reference: ArtifactReference, options: ResolveOptions = {}): Promise<LockedProvenance | undefined> {
+  return (await resolveArtifact(reference, options))?.provenance;
 }
 
 /**

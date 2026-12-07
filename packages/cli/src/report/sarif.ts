@@ -13,7 +13,7 @@ import type { Change, ChangeKind, Severity } from "../diff/types";
 import { CHANGE_KINDS, SEVERITY } from "../diff/types";
 import { helpUriFor, publishedDocsUrl } from "../lib/meta";
 import { VERSION } from "../lib/version";
-import { floatingLine } from "./floating";
+import { floatingDependenciesLine, floatingLine } from "./floating";
 import { escapeInvisibleJson } from "./json";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
 import { undeclaredLine } from "./undeclared";
@@ -62,6 +62,12 @@ const UNREAD_RULE = "server.surface.unread";
  * nothing moved. The alert goes away when the configuration names a version, which is the point.
  */
 const FLOATING_RULE = "server.artifact.floating";
+/*
+ * A note, like a floating version: a server pinned to one exact npm or PyPI release whose own
+ * dependencies the launcher resolves when the server starts. Not a change kind; nothing moved, and
+ * nothing will until the release or the way it is run changes, which is when the alert goes away.
+ */
+const FLOATING_DEPENDENCIES_RULE = "server.dependencies.floating";
 /*
  * A warning, beside the verdict and not part of it: a server that serves tools, resources or
  * prompts it does not declare. What it serves is pinned and compared, so a change to it is drift
@@ -150,6 +156,7 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
   const partial = report.partial ?? [];
   const unread = report.unreachable;
   const floating = report.floating ?? [];
+  const floatingDependencies = report.floatingDependencies ?? [];
   const undeclared = report.undeclared ?? [];
 
   /*
@@ -231,6 +238,15 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
           name: "ServerArtifactFloating",
           shortDescription: { text: "A server configured with no exact version" },
           fullDescription: { text: "The configuration names a package with no version, a dist-tag or a range, or an image with no tag or the latest tag, so the server runs whatever was published last and a new release shows up as drift with no change to the configuration. Name an exact version, or an image digest. It does not affect the exit code." },
+          defaultConfiguration: { level: "note" as const },
+        }]
+      : []),
+    ...(floatingDependencies.length > 0
+      ? [{
+          id: FLOATING_DEPENDENCIES_RULE,
+          name: "ServerDependenciesFloating",
+          shortDescription: { text: "A pinned server whose dependencies resolve at launch" },
+          fullDescription: { text: "The configuration names one exact npm or PyPI release, which the lock pins, but the release ships no lockfile for its own dependencies, so the launcher resolves them when the server starts and a dependency's new release changes what runs with the lock unchanged. Run the server from a container image pinned by digest, or install it from a lockfile: for npm, a release that ships npm-shrinkwrap.json or a project install with a committed lockfile. It does not affect the exit code." },
           defaultConfiguration: { level: "note" as const },
         }]
       : []),
@@ -320,6 +336,13 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
             message: { text: `${entry.server}: ${floatingLine(entry)}` },
             locations: at(entry.server, entry.server),
             partialFingerprints: { "mcpAuditChange/v1": `${entry.server}/floating` },
+          })),
+          ...floatingDependencies.map<SarifResult>((entry) => ({
+            ruleId: FLOATING_DEPENDENCIES_RULE,
+            level: "note",
+            message: { text: `${entry.server}: ${floatingDependenciesLine(entry)}` },
+            locations: at(entry.server, entry.server),
+            partialFingerprints: { "mcpAuditChange/v1": `${entry.server}/dependencies` },
           })),
         ],
       },

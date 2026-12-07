@@ -10,7 +10,23 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **`init`, `check` and `push` say when a pinned server's dependencies resolve at launch.**
+  `npx pkg@1.2.3` and `uvx pkg==1.2.3` run exactly the release `mcp.lock` pins, but resolve that
+  release's own dependencies when the server starts, so a dependency's new release changes what
+  runs with the lock unchanged, as cross-spawn did on 1 December 2026. An npm release that has
+  dependencies, ships no `npm-shrinkwrap.json` (the registry's `_hasShrinkwrap`) and does not
+  bundle them all, and a PyPI release whose `requires_dist` names anything an extra does not gate,
+  now get one line per server with the fix: run the server from a container image pinned by
+  digest, or install it from a lockfile. Read from the registry answer the pin already comes from,
+  with no new request. Information only: nothing is written to `mcp.lock`, it is never drift, no
+  digest changes, and exit codes are unchanged. An invocation with no exact version, an image by
+  digest, a local file and a project-installed `npx` package are not reported, nor are plugins.
+  `--json` adds `floatingDependencies` (`server`, `ecosystem`, `name`, `version`, `dependencies`)
+  and `summary.floatingDependencies`, and `comment --report` reads them back; `check --sarif`
+  reports it as `server.dependencies.floating`, a note (a new rule id; not a change kind); the pull
+  request comment lists it, collapsed, when it has something else to say.
 
 ## [0.21.0] - 2026-12-06
 
