@@ -81,7 +81,8 @@ export function splitPluginId(id: string): { name: string; marketplace: string }
   return ID_PART.test(name) && ID_PART.test(marketplace) ? { name, marketplace } : undefined;
 }
 
-async function readSettings(path: string): Promise<{ present: false } | { present: true; value: unknown } | { present: true; reason: string }> {
+/** A committed JSON settings file: absent, read, or present and unreadable with the reason. Devin's config is read the same way. */
+export async function readSettings(path: string): Promise<{ present: false } | { present: true; value: unknown } | { present: true; reason: string }> {
   const text = await readRegularFile(path, MAX_SETTINGS_BYTES);
   if (typeof text !== "string") {
     if (text.problem === "does not exist") return { present: false };

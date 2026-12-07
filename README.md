@@ -203,7 +203,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.21.0
+      - uses: Nulladrift/nulladrift@v0.22.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -217,7 +217,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.21.0
+      - uses: Nulladrift/nulladrift@v0.22.0
         with:
           args: --comment
         env:
@@ -228,7 +228,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.21.0
+      - uses: Nulladrift/nulladrift@v0.22.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -274,7 +274,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.21.0
+      - uses: Nulladrift/nulladrift@v0.22.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif
@@ -338,11 +338,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.21.0
+      - uses: Nulladrift/nulladrift@v0.22.0
         id: check
         with:
           report: nulladrift-report.json
-      - uses: Nulladrift/nulladrift@v0.21.0
+      - uses: Nulladrift/nulladrift@v0.22.0
         if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
         with:
           command: issue
@@ -376,7 +376,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.21.0
+      - uses: Nulladrift/nulladrift@v0.22.0
         id: check
         with:
           report: nulladrift-report.json
@@ -396,7 +396,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: nulladrift-report
-      - uses: Nulladrift/nulladrift@v0.21.0
+      - uses: Nulladrift/nulladrift@v0.22.0
         with:
           command: issue
           args: --report nulladrift-report.json
@@ -426,7 +426,7 @@ nulladrift-drift:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.21.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.22.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" check --json > nulladrift-report.json'
   artifacts:
     when: always
@@ -442,7 +442,7 @@ nulladrift-issue:
     action: prepare
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.21.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.22.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" issue --report nulladrift-report.json'
 ```
 
@@ -472,7 +472,7 @@ nulladrift:
   script:
     # From registry.npmjs.org into a fresh directory, with no .npmrc and no install scripts
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.21.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.22.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - nulladrift="$tool/node_modules/.bin/nulladrift"
     - '"$nulladrift" check --code-quality > gl-code-quality.json || status=$?'
     - '"$nulladrift" check --junit > nulladrift.xml || true'
@@ -511,6 +511,10 @@ mcp.lock                         @acme/mcp-approvers
 /.github/skills/                 @acme/mcp-approvers
 /.claude/settings.json           @acme/mcp-approvers
 /.github/copilot/settings.json   @acme/mcp-approvers
+/.devin/config.json              @acme/mcp-approvers
+/.codex/config.toml              @acme/mcp-approvers
+/.agents/plugins/                @acme/mcp-approvers
+/.claude-plugin/                 @acme/mcp-approvers
 AGENTS.md                        @acme/mcp-approvers
 CLAUDE.md                        @acme/mcp-approvers
 # ...and the files that decide whether that check runs at all
@@ -634,7 +638,7 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "--prefix=/", "nulladrift@0.21.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+  "args": ["-y", "--prefix=/", "nulladrift@0.22.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
@@ -770,6 +774,21 @@ at low severity, for the pin and for every upgrade after it, since it names the 
 accept it with `nulladrift review`. An image with a version tag is left alone, and the warning
 never changes the exit code.
 
+**An exact version pins the package, not what it depends on.** `npx pkg@1.2.3` and
+`uvx pkg==1.2.3` run exactly the release the lock pins, but resolve that release's own
+dependencies at launch, so a dependency's new release can change what runs with `mcp.lock`
+unchanged. `init`, `check` and `push` say so once per server: for an npm release that has
+dependencies, ships no `npm-shrinkwrap.json` and does not bundle them all, and for a PyPI release
+whose `requires_dist` names anything an extra does not gate. To pin the rest, run the server from
+a container image pinned by digest, which holds its whole filesystem, or install it from a
+lockfile: an npm release that ships `npm-shrinkwrap.json`, a project install with a committed
+lockfile (which `npx` runs before asking the registry), or for Python a project environment
+installed from a committed `uv.lock`. It comes from the registry answer the pin is read from, so it
+costs no extra request, and it is information only: it is never written to `mcp.lock`, never
+drift and never changes the exit code. `--json` carries it as `floatingDependencies`, and SARIF as
+`server.dependencies.floating`, a note. The lock does not pin the tree itself, which would fail
+the build on every patch release anywhere below the server; see "Not a dependency scanner" below.
+
 ### Credentials stay out
 
 **What it leaves out: credentials, wherever a config puts them.** `env` and header values are
@@ -813,22 +832,59 @@ stay out of `policy export`, which already names the server, and out of `push` f
 
 ### Plugins from outside the repository
 
-A project can turn on a plugin with one line in `.claude/settings.json`. Claude Code, Copilot CLI
-and its cloud agent then fetch the plugin from a marketplace that lives somewhere else, and that
-plugin can carry skills, commands, agents, hooks that run on events, and MCP servers. Nothing in
-the repository changes when the marketplace does.
+A project can turn on a plugin with one line in `.claude/settings.json`, `.devin/config.json` or
+`.codex/config.toml`. The client then fetches the plugin from somewhere else, and that plugin can
+carry skills, commands, agents, rules, hooks that run on events, and MCP servers. Nothing in the
+repository changes when the plugin does.
 
-**What is read.** `enabledPlugins` (`"name@marketplace": true`) and `extraKnownMarketplaces` in the
-project's `.claude/settings.json` and `.github/copilot/settings.json`. Never
-`settings.local.json` and never anybody's user settings, for the reason user-level MCP configs
-are left out. A marketplace a client knows without being told is resolved from a short table:
-Claude Code's `claude-plugins-official` (`anthropics/claude-plugins-official`) and Copilot's
-`awesome-copilot` (`github/awesome-copilot`). Any other marketplace has to be declared in the
-project's settings.
+**What is read.** Only the project's own committed files, never `settings.local.json` or anybody's
+user settings, for the reason user-level MCP configs are left out:
 
-**What is pinned.** Each enabled plugin is a subject of its own, `plugin:<name>@<marketplace>`,
-holding the sha256 of every file in it, the marketplace's entry for it (as
-`marketplace-entry.json`, since an entry can add hooks and skills), and where the files came from:
+| Client | Files | What names a plugin |
+| --- | --- | --- |
+| Claude Code, Copilot CLI and cloud agent | `.claude/settings.json`, `.github/copilot/settings.json` | `enabledPlugins` (`"name@marketplace": true`), from a marketplace in `extraKnownMarketplaces` |
+| Devin (formerly Windsurf) | `.devin/config.json` | `requiredPlugins` and `optionalPlugins`, and every plugin those require in turn |
+| Codex | `.codex/config.toml`, and the repository's marketplace | `[plugins."name@marketplace"]` not set to `enabled = false` |
+
+- **Claude Code and Copilot.** A marketplace a client knows without being told is resolved from a
+  short table: Claude Code's `claude-plugins-official` (`anthropics/claude-plugins-official`) and
+  Copilot's `awesome-copilot` (`github/awesome-copilot`). Any other marketplace has to be declared
+  in the project's settings.
+- **Devin.** An entry is `"owner/repo"`, a git URL, `owner/repo#path` for a plugin in a subfolder,
+  or `{ "source": "github" | "url" | "git-subdir", ... }` with a `sha` (a pin), a `ref` (a branch or
+  tag) or neither (the default branch). A plugin's own `requiredPlugins`, in its
+  `.devin-plugin/plugin.json` (or `.claude-plugin/plugin.json`, or `plugin.json`), are installed
+  with it, so each is pinned as a subject of its own, eight levels deep at most; a plugin that
+  requires itself, or two that require each other, are pinned once. `optionalPlugins` are pinned
+  too: Devin does not install them on its own, but a developer can with one command. A plugin's own
+  `optionalPlugins` and `forbiddenPlugins` install nothing and are not read.
+- **Codex.** The repository's marketplace is the first of `.agents/plugins/marketplace.json`,
+  `.agents/plugins/api_marketplace.json`, `.claude-plugin/marketplace.json` and
+  `.cursor-plugin/marketplace.json`, as Codex reads them. A plugin is on unless its table says
+  `enabled = false`, or says nothing while `[plugins._default]` says `enabled = false`. One listed
+  in the marketplace and not enabled is not pinned. A `url`, `git-subdir` or `npm` source is
+  pinned; a local path in the repository's own marketplace is in the repository, where review
+  covers it, and is not. Codex's own `openai-curated` and `openai-api-curated` marketplaces are read
+  from `openai/plugins`. Codex does not install a `github` source, so one is not pinned: `init` and
+  `check` say so in a note, and it never fails a build.
+
+Cursor (now Grok Build) is not read: its documentation names no committed file that lists plugins.
+
+**What is pinned.** Each plugin is a subject of its own, holding the sha256 of every file in it and
+where the files came from. A plugin from a marketplace also pins the marketplace's entry for it (as
+`marketplace-entry.json`, since an entry can add hooks and skills). The key says which client's
+file named it:
+
+| Client | Key | `marketplace.source` |
+| --- | --- | --- |
+| Claude Code, Copilot | `plugin:<name>@<marketplace>` | as the settings declare it |
+| Devin | `plugin:<name>@devin:<owner/repo or host/path>[#subfolder]` | `{ "source": "settings" }`: the entry is in the file itself |
+| Codex | `plugin:<name>@codex:<marketplace>` | `{ "source": "file", "path": ".agents/plugins/marketplace.json" }`, or `openai/plugins` with `builtIn` |
+
+A Devin key leaves out the `sha` or `ref`, so moving a pin is `plugin.source.changed`, not a
+removal and an addition. A plugin another plugin requires names that plugin in `source.file`, such
+as `plugin:review-tools@devin:acme/review-tools › .devin-plugin/plugin.json`. Here is a
+plugin from a Claude Code marketplace:
 
 ```json
 "plugin:formatter@acme-tools": {
@@ -881,7 +937,10 @@ way tool descriptions are. They never change the exit code.
 
 **What cannot be pinned.** A `command` source, which a client runs on every machine to produce the
 plugin, is never run here, and a marketplace or directory on a path outside the repository is on
-one machine. Both leave the audit incomplete (exit 2), like an unreachable server, unless you
+one machine. So is a plugin uploaded to Devin (`account-upload`), whose files Devin holds, a
+ChatGPT-hosted Codex plugin, a Devin entry that sets both `sha` and `ref`, a Devin plugin required
+more than eight levels down, and one plugin that two places ask for at different commits. Each
+leaves the audit incomplete (exit 2), like an unreachable server, unless you
 acknowledge them the same way: `--allow-unreachable`, with the plugin recorded in `unaudited` by
 `init --allow-unreachable` or by accepting it in `review`. An npm source that asks for a range is
 the same: name an exact version in the marketplace entry. A plugin enabled in settings that the
@@ -892,7 +951,9 @@ that already enables plugins, until `review` pins them.
 `review` say so the first time: "This lock pins plugins and needs nulladrift 0.21.0 or later.
 Raise the version your CI runs as well." An older CLI refuses a version 3 lock and says to
 upgrade, rather than passing it while ignoring its plugins. A lock without plugins stays at
-version 2. `push` sends MCP servers only until the control plane reads plugins, and `policy
+version 2. A lock that pins a Devin or Codex plugin needs nulladrift 0.22.0 or later, and `init`
+and `review` say that instead: 0.21.0 reads the lock, but not Devin's or Codex's files, so its
+`check` reports those plugins as `plugin.removed` and fails. `push` sends MCP servers only until the control plane reads plugins, and `policy
 export`, `run` and `deniedCapabilities` apply to MCP servers only.
 
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
@@ -995,7 +1056,7 @@ nulladrift:
       aud: nulladrift
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.21.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.22.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" push'
 ```
 

@@ -36,6 +36,8 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
   });
   // On stderr, so it reaches a person without touching a --format json or sarif report on stdout.
   for (const note of redactedNotes(result.lock)) process.stderr.write(`${yellow("note:")} ${note}\n`);
+  // A plugin named with a source its client does not install: nothing pinned, nothing to fail on, and said.
+  for (const note of result.pluginNotes) process.stderr.write(`${yellow("note:")} ${visibleControls(note)}\n`);
   const unrecorded = unrecordedLaunch(committed, result);
   if (unrecorded.length > 0) process.stderr.write(`${yellow("note:")} ${unrecordedLine(unrecorded)}\n`);
 
@@ -62,6 +64,8 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
     unverifiedReasons: result.unverifiedReasons,
     // Advice beside the verdict, like `unverified`: why the drift keeps coming, not more of it.
     floating: result.floating,
+    // Beside the verdict too: what the pin leaves to the launcher, the same on every run until the release changes.
+    floatingDependencies: result.floatingDependencies,
     partial: result.partial,
     // Beside the verdict: what they serve is pinned and compared, so a change to it is drift already.
     undeclared: undeclaredServers(result.lock),

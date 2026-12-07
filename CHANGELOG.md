@@ -12,6 +12,63 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 Nothing yet.
 
+## [0.22.0] - 2026-12-07
+
+### Added
+
+- **`init` and `check` pin the plugins Devin's and Codex's project files bring in from outside the
+  repository.** `requiredPlugins` and `optionalPlugins` in `.devin/config.json` (every entry form
+  Devin documents: `owner/repo`, a git URL, `owner/repo#path`, and `github`, `url` and `git-subdir`
+  objects with a `sha`, a `ref` or neither) are pinned, and so is every plugin those require in their
+  own manifests, each as a subject of its own, eight levels deep at most, once each however often it
+  is named. A plugin `.codex/config.toml` enables (`[plugins."name@marketplace"]`, on unless
+  `enabled = false`, directly or through `[plugins._default]`) is pinned when its files come from
+  outside the repository: a `url`, `git-subdir` or `npm` source in the repository's marketplace
+  (the first of `.agents/plugins/marketplace.json`, `.agents/plugins/api_marketplace.json`,
+  `.claude-plugin/marketplace.json` and `.cursor-plugin/marketplace.json`), or any plugin from
+  Codex's own `openai-curated` and `openai-api-curated` marketplaces in `openai/plugins`. A plugin
+  listed but not enabled, or kept in the repository, is not pinned; a `github` source, which Codex
+  does not install, is not pinned either, and is said as a note. Keys are
+  `plugin:<name>@devin:<source>` and `plugin:<name>@codex:<marketplace>`, and the lock format is
+  unchanged: CLI 0.21.0 parses these locks. It does not read Devin's or Codex's files, though, so its
+  `check` reports their plugins as `plugin.removed` and fails; `init` and `review` say such a lock
+  needs nulladrift 0.22.0 or later. A plugin uploaded to Devin, a ChatGPT-hosted Codex plugin, a
+  Devin entry with both `sha` and `ref`, a Devin plugin past eight levels, and one asked for at two
+  commits leave the audit incomplete (exit 2) until acknowledged, as any plugin that cannot be
+  pinned does. Change kinds rank Devin's root `hooks.json`, `AGENTS.md` and `rules/`, Codex's
+  `.codex-plugin/plugin.json` and `.app.json`, and `mcp.json` by what they do. Cursor (now Grok
+  Build) is not read: its documentation names no committed file that lists plugins.
+- **`init`, `check` and `push` say when a pinned server's dependencies resolve at launch.**
+  `npx pkg@1.2.3` and `uvx pkg==1.2.3` run exactly the release `mcp.lock` pins, but resolve that
+  release's own dependencies when the server starts, so a dependency's new release changes what
+  runs with the lock unchanged, as cross-spawn did on 1 December 2026. An npm release that has
+  dependencies, ships no `npm-shrinkwrap.json` (the registry's `_hasShrinkwrap`) and does not
+  bundle them all, and a PyPI release whose `requires_dist` names anything an extra does not gate,
+  now get one line per server with the fix: run the server from a container image pinned by
+  digest, or install it from a lockfile. Read from the registry answer the pin already comes from,
+  with no new request. Information only: nothing is written to `mcp.lock`, it is never drift, no
+  digest changes, and exit codes are unchanged. An invocation with no exact version, an image by
+  digest, a local file and a project-installed `npx` package are not reported, nor are plugins.
+  `--json` adds `floatingDependencies` (`server`, `ecosystem`, `name`, `version`, `dependencies`)
+  and `summary.floatingDependencies`, and `comment --report` reads them back; `check --sarif`
+  reports it as `server.dependencies.floating`, a note (a new rule id; not a change kind); the pull
+  request comment lists it, collapsed, when it has something else to say.
+
+### Fixed
+
+- **`push` keeps what it sends within the control plane's limits, so one long string no longer
+  costs the whole reading.** A failure's reason was kept to 2,048 characters plus the count of what
+  was left out, and the control plane accepts 2,000; a failure is named by its server, or by the
+  path of a config file that could not be read, which for one named with `--config` outside the
+  project and the home directory is absolute, and the control plane accepts 200. Either got the
+  reading refused with a 400, every server in it unrecorded. What only labels a thing is now cut to
+  fit, ending in "…": a failure's name to 200 characters, its reason to 2,000 (still saying how much
+  was left out), and a server's source file to 500. What the control plane knows a thing by is
+  refused before anything is sent, by name (exit 2): a server named with more than 200 characters
+  or none, and a project named by a folder longer than 200 characters, for which `--project` is the
+  fix. A commit from a CI variable longer than 100 characters is dropped, as a long project or
+  branch from CI already was. A reading changes only where the control plane would have refused it,
+  and nothing printed locally is cut.
 ## [0.21.0] - 2026-12-06
 
 ### Added

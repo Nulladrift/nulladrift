@@ -7,12 +7,12 @@ import { diffLockfiles } from "./diff";
 import type { Change } from "./diff/types";
 import { buildLockedServer, lockTransport } from "./lock/build";
 import { launchOf } from "./lock/launch";
-import { carriedForward, fileArtifact, floatingRequest, launchPinned, referenceOf, resolveReference } from "./lock/provenance";
+import { carriedForward, fileArtifact, floatingRequest, launchPinned, referenceOf, resolveArtifact } from "./lock/provenance";
 import { fetchedElsewhere, installedCopy, machineSettings } from "./lock/source";
 import type { Lockfile, LockedLaunch, LockedMcpServer, LockedPlugin, LockedProvenance, LockedSubject, LockedUnaudited, LockPolicy } from "./lock/types";
 import type { ConfiguredServer } from "./config/types";
 import { isMcpServer, isPlugin, LOCKFILE_VERSION, lockfileVersionFor, PLUGIN_KEY_PREFIX } from "./lock/types";
-import { capturePlugins, type PluginCaptureOptions } from "./plugins/resolve";
+import { capturePlugins, type PluginCaptureOptions } from "./plugins/capture";
 import type { PluginDiscovery } from "./plugins/settings";
 import { captureSurface } from "./mcp/capture";
 import { DEFAULT_TIMEOUT_MS } from "./mcp/connect";
@@ -20,7 +20,7 @@ import { tokensUsedFor } from "./mcp/oauth";
 import { boundReason, UnreachableServerError, authFailureKind } from "./mcp/types";
 import { own, setOwn } from "./lib/own";
 import { VERSION } from "./lib/version";
-import type { FloatingServer, Unreachable } from "./report/types";
+import type { FloatingDependencies, FloatingServer, Unreachable } from "./report/types";
 
 export interface CaptureOptions {
   projectRoot: string;
@@ -105,11 +105,22 @@ export interface CaptureResult {
    * is about the configuration, which says the same thing whether or not the server answered.
    */
   floating: FloatingServer[];
+  /**
+   * Servers that do name an exact npm or PyPI release, whose own dependencies the launcher still
+   * resolves at each launch. Advice beside the verdict, like `floating`; never in the lock, and
+   * never drift. Only for a release this run read from its registry.
+   */
+  floatingDependencies: FloatingDependencies[];
   /** Steering signals in each pinned plugin's files that reach the model, by plugin key and then path. */
   pluginSignals: Record<string, Record<string, SteeringSignal[]>>;
   /** What each plugin's pin does not cover, such as a submodule or a link out of the plugin. Reported, never failed. */
   pluginGaps: Record<string, string[]>;
-  /** The settings files read for plugins, and what they enable. */
+  /**
+   * Plugins a file names that their client does not install, so nothing was pinned: a Codex
+   * marketplace entry with a `github` source. Said beside the verdict and never part of it.
+   */
+  pluginNotes: string[];
+  /** The settings files read for plugins, and what they enable; `filesRead` and `problems` cover Devin's and Codex's files too. */
   plugins?: PluginDiscovery;
 }
 
@@ -119,6 +130,8 @@ interface Established {
   unverified: boolean;
   reasons: string[];
   displaced?: { previous: LockedProvenance; why: string };
+  /** How many of the release's dependencies resolve at launch, when this run read the release; see `ResolvedArtifact`. */
+  floatingDependencies?: number;
 }
 
 /** A server pinned under this name in the previous lock, or nothing: a plugin there is not one. */
@@ -173,8 +186,11 @@ async function provenanceOf(server: ConfiguredServer, options: CaptureOptions): 
     return { unverified: true, reasons: [why], ...(pinned ? { displaced: { previous, why } } : {}) };
   }
 
-  const resolved = await resolveReference(reference, { timeoutMs: options.timeoutMs });
-  if (resolved) return { provenance: resolved, unverified: false, reasons: [] };
+  const resolved = await resolveArtifact(reference, { timeoutMs: options.timeoutMs });
+  if (resolved) {
+    const floats = resolved.floatingDependencies === undefined ? {} : { floatingDependencies: resolved.floatingDependencies };
+    return { provenance: resolved.provenance, unverified: false, reasons: [], ...floats };
+  }
   const kept = carriedForward(previous, reference);
   return { ...(kept ? { provenance: kept } : {}), unverified: true, reasons: [] };
 }
@@ -212,6 +228,32 @@ function floatingOf(server: ConfiguredServer, provenance: LockedProvenance | und
   return floating ? { server: server.name, ...floating } : undefined;
 }
 
+/**
+ * Whether this server names one exact npm or PyPI release whose own dependencies are left to the
+ * launcher, which resolves them when the server starts.
+ *
+ * The lock pins the release, by version and integrity, and `npx pkg@1.2.3` or `uvx pkg==1.2.3`
+ * runs exactly that release; but each of its dependencies is whatever matches its range on the day
+ * the launcher installs it, so a dependency's release changes what runs with the lock unchanged.
+ * Said beside the verdict and never part of it: pinning the tree would raise drift on every patch
+ * release of anything in it, and teach people to accept drift without reading it.
+ *
+ * Not for an invocation with no exact version, which `floatingOf` reports, nor an image by digest,
+ * which carries its whole filesystem, nor a file, which is the project's own. Not for a copy
+ * installed in the project, whose dependencies the project's own lockfile decides. Only for what
+ * this run read from the registry: a pin carried forward through an outage says nothing about
+ * what the release depends on.
+ */
+function floatingDependenciesOf(server: ConfiguredServer, established: Established, projectRoot: string): FloatingDependencies | undefined {
+  const { provenance, floatingDependencies: count } = established;
+  if (server.transport.type !== "stdio" || count === undefined || count === 0) return undefined;
+  const reference = referenceOf(server.transport, projectRoot);
+  if (!reference || (reference.ecosystem !== "npm" && reference.ecosystem !== "pypi") || floatingRequest(reference, provenance)) return undefined;
+  if (reference.ecosystem === "npm" && installedCopy(server.transport, reference, { projectRoot })) return undefined;
+  if (provenance?.ecosystem !== reference.ecosystem || provenance.name !== reference.name || provenance.version === undefined) return undefined;
+  return { server: server.name, ecosystem: reference.ecosystem, name: provenance.name, version: provenance.version, dependencies: count };
+}
+
 async function mapWithLimit<T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
   let next = 0;
@@ -245,6 +287,7 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   const captured = await mapWithLimit(servers, options.concurrency ?? 4, async (server) => {
     let established: Established | undefined;
     let floating: FloatingServer | undefined;
+    let floatingDependencies: FloatingDependencies | undefined;
     try {
       /*
        * What the server runs is read before it runs. Hashed after, a local file could put the
@@ -252,6 +295,7 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
        */
       established = await establish(server, options);
       floating = floatingOf(server, established.provenance, options.projectRoot);
+      floatingDependencies = floatingDependenciesOf(server, established, options.projectRoot);
       const { provenance, launch, unverified, reasons, displaced } = established;
       // An image runs by the digest it was pinned at; see launchPinned. The lock keeps the config as written.
       const byDigest = server.transport.type === "stdio" ? launchPinned(server.transport, provenance) : undefined;
@@ -259,7 +303,7 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
       const entry = buildLockedServer(server, surface, options.policy);
       options.onServerDone?.(server.name, "captured");
       const pinned = { ...entry, ...(provenance ? { provenance } : {}), ...(launch ? { launch } : {}) };
-      return { name: server.name, entry: pinned, unverified, reasons, displaced, floating };
+      return { name: server.name, entry: pinned, unverified, reasons, displaced, floating, floatingDependencies };
     } catch (error) {
       options.onServerDone?.(server.name, "failed");
       // Cleaned first: a key cut in half by the bound would no longer match the key.
@@ -273,6 +317,7 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
         launch: established?.launch,
         displaced: established?.displaced,
         floating,
+        floatingDependencies,
       };
     }
   });
@@ -286,9 +331,11 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   const unauditedProvenance: Record<string, LockedProvenance> = {};
   const unauditedLaunch: Record<string, LockedLaunch> = {};
   const floating: FloatingServer[] = [];
+  const floatingDependencies: FloatingDependencies[] = [];
   const configured = new Map(servers.map((server) => [server.name, server]));
   for (const result of captured) {
     if (result.floating) floating.push(result.floating);
+    if (result.floatingDependencies) floatingDependencies.push(result.floatingDependencies);
     if ("entry" in result && result.entry) {
       setOwn(subjects, result.name, result.entry);
       if (result.unverified) unverified.push(result.name);
@@ -373,8 +420,10 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
       .flatMap(([server, entry]) => (isMcpServer(entry) && entry.coverage !== undefined ? [{ server, reasons: entry.coverage.reasons }] : []))
       .sort((a, b) => a.server.localeCompare(b.server)),
     floating: floating.sort((a, b) => a.server.localeCompare(b.server)),
+    floatingDependencies: floatingDependencies.sort((a, b) => a.server.localeCompare(b.server)),
     pluginSignals: plugins?.signals ?? {},
     pluginGaps: plugins?.gaps ?? {},
+    pluginNotes: plugins?.notes ?? [],
     ...(plugins ? { plugins: plugins.discovery } : {}),
   };
 }

@@ -317,6 +317,37 @@ tag is how images are versioned even though one can be moved; nor is a local fil
 code. It is in the human output and in SARIF as `server.artifact.floating`, a note; `--json` has
 no field for it.
 
+**So are dependencies that resolve at launch.** An exact npm or PyPI pin covers the release, by
+version and integrity, and not the release's own dependencies, which `npx` and `uvx` resolve when
+the server starts. `init`, `check` and `push` name each such server once, with the fix: run it from
+a container image pinned by digest, or install it from a lockfile. It is read from the version
+document or release JSON that provenance already fetches, with no other request:
+
+- npm: the release has `dependencies` (with `optionalDependencies`, and `peerDependencies` not
+  marked optional in `peerDependenciesMeta`), the registry's `_hasShrinkwrap` is not `true` (true
+  means it ships an `npm-shrinkwrap.json`, which npm installs from exactly), and
+  `bundleDependencies` (or `bundledDependencies`) does not cover them all.
+- PyPI: the release's `requires_dist` names at least one requirement that no `extra == ...` marker
+  gates. A release with none brings nothing with it to float.
+
+Never for an invocation with no exact version (that is the floating request above), an image named
+by digest, a local file, a bare `npx` name the project has installed, or a pin carried forward
+because the registry did not answer. Nothing about it is written to the lock, so it cannot drift
+and changes no digest, and it never affects the exit code. In SARIF it is
+`server.dependencies.floating`, a note fingerprinted `<server>/dependencies`. In `--json` it is
+`summary.floatingDependencies`, a count, and `floatingDependencies`, one entry per server, sorted
+by server:
+
+```json
+"floatingDependencies": [
+  { "server": "filesystem", "ecosystem": "npm", "name": "@modelcontextprotocol/server-filesystem", "version": "2.4.2", "dependencies": 5 }
+]
+```
+
+`ecosystem` is `npm` or `pypi`, `version` is the pinned release, and `dependencies` is how many
+direct dependencies resolve at launch, by the rules above; always at least 1. `comment --report`
+reads the field back, and accepts a report written before it existed.
+
 **Naming the release is not a different server.** Writing the version into the command edits
 the command, and an edited command is `server.transport.changed`, high, because a name pointing
 at a different command is a different server. When the only difference is which release of the
@@ -556,16 +587,65 @@ other there until it can hold both.
 
 ## 15. Plugins
 
-A plugin a project's committed settings enable is a subject of kind `plugin`, keyed
-`plugin:<name>@<marketplace>`. The prefix keeps it apart from a server of the same name, and no
-server may be named with it: `init` and `check` refuse one that is.
+A plugin a project's committed files enable from outside the repository is a subject of kind
+`plugin`, keyed `plugin:` and then a name and where it comes from. The prefix keeps it apart from a
+server of the same name, and no server may be named with it: `init` and `check` refuse one that is.
 
-Two files are read, both the project's own: `.claude/settings.json` and
-`.github/copilot/settings.json`, for `enabledPlugins` (entries set to `true`) and
-`extraKnownMarketplaces` (or its alias `additionalMarketplaces`). Copilot reads both and merges
-them, so they are read as one: a plugin enabled in both is pinned once, with the second file in
-`source.alsoIn`, and a marketplace the two declare differently leaves its plugins unpinned until
-the project settles which it means.
+Only the project's own files are read:
+
+| Client | Files read | Key |
+| --- | --- | --- |
+| Claude Code, Copilot | `.claude/settings.json`, `.github/copilot/settings.json` | `plugin:<name>@<marketplace>` |
+| Devin | `.devin/config.json` | `plugin:<name>@devin:<source>` |
+| Codex | `.codex/config.toml`; the first of `.agents/plugins/marketplace.json`, `.agents/plugins/api_marketplace.json`, `.claude-plugin/marketplace.json`, `.cursor-plugin/marketplace.json` | `plugin:<name>@codex:<marketplace>` |
+
+No Claude Code or Copilot key has a `:` after the prefix (a marketplace name cannot hold one), so
+the three cannot collide.
+
+**Claude Code and Copilot.** `enabledPlugins` (entries set to `true`) and `extraKnownMarketplaces`
+(or its alias `additionalMarketplaces`). Copilot reads both files and merges them, so they are read
+as one: a plugin enabled in both is pinned once, with the second file in `source.alsoIn`, and a
+marketplace the two declare differently leaves its plugins unpinned until the project settles which
+it means.
+
+**Devin.** `requiredPlugins` and `optionalPlugins`; `forbiddenPlugins` installs nothing. Each entry
+is a source: `"owner/repo"`, a git URL, `owner/repo#path`, or `{ "source": "github" | "url" |
+"git-subdir" }` with `sha`, `ref` or neither. `<source>` in the key is the repository as Devin's
+install command writes it (`acme/review-tools`, `gitlab.com/acme/extra`, `acme/plugins#plugins/review`),
+without `sha` or `ref`: every spelling of one GitHub repository is one plugin, and a moved pin is
+`plugin.source.changed`. `<name>` is the repository's or subfolder's last segment. The plugins a
+plugin requires (`requiredPlugins` in its `.devin-plugin/plugin.json`, else `.claude-plugin/plugin.json`,
+else `plugin.json`) are pinned too, each as a subject of its own, at most eight levels below the
+config; each plugin is fetched once, which also ends a cycle. A plugin's own `optionalPlugins` are
+not installed with it and are not read. These fit the lock without a new field:
+
+- `marketplace.source` is `{ "source": "settings" }`, an entry written in a settings file itself,
+  with no `commit`. There is no `marketplace-entry.json`: a top-level entry is in the repository's
+  own file, and a required plugin's entry is in the manifest of the plugin that requires it, which
+  is pinned as one of that plugin's files.
+- `source.file` is `.devin/config.json`, or for a plugin another plugin requires, that plugin's key
+  and manifest, as a report names a file in a plugin:
+  `plugin:review-tools@devin:acme/review-tools › .devin-plugin/plugin.json`. `source.alsoIn` lists
+  every other place that names it.
+- Two places that ask for one plugin at different commits (a `sha` and a `ref`, say) leave it
+  unpinned, as Devin reports a pin conflict, until they agree.
+
+**Codex.** A `[plugins."<name>@<marketplace>"]` table is a plugin that loads unless it says
+`enabled = false`, or says nothing about `enabled` while `[plugins._default]` says `enabled = false`.
+Its marketplace is the repository's (the first of the four files above, by its `name`) or one of
+Codex's own, `openai-curated` and `openai-api-curated`, from `.agents/plugins/marketplace.json` and
+`.agents/plugins/api_marketplace.json` in `github.com/openai/plugins` at its default branch. A
+`url` source (with an optional `path`), `git-subdir` or `npm` is pinned; so is a local path in
+Codex's own marketplace, which is outside the repository (`origin.type: "relative"`). A local path
+in the repository's marketplace is in the repository and is not pinned. A `github` source, which
+Codex does not install, is not pinned either, and is said as a note. `marketplace.source` is
+`{ "source": "file", "path": "<the marketplace file>" }` for the repository's marketplace, or
+`{ "source": "github", "repo": "openai/plugins", "path": "...", "builtIn": true }` with its commit
+for Codex's own. The entry is pinned as `marketplace-entry.json`, since a local plugin with no
+manifest takes its manifest from it.
+
+`source.client` is the client's own name (`claude-code`, `copilot`, `devin`, `codex`). Only a reader
+of version 3 sees a plugin subject, and every one reads any client name.
 
 ```json
 "plugin:formatter@acme-tools": {
@@ -604,7 +684,8 @@ manifest keeps outside its default folder is ranked by its path; the manifest ch
 is `plugin.code.changed`, and every kind fails `check` whatever its severity.
 
 A plugin that cannot be pinned (a `command` source, never run; a marketplace or directory outside
-the repository; an npm range; a marketplace nobody declared) leaves the audit incomplete, as an
+the repository; an npm range; a marketplace nobody declared; a plugin uploaded to Devin; a Devin
+plugin past eight levels or asked for at two commits) leaves the audit incomplete, as an
 unreachable server does. It is acknowledged the same way, in `unaudited`, by where it comes from:
 
 ```json
@@ -629,6 +710,11 @@ reads version 2.
 The version is decided by what the lock holds, when it is written, not by the caller. `init` and
 `review` say so the first time they write version 3, and removing the last plugin writes version 2
 again. This build reads 2 and 3, and upgrades 1 on read as before.
+
+A lock that pins a Devin or Codex plugin is still version 3, with nothing in it that 0.21.0's
+parser refuses. But 0.21.0 does not read Devin's or Codex's files, so its `check` finds those
+plugins missing and reports each as `plugin.removed`: it fails, closed, and for the wrong reason.
+`init` and `review` say such a lock needs 0.22.0 or later, the first time one is written.
 
 ## Version 2: the root stopped naming a protocol
 

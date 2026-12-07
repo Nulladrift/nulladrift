@@ -11,6 +11,10 @@
  *   these inline.
  * - `other`: everything else -- a README, an image, a theme, a test.
  *
+ * Devin's and Codex's layouts add a few of their own: Devin reads a root `hooks.json`, an always-on
+ * `AGENTS.md` and triggered `rules/`, and its manifest at `.devin-plugin/plugin.json`; Codex reads
+ * `.codex-plugin/plugin.json` and `.app.json`; both read the Agent Plugins `mcp.json` at the root.
+ *
  * A change to the first two is high severity and to the third is low (decision 6 of the plugin
  * design). Here rather than in the CLI because the control plane ranks the same changes and has
  * to agree with the collector about every one of them.
@@ -38,8 +42,16 @@ export const PLUGIN_CODE_PATHS: readonly string[] = [
   "plugin.json",
   ".plugin/plugin.json",
   ".github/plugin/plugin.json",
+  ".devin-plugin/plugin.json",
+  ".codex-plugin/plugin.json",
   "hooks/",
+  // Devin's hooks file, at the plugin root rather than in `hooks/`.
+  "hooks.json",
   ".mcp.json",
+  // The Agent Plugins MCP file, which Devin and Codex read.
+  "mcp.json",
+  // Codex's mapping of the plugin to registered MCP servers.
+  ".app.json",
   ".lsp.json",
   "monitors/",
   "bin/",
@@ -54,7 +66,16 @@ export const PLUGIN_CODE_PATHS: readonly string[] = [
 ];
 
 /** Paths whose contents reach the model. */
-export const PLUGIN_CONTEXT_PATHS: readonly string[] = ["skills/", "commands/", "agents/", "output-styles/", "SKILL.md"];
+export const PLUGIN_CONTEXT_PATHS: readonly string[] = [
+  "skills/",
+  "commands/",
+  "agents/",
+  "output-styles/",
+  "SKILL.md",
+  // Devin: an always-on rule injected into every session, and triggered rules.
+  "AGENTS.md",
+  "rules/",
+];
 
 /**
  * A skill's own scripts, wherever the skill is: `skills/<name>/scripts/...`, run when the model runs

@@ -11,7 +11,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { tarballEntries, zipEntries } from "../src/plugins/archives";
 import { loadFiles, listTree, scratchRepository, fetchCommit } from "../src/plugins/git";
 import { download, forbiddenAddress } from "../src/plugins/http";
-import { capturePlugins, gitRemote, recordedGitUrl } from "../src/plugins/resolve";
+import { capturePlugins } from "../src/plugins/capture";
+import { gitRemote, recordedGitUrl } from "../src/plugins/resolve";
 import { discoverPlugins } from "../src/plugins/settings";
 import { hashTree, insidePath, MAX_PLUGIN_BYTES, TreeError } from "../src/plugins/tree";
 import { catalogue, fileUrl, repository, serve, settings, tarball, zip } from "./plugin-fixtures";
