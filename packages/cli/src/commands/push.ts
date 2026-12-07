@@ -17,6 +17,7 @@ import { acquireBuildToken, acquireReadingToken, BUILD_TOKEN_HEADER, READING_TOK
 import { VERSION } from "../lib/version";
 import { readingOrigin } from "../lib/origin";
 import { lockClient, mcpServers } from "../lock/types";
+import { boundReason } from "../mcp/types";
 import type { CommonOptions } from "./options";
 
 export interface PushOptions extends CommonOptions {
@@ -92,6 +93,29 @@ export function refuseApiUrl(apiUrl: string): string | undefined {
 
 /** What an HTTP header value cannot hold. */
 const UNSENDABLE = /[\r\n\0]/;
+
+/** A label cut to `max` characters, ending in "…" when cut. For what names a thing to a reader, never for a key. */
+function cutLabel(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const kept = text.slice(0, max - 1);
+  // Never half of a character written as two UTF-16 units.
+  return `${/[\uD800-\uDBFF]$/.test(kept) ? kept.slice(0, -1) : kept}…`;
+}
+
+/*
+ * The control plane's limits on the strings a reading carries, from its ingest schema. One past
+ * them got the whole reading refused with a 400, every server in it unrecorded. What only labels a
+ * thing (a failure's name, a file, a reason) is cut to fit; what the control plane knows a thing by
+ * (a server's name, the project) is refused here, by name. What is printed here is never cut.
+ */
+const MAX_NAME = 200;
+const MAX_SOURCE_FILE = 500;
+const MAX_REASON = 2_000;
+
+/** A failure's reason within the control plane's limit. `boundReason` says how much it left out after its cut, so it cuts short of the limit. */
+function sentReason(reason: string): string {
+  return reason.length <= MAX_REASON ? reason : boundReason(reason, MAX_REASON - 50);
+}
 
 export async function runPush(options: PushOptions): Promise<ExitCode> {
   const apiUrl = (options.apiUrl ?? process.env["NULLADRIFT_API_URL"] ?? "").replace(/\/+$/, "");
@@ -196,7 +220,8 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     protocolVersion: entry.protocol.version,
     // A lock a later version wrote may name a client control planes up to 0.6.3 refuse; it is read as `generic`.
     client: lockClient(entry.source.client),
-    sourceFile: entry.source.file,
+    // An absolute path, for a file named with --config outside the project and the home directory.
+    sourceFile: cutLabel(entry.source.file, MAX_SOURCE_FILE),
     serverInfo: entry.serverInfo,
     digest: entry.digest,
     toolCount: entry.tools?.length ?? 0,
@@ -204,6 +229,16 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     promptCount: entry.prompts?.length ?? 0,
     surface: entry,
   }));
+
+  // A config's key, which nothing else bounds: a client takes any string, the empty one included.
+  const misnamed = servers.find((server) => server.name.length === 0 || server.name.length > MAX_NAME);
+  if (misnamed) {
+    const what = misnamed.name.length === 0 ? "A server has an empty name" : `The server name ${visibleControls(misnamed.name.slice(0, 80))}… is ${misnamed.name.length} characters`;
+    process.stderr.write(
+      `${red("push refused:")} ${what}, and a control plane accepts 1 to ${MAX_NAME}. Rename it in ${visibleControls(misnamed.surface.source.file)}. Nothing was sent.\n`,
+    );
+    return EXIT_INCOMPLETE;
+  }
 
   // The control plane's own limits, checked here so a bad flag is named rather than answered with a 400.
   for (const [flag, value, max] of [
@@ -218,6 +253,13 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     }
   }
   const origin = readingOrigin(options.projectRoot, { project: options.project, ref: options.ref, commit: options.commit });
+  // A flag, CI's name and the remote's are bounded already; a folder's name is up to the filesystem.
+  if (origin.projectFrom === "folder" && origin.project.length > MAX_NAME) {
+    process.stderr.write(
+      `${red("push refused:")} this folder's name, the project when nothing else names it, is ${origin.project.length} characters, and a control plane accepts at most ${MAX_NAME}. Pass --project. Nothing was sent.\n`,
+    );
+    return EXIT_INCOMPLETE;
+  }
   /*
    * Said before sending, because this is the case that made two projects of one repository: a
    * laptop with no git remote named it after the folder, and CI named it after the repository.
@@ -239,8 +281,12 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     collectorVersion: VERSION,
     servers,
     // The error, not the server's stderr: stderr is where a server prints its tokens and paths, and
-    // this leaves the machine. The full reason is still printed locally.
-    unreachable: serverFailures.map((failure) => ({ server: failure.server, reason: failure.reason.split("\n  server stderr:")[0] ?? failure.reason })),
+    // this leaves the machine. The full reason is still printed locally. A failure is named by a
+    // server, or by a config file's path, which is absolute for one named with --config elsewhere.
+    unreachable: serverFailures.map((failure) => ({
+      server: cutLabel(failure.server, MAX_NAME),
+      reason: sentReason(failure.reason.split("\n  server stderr:")[0] ?? failure.reason),
+    })),
   };
 
   /*

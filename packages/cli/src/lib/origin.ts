@@ -31,6 +31,7 @@ export interface ReadingOrigin {
 /** The control plane's limits on each field. Anything longer is dropped rather than refused there. */
 const MAX_PROJECT = 200;
 const MAX_REF = 200;
+const MAX_COMMIT = 100;
 
 type Env = Record<string, string | undefined>;
 
@@ -225,6 +226,6 @@ export function readingOrigin(
     project,
     projectFrom,
     ref: flags.ref ?? usable(refFromCi(env), MAX_REF) ?? usable(repo.ref, MAX_REF),
-    commit: flags.commit ?? commitFromCi(env) ?? repo.commit,
+    commit: flags.commit ?? usable(commitFromCi(env), MAX_COMMIT) ?? usable(repo.commit, MAX_COMMIT),
   };
 }
