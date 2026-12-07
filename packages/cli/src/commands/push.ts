@@ -124,6 +124,14 @@ export function refuseApiUrl(apiUrl: string): string | undefined {
 /** What an HTTP header value cannot hold. */
 const UNSENDABLE = /[\r\n\0]/;
 
+/** A label cut to `max` characters, ending in "…" when cut. For what names a thing to a reader, never for a key. */
+function cutLabel(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const kept = text.slice(0, max - 1);
+  // Never half of a character written as two UTF-16 units.
+  return `${/[\uD800-\uDBFF]$/.test(kept) ? kept.slice(0, -1) : kept}…`;
+}
+
 export async function runPush(options: PushOptions): Promise<ExitCode> {
   const apiUrl = (options.apiUrl ?? process.env["NULLADRIFT_API_URL"] ?? "").replace(/\/+$/, "");
   const token = options.token ?? process.env["NULLADRIFT_TOKEN"] ?? "";
@@ -249,7 +257,12 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     digest: entry.digest,
     surface: entry,
   }));
-  const unreachablePlugins = pluginFailures.map((failure) => ({ plugin: failure.server, reason: sentPluginReason(failure.reason) }));
+  /*
+   * Named by its key, which can be 300 characters already, by `<key> › <manifest>` for a Devin entry
+   * a manifest names, or by a settings file's path. A label here, not a key, so one past the control
+   * plane's limit is cut to fit rather than costing the whole reading a 400.
+   */
+  const unreachablePlugins = pluginFailures.map((failure) => ({ plugin: cutLabel(failure.server, MAX_PLUGIN_KEY), reason: sentPluginReason(failure.reason) }));
   /*
    * Both lists, or neither. A reading with no plugin in it is the bytes it was before plugins were
    * sent, so a project without any reads, and hashes, the same to every control plane.

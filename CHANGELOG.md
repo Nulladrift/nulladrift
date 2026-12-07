@@ -53,7 +53,8 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   fetches plugins as `check` does and sends each pinned plugin's lock entry in a new `plugins` list
   (`name`, `client`, `sourceFile`, `digest`, `surface`), and each plugin that could not be pinned in
   `unreachablePlugins` with its reason, never as a server. A reason goes without an address's
-  userinfo, query or fragment, or a token in an issuer's format, and is cut to 2,000 characters. A
+  userinfo, query or fragment, or a token in an issuer's format, and is cut to 2,000 characters;
+  the name it goes under, a key or a file, is cut to 300 with "…", and printed here in full. A
   reading of plugins alone is sent rather than stopped as nothing to push, which now reads "No MCP
   servers or plugins found". Control planes up to 0.7.0 drop both lists unread and still give their
   verdict on the servers: `push` adds a note that the plugins were not recorded and need control

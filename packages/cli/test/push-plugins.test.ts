@@ -377,6 +377,24 @@ describe("a control plane's limits on plugins", () => {
   );
 
   it(
+    "cuts the name of a plugin that could not be pinned to 300 characters, and still sends the reading",
+    async () => {
+      // Not in the marketplace, so it is a failure, named by a key past the control plane's 300.
+      const key = `plugin:f${"o".repeat(300)}@acme-tools`;
+      await enable({ [key.slice("plugin:".length)]: true });
+
+      const run = await captured(push);
+      expect(run.result).toBe(EXIT_CLEAN);
+      const [failure] = sent().unreachablePlugins ?? [];
+      expect(failure!.plugin).toBe(`${key.slice(0, 299)}…`);
+      expect(failure!.plugin).toHaveLength(300);
+      // What is printed here is not cut.
+      expect(run.stderr).toContain(`not pinned: ${key} could not be pinned`);
+    },
+    TIMEOUT,
+  );
+
+  it(
     "refuses a plugin key longer than 300 characters",
     async () => {
       const name = `f${"o".repeat(300)}`;
