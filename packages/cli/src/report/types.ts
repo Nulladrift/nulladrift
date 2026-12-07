@@ -8,6 +8,25 @@ export interface FloatingServer extends FloatingRequest {
   server: string;
 }
 
+/**
+ * A server that names one exact npm or PyPI release, whose own dependencies the launcher resolves
+ * when the server starts. `floatingDependencies` in `check --json`; the field names are a contract.
+ */
+export interface FloatingDependencies {
+  server: string;
+  ecosystem: "npm" | "pypi";
+  /** As the registry names it. */
+  name: string;
+  /** The release the lock pins. */
+  version: string;
+  /**
+   * How many direct dependencies resolve at launch. npm: those it declares (with optional ones,
+   * and peers not marked optional) and does not bundle; none when it ships `npm-shrinkwrap.json`.
+   * PyPI: its `Requires-Dist`, less those only an extra installs. Always at least 1.
+   */
+  dependencies: number;
+}
+
 export interface Unreachable {
   server: string;
   reason: string;
@@ -67,6 +86,13 @@ export interface AuditReport {
    * this says why it keeps happening, which is the configuration's doing and not the server's.
    */
   floating?: FloatingServer[];
+  /**
+   * Servers pinned to an exact npm or PyPI release whose dependencies still resolve at launch.
+   *
+   * Never affects the exit code, and never drift: it is the same on every run until the release
+   * or the way it is run changes. It says what the lock's pin does not cover, and how to cover it.
+   */
+  floatingDependencies?: FloatingDependencies[];
   /**
    * Servers read, but not in full, and why. Fails the audit (exit 2) unless `--allow-partial`,
    * since a clean comparison against part of a surface says nothing about the rest of it.

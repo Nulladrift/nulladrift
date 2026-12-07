@@ -2,7 +2,7 @@
 import { serversThatShippedNothing } from "../diff/types";
 import type { Change, Severity } from "../diff/types";
 import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls, visibleLines } from "../lib/ui";
-import { floatingLine } from "./floating";
+import { floatingDependenciesLine, floatingLine } from "./floating";
 import type { AuditReport } from "./types";
 import { undeclaredLine } from "./undeclared";
 import { checkedLine, isPluginName } from "./subjects";
@@ -175,6 +175,14 @@ export function renderHumanReport(report: AuditReport): string {
   if (floating.length > 0) {
     lines.push(yellow(`${floating.length} server(s) name no exact version:`));
     for (const entry of floating) lines.push(`  ${bold(visibleControls(entry.server))}`, `      ${floatingLine(entry)}`);
+    lines.push(dim("  This did not change the verdict."), "");
+  }
+
+  // Said on a clean run too, like `floating`: what the pin leaves to the launcher, not a change to it.
+  const floatingDependencies = report.floatingDependencies ?? [];
+  if (floatingDependencies.length > 0) {
+    lines.push(yellow(`${floatingDependencies.length} server(s) are pinned, but not their dependencies:`));
+    for (const entry of floatingDependencies) lines.push(`  ${bold(visibleControls(entry.server))}`, `      ${floatingDependenciesLine(entry)}`);
     lines.push(dim("  This did not change the verdict."), "");
   }
 

@@ -62,6 +62,8 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
     unverifiedReasons: result.unverifiedReasons,
     // Advice beside the verdict, like `unverified`: why the drift keeps coming, not more of it.
     floating: result.floating,
+    // Beside the verdict too: what the pin leaves to the launcher, the same on every run until the release changes.
+    floatingDependencies: result.floatingDependencies,
     partial: result.partial,
     // Beside the verdict: what they serve is pinned and compared, so a change to it is drift already.
     undeclared: undeclaredServers(result.lock),

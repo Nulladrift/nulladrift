@@ -14,6 +14,7 @@ import { visibleControls } from "../lib/ui";
 import { isPluginChange, serversThatShippedNothing } from "../diff/types";
 import type { Change, Severity } from "../diff/types";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
+import { floatingDependenciesLine } from "./floating";
 import { undeclaredLine } from "./undeclared";
 import { checkedLine, isPluginName } from "./subjects";
 
@@ -237,6 +238,24 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
       `<details><summary>${undeclared.length} server${undeclared.length === 1 ? "" : "s"} serve${undeclared.length === 1 ? "s" : ""} more than ${undeclared.length === 1 ? "it declares" : "they declare"}</summary>`,
       "",
       ...undeclared.map((entry) => `- ${code(entry.server)}: ${plain(undeclaredLine(entry))}`),
+      "",
+      "</details>",
+      "",
+    );
+  }
+
+  /*
+   * Collapsed, like the rest beside the verdict, and only in a comment that has something else to
+   * say: it is the same on every run, so on its own it would comment on every pull request.
+   */
+  const floatingDependencies = report.floatingDependencies ?? [];
+  if (floatingDependencies.length > 0) {
+    lines.push(
+      `<details><summary>${floatingDependencies.length} server${floatingDependencies.length === 1 ? " is" : "s are"} pinned, but not ${floatingDependencies.length === 1 ? "its" : "their"} dependencies</summary>`,
+      "",
+      "Each names one exact release, which the lock pins; what that release depends on is resolved when the server starts. It did not affect the result.",
+      "",
+      ...floatingDependencies.map((entry) => `- ${code(entry.server)}: ${plain(floatingDependenciesLine(entry))}`),
       "",
       "</details>",
       "",

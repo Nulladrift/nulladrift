@@ -54,6 +54,8 @@ export function renderJsonReport(report: AuditReport, exitCode: ExitCode): strin
         partial: (report.partial ?? []).length,
         /** Serve lists they do not declare. Pinned and compared like the rest; never part of the verdict. */
         undeclared: (report.undeclared ?? []).length,
+        /** Pinned to an exact npm or PyPI release whose dependencies resolve at launch. Never part of the verdict. */
+        floatingDependencies: (report.floatingDependencies ?? []).length,
       },
       changes: report.changes.map((change) => ({
         kind: change.kind,
@@ -73,6 +75,8 @@ export function renderJsonReport(report: AuditReport, exitCode: ExitCode): strin
       unverifiedReasons: report.unverifiedReasons ?? {},
       partial: report.partial ?? [],
       undeclared: report.undeclared ?? [],
+      /** Servers pinned to an exact release whose dependencies resolve at launch: server, ecosystem, name, version, dependencies. Never part of the verdict. */
+      floatingDependencies: report.floatingDependencies ?? [],
       /** What each plugin's pin leaves out, by plugin. Never part of the verdict. */
       pluginGaps: report.pluginGaps ?? {},
     },

@@ -317,6 +317,37 @@ tag is how images are versioned even though one can be moved; nor is a local fil
 code. It is in the human output and in SARIF as `server.artifact.floating`, a note; `--json` has
 no field for it.
 
+**So are dependencies that resolve at launch.** An exact npm or PyPI pin covers the release, by
+version and integrity, and not the release's own dependencies, which `npx` and `uvx` resolve when
+the server starts. `init`, `check` and `push` name each such server once, with the fix: run it from
+a container image pinned by digest, or install it from a lockfile. It is read from the version
+document or release JSON that provenance already fetches, with no other request:
+
+- npm: the release has `dependencies` (with `optionalDependencies`, and `peerDependencies` not
+  marked optional in `peerDependenciesMeta`), the registry's `_hasShrinkwrap` is not `true` (true
+  means it ships an `npm-shrinkwrap.json`, which npm installs from exactly), and
+  `bundleDependencies` (or `bundledDependencies`) does not cover them all.
+- PyPI: the release's `requires_dist` names at least one requirement that no `extra == ...` marker
+  gates. A release with none brings nothing with it to float.
+
+Never for an invocation with no exact version (that is the floating request above), an image named
+by digest, a local file, a bare `npx` name the project has installed, or a pin carried forward
+because the registry did not answer. Nothing about it is written to the lock, so it cannot drift
+and changes no digest, and it never affects the exit code. In SARIF it is
+`server.dependencies.floating`, a note fingerprinted `<server>/dependencies`. In `--json` it is
+`summary.floatingDependencies`, a count, and `floatingDependencies`, one entry per server, sorted
+by server:
+
+```json
+"floatingDependencies": [
+  { "server": "filesystem", "ecosystem": "npm", "name": "@modelcontextprotocol/server-filesystem", "version": "2.4.2", "dependencies": 5 }
+]
+```
+
+`ecosystem` is `npm` or `pypi`, `version` is the pinned release, and `dependencies` is how many
+direct dependencies resolve at launch, by the rules above; always at least 1. `comment --report`
+reads the field back, and accepts a report written before it existed.
+
 **Naming the release is not a different server.** Writing the version into the command edits
 the command, and an edited command is `server.transport.changed`, high, because a name pointing
 at a different command is a different server. When the only difference is which release of the
