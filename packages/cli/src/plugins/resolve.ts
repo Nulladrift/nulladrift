@@ -12,14 +12,14 @@ import { lstat, readlink, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { digest, reseal, sanitizeUrl, toJson, type SteeringSignal } from "@nulladrift/core";
 import { MAX_ARTIFACT_BYTES, readRegularFile, readRegularFileSync } from "../lock/files";
-import type { JsonObject, LockedMarketplaceSource, LockedPlugin, LockedPluginOrigin, LockedPluginWhence } from "../lock/types";
+import type { JsonObject, LockedMarketplaceSource, LockedPlugin, LockedPluginMarketplace, LockedPluginOrigin, LockedPluginSource, LockedPluginWhence } from "../lock/types";
 import { MARKETPLACE_ENTRY_FILE } from "@nulladrift/core";
 import { own } from "../lib/own";
 import { zipEntries } from "./archives";
 import { fetchCommit, listTree, loadFiles, MAX_MARKETPLACE_BYTES, readPath, scratchRepository, type GitOptions, type ListedEntry, type Scratch } from "./git";
 import { download, forbiddenHost } from "./http";
 import { npmPlugin } from "./npm";
-import { discoverPlugins, type DeclaredMarketplace, type EnabledPlugin, type PluginDiscovery } from "./settings";
+import type { DeclaredMarketplace, EnabledPlugin, PluginDiscovery } from "./settings";
 import { hashTree, insidePath, MAX_PLUGIN_BYTES, MAX_PLUGIN_FILES, under, type TreeEntry } from "./tree";
 import type { LockClient } from "../lock/types";
 import { createHash } from "node:crypto";
@@ -57,7 +57,7 @@ const MARKETPLACE_FILES: Record<string, readonly string[]> = {
 };
 
 /** Where each client looks for a plugin's own manifest, for its `version`. */
-const MANIFEST_FILES = [".claude-plugin/plugin.json", "plugin.json", ".plugin/plugin.json", ".github/plugin/plugin.json"];
+export const MANIFEST_FILES = [".claude-plugin/plugin.json", "plugin.json", ".plugin/plugin.json", ".github/plugin/plugin.json"];
 
 export interface PluginFailure {
   key: string;
@@ -66,25 +66,40 @@ export interface PluginFailure {
   whence?: LockedPluginWhence;
 }
 
-export interface PluginCapture {
+/**
+ * What one reader of plugins found: the Claude Code and Copilot settings, Devin's config, or Codex's.
+ * The readers differ in which files they read and how a file names a plugin; from the source on,
+ * every plugin goes through the same fetch, hashing and steering scan below.
+ */
+export interface ReaderResult {
   subjects: Record<string, LockedPlugin>;
   failures: PluginFailure[];
   /** Steering signals in files that reach the model, by plugin key and then by path. */
   signals: Record<string, Record<string, SteeringSignal[]>>;
   /** What each pin does not cover, by plugin key. Reported, never failed. */
   gaps: Record<string, string[]>;
-  discovery: PluginDiscovery;
+  /** Files that exist and could not be read, or name a plugin in a way no client reads. Never skipped: an unfinished audit. */
+  problems: Array<{ file: string; reason: string }>;
+  /** Files that existed and were read. */
+  filesRead: string[];
+  /** Said beside the verdict and never part of it: something named that the client does not install, so nothing was pinned. */
+  notes: string[];
 }
 
-export interface PluginCaptureOptions {
+export function emptyReaderResult(): ReaderResult {
+  return { subjects: {}, failures: [], signals: {}, gaps: {}, problems: [], filesRead: [], notes: [] };
+}
+
+/** What every fetch in one run shares. */
+export interface FetchOptions {
   projectRoot: string;
-  timeoutMs?: number;
-  localSources?: boolean;
-  env?: NodeJS.ProcessEnv;
+  timeoutMs: number;
+  localSources: boolean;
+  env: NodeJS.ProcessEnv;
 }
 
 /** A plugin that cannot be pinned, or could not be this time, with the reason as the end of a sentence about it. */
-class Unpinned extends Error {
+export class Unpinned extends Error {
   constructor(
     reason: string,
     readonly whence?: LockedPluginWhence,
@@ -93,13 +108,13 @@ class Unpinned extends Error {
   }
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.length > 0 ? value : undefined);
-const FULL_SHA = /^[0-9a-f]{40}$/;
-const GITHUB_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+export const str = (value: unknown): string | undefined => (typeof value === "string" && value.length > 0 ? value : undefined);
+export const FULL_SHA = /^[0-9a-f]{40}$/;
+export const GITHUB_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 /**
  * A git URL as the lock records it: no password, query or fragment, and no username on HTTPS, where
@@ -188,7 +203,7 @@ function rootOf(path: string): string {
 }
 
 /** A catalogue read and the files it can resolve relative paths in. */
-interface Marketplace {
+export interface Marketplace {
   recorded: LockedMarketplaceSource;
   commit?: string;
   catalogue: Record<string, unknown>;
@@ -197,13 +212,13 @@ interface Marketplace {
 }
 
 /** One run's fetches, so a marketplace or a repository named by several plugins is fetched once. */
-class Fetches {
+export class Fetches {
   private readonly scratch: Scratch[] = [];
   private readonly marketplaces = new Map<string, Promise<Marketplace>>();
   private readonly commits = new Map<string, Promise<{ repo: string; commit: string }>>();
   private realRoot: string | undefined;
 
-  constructor(private readonly options: Required<Pick<PluginCaptureOptions, "projectRoot" | "timeoutMs" | "localSources" | "env">>) {}
+  constructor(private readonly options: FetchOptions) {}
 
   private git(url: string): GitOptions {
     return { timeoutMs: this.options.timeoutMs, allowFile: this.options.localSources, authorization: authorizationFor(url, this.options.env) };
@@ -235,6 +250,11 @@ class Fetches {
 
   async load(url: string, repo: string, entries: ListedEntry[]): Promise<TreeEntry[]> {
     return loadFiles(repo, entries, { ...this.git(url), maxFiles: MAX_PLUGIN_FILES, maxBytes: MAX_PLUGIN_BYTES });
+  }
+
+  /** One file of a fetched commit, such as a marketplace file, or nothing when the commit has no such file. */
+  async file(url: string, repo: string, commit: string, path: string): Promise<Buffer | undefined> {
+    return readPath(repo, commit, path, this.git(url));
   }
 
   /** The repository's real path, for telling a directory in it from one outside it. */
@@ -355,7 +375,7 @@ class Fetches {
   }
 }
 
-function parseCatalogue(name: string, text: string, recorded: LockedMarketplaceSource): Record<string, unknown> {
+export function parseCatalogue(name: string, text: string, recorded: LockedMarketplaceSource): Record<string, unknown> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
@@ -414,7 +434,7 @@ async function walk(dir: string): Promise<TreeEntry[]> {
 }
 
 /** The entry source, as an acknowledgement records it: where it points, never what that resolved to. */
-function whereOf(source: unknown): JsonObject | undefined {
+export function whereOf(source: unknown): JsonObject | undefined {
   if (typeof source === "string") return { source };
   if (!isObject(source)) return undefined;
   const kept: JsonObject = {};
@@ -425,12 +445,12 @@ function whereOf(source: unknown): JsonObject | undefined {
   return kept;
 }
 
-interface Fetched {
+export interface Fetched {
   entries: TreeEntry[];
   origin: LockedPluginOrigin;
 }
 
-async function fetchSource(source: unknown, marketplace: Marketplace, fetches: Fetches, options: Required<Pick<PluginCaptureOptions, "timeoutMs" | "localSources">>): Promise<Fetched> {
+export async function fetchSource(source: unknown, marketplace: Marketplace, fetches: Fetches, options: Pick<FetchOptions, "timeoutMs" | "localSources">): Promise<Fetched> {
   if (typeof source === "string") {
     const dir = relativeDirectory(source, marketplace.catalogue);
     if (typeof dir !== "string") throw new Unpinned(dir.why);
@@ -529,8 +549,8 @@ async function fetchSource(source: unknown, marketplace: Marketplace, fetches: F
   }
 }
 
-function versionOf(texts: Record<string, string>, entry: Record<string, unknown>): string | undefined {
-  for (const file of MANIFEST_FILES) {
+function versionOf(texts: Record<string, string>, entry: Record<string, unknown>, manifests: readonly string[]): string | undefined {
+  for (const file of manifests) {
     const text = own(texts, file);
     if (text === undefined) continue;
     try {
@@ -544,7 +564,68 @@ function versionOf(texts: Record<string, string>, entry: Record<string, unknown>
   return str(entry["version"]);
 }
 
-async function pinOne(plugin: EnabledPlugin, discovery: PluginDiscovery, fetches: Fetches, options: Required<Pick<PluginCaptureOptions, "timeoutMs" | "localSources">>): Promise<{ entry: LockedPlugin; signals: Record<string, SteeringSignal[]>; gaps: string[] }> {
+/** What a pin is made of once its files are fetched: where it was named, where it came from, and its files. */
+export interface PinParts {
+  source: LockedPluginSource;
+  marketplace: LockedPluginMarketplace;
+  fetched: Fetched;
+  /**
+   * The marketplace's entry for the plugin, pinned as a file of its own because it can add hooks and
+   * skills. Absent for a plugin named with no marketplace, as Devin's are: the entry is then in a
+   * file the repository's review covers, or in a plugin manifest pinned as one of that plugin's files.
+   */
+  entry?: Record<string, unknown>;
+  /** The plugin's manifests in the order its client reads them: the first present gives its version. */
+  manifests: readonly string[];
+  whence: LockedPluginWhence;
+}
+
+export interface Sealed {
+  entry: LockedPlugin;
+  signals: Record<string, SteeringSignal[]>;
+  gaps: string[];
+  /** The text of the plugin's manifests, for a reader that needs more from them than the version. */
+  texts: Record<string, string>;
+  /** Every path the pin holds. */
+  paths: ReadonlySet<string>;
+}
+
+/** Hashes a fetched plugin's files and writes its pin. The same for every client from here on. */
+export async function sealPlugin(parts: PinParts): Promise<Sealed> {
+  const { whence, entry } = parts;
+  let hashed;
+  try {
+    hashed = await hashTree(parts.fetched.entries, parts.manifests);
+  } catch (error) {
+    throw new Unpinned((error as Error).message, whence);
+  }
+  if (entry !== undefined && Object.hasOwn(hashed.files, MARKETPLACE_ENTRY_FILE)) {
+    throw new Unpinned(`has a file of its own named ${MARKETPLACE_ENTRY_FILE}, the name the lock gives its marketplace entry`, whence);
+  }
+
+  // The entry is pinned as a file of its own, because under strict mode it can add hooks and skills.
+  const files: Record<string, string> = entry !== undefined ? { [MARKETPLACE_ENTRY_FILE]: digest(toJson(entry)) } : {};
+  for (const [path, hash] of Object.entries(hashed.files)) Object.defineProperty(files, path, { value: hash, enumerable: true, writable: true, configurable: true });
+  const sorted: Record<string, string> = {};
+  for (const path of Object.keys(files).sort()) Object.defineProperty(sorted, path, { value: files[path], enumerable: true, writable: true, configurable: true });
+
+  const gaps = [...hashed.gaps];
+  if (entry !== undefined && typeof entry["headersHelper"] === "string") gaps.push("its marketplace entry sets a headersHelper command, which is never run here");
+  const version = versionOf(hashed.texts, entry ?? {}, parts.manifests);
+  const pinned: LockedPlugin = {
+    kind: "plugin",
+    source: parts.source,
+    marketplace: parts.marketplace,
+    origin: parts.fetched.origin,
+    ...(version !== undefined ? { version } : {}),
+    files: sorted,
+    digest: "",
+  };
+  return { entry: reseal(pinned), signals: hashed.signals, gaps, texts: hashed.texts, paths: new Set(Object.keys(sorted)) };
+}
+
+/** A plugin enabled in `.claude/settings.json` or `.github/copilot/settings.json`, through its marketplace. */
+export async function pinOne(plugin: EnabledPlugin, discovery: PluginDiscovery, fetches: Fetches, options: Pick<FetchOptions, "timeoutMs" | "localSources">): Promise<Sealed> {
   const conflict = discovery.conflicts.get(plugin.marketplace);
   if (conflict) {
     throw new Unpinned(
@@ -565,66 +646,41 @@ async function pinOne(plugin: EnabledPlugin, discovery: PluginDiscovery, fetches
   } catch (error) {
     throw new Unpinned((error as Error).message, whence);
   }
-  let hashed;
-  try {
-    hashed = await hashTree(fetched.entries, MANIFEST_FILES);
-  } catch (error) {
-    throw new Unpinned((error as Error).message, whence);
-  }
-  if (Object.hasOwn(hashed.files, MARKETPLACE_ENTRY_FILE)) {
-    throw new Unpinned(`has a file of its own named ${MARKETPLACE_ENTRY_FILE}, the name the lock gives its marketplace entry`, whence);
-  }
-
-  // The entry is pinned as a file of its own, because under strict mode it can add hooks and skills.
-  const files: Record<string, string> = { [MARKETPLACE_ENTRY_FILE]: digest(toJson(entry)) };
-  for (const [path, hash] of Object.entries(hashed.files)) Object.defineProperty(files, path, { value: hash, enumerable: true, writable: true, configurable: true });
-  const sorted: Record<string, string> = {};
-  for (const path of Object.keys(files).sort()) Object.defineProperty(sorted, path, { value: files[path], enumerable: true, writable: true, configurable: true });
-
-  const gaps = [...hashed.gaps];
-  if (typeof entry["headersHelper"] === "string") gaps.push("its marketplace entry sets a headersHelper command, which is never run here");
-  const version = versionOf(hashed.texts, entry);
   const [first, ...rest] = plugin.files;
-  const pinned: LockedPlugin = {
-    kind: "plugin",
+  return sealPlugin({
     source: { client: plugin.client, file: first!, scope: "project", ...(rest.length > 0 ? { alsoIn: rest } : {}) },
     marketplace: { source: marketplace.recorded, ...(marketplace.commit ? { commit: marketplace.commit } : {}) },
-    origin: fetched.origin,
-    ...(version !== undefined ? { version } : {}),
-    files: sorted,
-    digest: "",
-  };
-  return { entry: reseal(pinned), signals: hashed.signals, gaps };
+    fetched,
+    entry,
+    manifests: MANIFEST_FILES,
+    whence,
+  });
 }
 
-/** Every plugin the project's settings enable, pinned or reported. */
-export async function capturePlugins(options: PluginCaptureOptions): Promise<PluginCapture> {
-  const discovery = await discoverPlugins(options.projectRoot);
-  const resolved = {
-    projectRoot: options.projectRoot,
-    timeoutMs: options.timeoutMs ?? PLUGIN_FETCH_TIMEOUT_MS,
-    localSources: options.localSources ?? localSourcesAllowed(options.env),
-    env: options.env ?? process.env,
-  };
-  const fetches = new Fetches(resolved);
-  const subjects: Record<string, LockedPlugin> = {};
-  const failures: PluginFailure[] = [];
-  const signals: PluginCapture["signals"] = {};
-  const gaps: PluginCapture["gaps"] = {};
-  try {
-    for (const plugin of discovery.enabled) {
-      try {
-        const pinned = await pinOne(plugin, discovery, fetches, resolved);
-        Object.defineProperty(subjects, plugin.key, { value: pinned.entry, enumerable: true, writable: true, configurable: true });
-        if (Object.keys(pinned.signals).length > 0) signals[plugin.key] = pinned.signals;
-        if (pinned.gaps.length > 0) gaps[plugin.key] = pinned.gaps;
-      } catch (error) {
-        const unpinned = error instanceof Unpinned ? error : new Unpinned((error as Error).message);
-        failures.push({ key: plugin.key, reason: unpinned.message, ...(unpinned.whence ? { whence: unpinned.whence } : {}) });
-      }
+/** A failure as the capture reports it, from whatever was thrown. */
+export function failureOf(key: string, error: unknown): PluginFailure {
+  const unpinned = error instanceof Unpinned ? error : new Unpinned((error as Error).message);
+  return { key, reason: unpinned.message, ...(unpinned.whence ? { whence: unpinned.whence } : {}) };
+}
+
+/** Records a sealed pin in a reader's result. */
+export function record(result: ReaderResult, key: string, sealed: Pick<Sealed, "entry" | "signals" | "gaps">): void {
+  Object.defineProperty(result.subjects, key, { value: sealed.entry, enumerable: true, writable: true, configurable: true });
+  if (Object.keys(sealed.signals).length > 0) Object.defineProperty(result.signals, key, { value: sealed.signals, enumerable: true, writable: true, configurable: true });
+  if (sealed.gaps.length > 0) Object.defineProperty(result.gaps, key, { value: sealed.gaps, enumerable: true, writable: true, configurable: true });
+}
+
+/** Every plugin `.claude/settings.json` and `.github/copilot/settings.json` enable, pinned or reported. */
+export async function pinSettingsPlugins(discovery: PluginDiscovery, fetches: Fetches, options: Pick<FetchOptions, "timeoutMs" | "localSources">): Promise<ReaderResult> {
+  const result = emptyReaderResult();
+  result.problems.push(...discovery.problems);
+  result.filesRead.push(...discovery.filesRead);
+  for (const plugin of discovery.enabled) {
+    try {
+      record(result, plugin.key, await pinOne(plugin, discovery, fetches, options));
+    } catch (error) {
+      result.failures.push(failureOf(plugin.key, error));
     }
-  } finally {
-    await fetches.dispose();
   }
-  return { subjects, failures, signals, gaps, discovery };
+  return result;
 }

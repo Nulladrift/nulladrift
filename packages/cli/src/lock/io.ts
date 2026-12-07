@@ -396,11 +396,38 @@ export async function writeLockfile(path: string, lock: Lockfile): Promise<void>
 }
 
 /**
+ * Clients whose files only 0.22.0 and later read. CLI 0.21.0 parses a lock that pins their plugins
+ * (any `source.client` is a string to it), but reads none of their files, so its `check` reports
+ * each of those pins as `plugin.removed`: it fails, closed, rather than passing, and says the wrong
+ * thing. The notice below names the release that reads them.
+ */
+const CLIENTS_READ_FROM_0_22 = new Set(["devin", "codex"]);
+
+/** The first release whose `check` reads every subject in a lock, or nothing when any reader of version 2 does. */
+export function minimumReader(subjects: Readonly<Record<string, unknown>>): "0.21.0" | "0.22.0" | undefined {
+  let needed: "0.21.0" | "0.22.0" | undefined;
+  for (const subject of Object.values(subjects)) {
+    if (!isPlainObject(subject) || subject["kind"] !== "plugin") continue;
+    const source = subject["source"];
+    if (isPlainObject(source) && typeof source["client"] === "string" && CLIENTS_READ_FROM_0_22.has(source["client"])) return "0.22.0";
+    needed = "0.21.0";
+  }
+  return needed;
+}
+
+/** What `init` and `review` say when a lock first needs a newer CLI than the one CI may be pinned to. */
+export function readerNotice(version: "0.21.0" | "0.22.0"): string {
+  return version === "0.21.0"
+    ? "This lock pins plugins and needs nulladrift 0.21.0 or later. Raise the version your CI runs as well."
+    : "This lock pins plugins that Devin's or Codex's files name, and needs nulladrift 0.22.0 or later: 0.21.0 reads the lock but not those files, so its check reports them as removed. Raise the version your CI runs as well.";
+}
+
+/**
  * Said the first time a lock is written as version 3, by `init` or by `review`. The version is in
  * the message on purpose: the release that first reads version 3 is the one CI has to run, and the
  * Action is pinned to a version, so somebody has to raise it.
  */
-export const VERSION_3_NOTICE = "This lock pins plugins and needs nulladrift 0.21.0 or later. Raise the version your CI runs as well.";
+export const VERSION_3_NOTICE = readerNotice("0.21.0");
 
 /** The `lockfileVersion` of the lock at `path` as it is now, or nothing when there is none to read. */
 export async function writtenVersion(path: string): Promise<number | undefined> {
@@ -412,7 +439,27 @@ export async function writtenVersion(path: string): Promise<number | undefined> 
   }
 }
 
+/** The release the lock at `path` needs as it is now (`minimumReader`), or nothing when it needs none or there is none. */
+export async function writtenReader(path: string): Promise<"0.21.0" | "0.22.0" | undefined> {
+  try {
+    const parsed = JSON.parse(await readFile(path, "utf8")) as { subjects?: unknown };
+    return isPlainObject(parsed.subjects) ? minimumReader(parsed.subjects) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Whether writing a lock with these subjects over the one at `path` makes it version 3 for the first time. */
 export function firstVersion3(before: number | undefined, subjects: Parameters<typeof lockfileVersionFor>[0]): boolean {
   return lockfileVersionFor(subjects) === LOCKFILE_VERSION_WITH_PLUGINS && before !== LOCKFILE_VERSION_WITH_PLUGINS;
+}
+
+/**
+ * The notice to give when a lock with these subjects is written over one that needed `before`: when
+ * the release it needs goes up, from none to 0.21.0 or to 0.22.0, or from 0.21.0 to 0.22.0.
+ */
+export function newReaderNotice(before: "0.21.0" | "0.22.0" | undefined, subjects: Readonly<Record<string, unknown>>): string | undefined {
+  const after = minimumReader(subjects);
+  const rank = (version: string | undefined) => (version === "0.22.0" ? 2 : version === "0.21.0" ? 1 : 0);
+  return after !== undefined && rank(after) > rank(before) ? readerNotice(after) : undefined;
 }

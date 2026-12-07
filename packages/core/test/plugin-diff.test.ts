@@ -49,6 +49,16 @@ describe("what a plugin file does, by its path", () => {
     [MARKETPLACE_ENTRY_FILE, "code"],
     ["server.mcpb", "code"],
     ["package.json", "code"],
+    // Devin's layout: a manifest of its own, a root hooks file, an always-on rule and triggered rules.
+    [".devin-plugin/plugin.json", "code"],
+    ["hooks.json", "code"],
+    ["AGENTS.md", "context"],
+    ["rules/style.md", "context"],
+    // Codex's: a manifest of its own and its MCP mapping. Both read the Agent Plugins mcp.json.
+    [".codex-plugin/plugin.json", "code"],
+    [".app.json", "code"],
+    ["mcp.json", "code"],
+    ["assets/logo.png", "other"],
     ["README.md", "other"],
     ["themes/dracula.json", "other"],
     ["docs/skills/SKILL.txt", "other"],

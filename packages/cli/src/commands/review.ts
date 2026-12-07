@@ -9,7 +9,7 @@ import { createInterface } from "node:readline/promises";
 import { steeringSignals, surfaceCapabilities, surfaceText } from "@nulladrift/core";
 import { agreeable, captureAll, compareWithLock, describeLaunch, pluginSteering, type CaptureResult, unrecordedLaunch } from "../audit";
 import type { Change } from "../diff/types";
-import { firstVersion3, readLockfile, VERSION_3_NOTICE, writeLockfile, writtenVersion } from "../lock/io";
+import { newReaderNotice, readLockfile, writeLockfile, writtenReader } from "../lock/io";
 import type { Lockfile } from "../lock/types";
 import { isMcpServer, isPlugin } from "../lock/types";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
@@ -250,9 +250,10 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
   }
 
   if (accepted > 0 || recorded > 0) {
-    const before = await writtenVersion(options.lockPath);
+    const before = await writtenReader(options.lockPath);
     await writeLockfile(options.lockPath, next);
-    if (firstVersion3(before, next.subjects)) process.stdout.write(`\n${yellow(VERSION_3_NOTICE)}\n`);
+    const notice = newReaderNotice(before, next.subjects);
+    if (notice !== undefined) process.stdout.write(`\n${yellow(notice)}\n`);
     const what = acceptedPlugins === 0 ? `${accepted} server(s)` : acceptedPlugins === accepted ? `${accepted} plugin(s)` : `${accepted - acceptedPlugins} server(s) and ${acceptedPlugins} plugin(s)`;
     if (accepted > 0) process.stdout.write(`\n${green(`✓ accepted ${what} into ${options.lockPath}`)}\n`);
     if (recorded > 0) process.stdout.write(`${green(`✓ recorded how ${recorded} server(s) start in ${options.lockPath}`)}\n`);

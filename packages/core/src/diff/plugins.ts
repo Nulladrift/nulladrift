@@ -32,7 +32,8 @@ export function describeOrigin(origin: Partial<LockedPluginOrigin>): string {
     case "github":
       return `github ${origin.repo ?? "?"}${at}`;
     case "url":
-      return `${origin.url ?? "?"}${at}`;
+      // Codex's `url` source can name a folder in the repository, as `git-subdir` does.
+      return `${origin.url ?? "?"}${origin.path !== undefined ? ` › ${origin.path}` : ""}${at}`;
     case "git-subdir":
       return `${origin.url ?? "?"} › ${origin.path ?? "?"}${at}`;
     case "npm":
