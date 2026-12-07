@@ -7,9 +7,9 @@ import { countRedacted } from "../lock/credentials";
 import { floatingDependenciesLine, floatingLine } from "../report/floating";
 import { redactedLine } from "../report/redacted";
 import { undeclaredLine } from "../report/undeclared";
-import { firstVersion3, VERSION_3_NOTICE, writeLockfile, writtenVersion } from "../lock/io";
+import { newReaderNotice, writeLockfile, writtenReader } from "../lock/io";
 import { isMcpServer, isPlugin, type LockedPlugin } from "../lock/types";
-import { PLUGIN_SETTINGS_FILES } from "../plugins/settings";
+import { PLUGIN_FILES } from "../plugins/capture";
 import { EXIT_CLEAN, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls, visibleLines } from "../lib/ui";
 import { maybeOfferTelemetry } from "./telemetry";
@@ -82,7 +82,7 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     return EXIT_INCOMPLETE;
   }
 
-  const before = options.force ? await writtenVersion(options.lockPath) : undefined;
+  const before = options.force ? await writtenReader(options.lockPath) : undefined;
   const result = await captureAll({
     projectRoot: options.projectRoot,
     configFiles: options.configFiles,
@@ -101,7 +101,7 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
         "No MCP servers or plugins found.",
         dim("Looked in:"),
         dim(describeSearch(result.discovery.searched, result.discovery.filesRead)),
-        ...PLUGIN_SETTINGS_FILES.map(({ file }) => dim(`  ${(pluginFiles.has(file) ? "read" : "absent").padEnd(6)}  ${file} (plugins)`)),
+        ...PLUGIN_FILES.map((file) => dim(`  ${(pluginFiles.has(file) ? "read" : "absent").padEnd(6)}  ${file} (plugins)`)),
         dim("Nothing was written. `nulladrift check` needs a lockfile, so it will fail until a"),
         dim("config declaring at least one server exists."),
         "",
@@ -218,6 +218,8 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     const entry = result.lock.subjects[name];
     if (isPlugin(entry)) lines.push(...describePluginPin(name, entry, result.pluginSignals[name] ?? {}, result.pluginGaps[name] ?? []));
   }
+  // Named, and not installed by its client: nothing to pin, and said so, so nobody thinks it was.
+  for (const note of result.pluginNotes) lines.push(dim(visibleControls(`  note: ${note}`)));
 
   // Pinned as far as it was read, and said so: the lock records it, and `check` will not call it clean.
   for (const partial of result.partial) {
@@ -254,7 +256,8 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     lines.push(dim(visibleControls(`  note: "${shadow.name}" is defined in both ${shadow.keptFrom} and ${shadow.alsoIn}; kept the first.`)));
   }
 
-  if (pinnedSomething && firstVersion3(before, result.lock.subjects)) lines.push("", yellow(VERSION_3_NOTICE));
+  const notice = pinnedSomething ? newReaderNotice(before, result.lock.subjects) : undefined;
+  if (notice !== undefined) lines.push("", yellow(notice));
 
   lines.push(
     "",

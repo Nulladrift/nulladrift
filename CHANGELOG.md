@@ -12,6 +12,28 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Added
 
+- **`init` and `check` pin the plugins Devin's and Codex's project files bring in from outside the
+  repository.** `requiredPlugins` and `optionalPlugins` in `.devin/config.json` (every entry form
+  Devin documents: `owner/repo`, a git URL, `owner/repo#path`, and `github`, `url` and `git-subdir`
+  objects with a `sha`, a `ref` or neither) are pinned, and so is every plugin those require in their
+  own manifests, each as a subject of its own, eight levels deep at most, once each however often it
+  is named. A plugin `.codex/config.toml` enables (`[plugins."name@marketplace"]`, on unless
+  `enabled = false`, directly or through `[plugins._default]`) is pinned when its files come from
+  outside the repository: a `url`, `git-subdir` or `npm` source in the repository's marketplace
+  (the first of `.agents/plugins/marketplace.json`, `.agents/plugins/api_marketplace.json`,
+  `.claude-plugin/marketplace.json` and `.cursor-plugin/marketplace.json`), or any plugin from
+  Codex's own `openai-curated` and `openai-api-curated` marketplaces in `openai/plugins`. A plugin
+  listed but not enabled, or kept in the repository, is not pinned; a `github` source, which Codex
+  does not install, is not pinned either, and is said as a note. Keys are
+  `plugin:<name>@devin:<source>` and `plugin:<name>@codex:<marketplace>`, and the lock format is
+  unchanged: CLI 0.21.0 parses these locks. It does not read Devin's or Codex's files, though, so its
+  `check` reports their plugins as `plugin.removed` and fails; `init` and `review` say such a lock
+  needs nulladrift 0.22.0 or later. A plugin uploaded to Devin, a ChatGPT-hosted Codex plugin, a
+  Devin entry with both `sha` and `ref`, a Devin plugin past eight levels, and one asked for at two
+  commits leave the audit incomplete (exit 2) until acknowledged, as any plugin that cannot be
+  pinned does. Change kinds rank Devin's root `hooks.json`, `AGENTS.md` and `rules/`, Codex's
+  `.codex-plugin/plugin.json` and `.app.json`, and `mcp.json` by what they do. Cursor (now Grok
+  Build) is not read: its documentation names no committed file that lists plugins.
 - **`init`, `check` and `push` say when a pinned server's dependencies resolve at launch.**
   `npx pkg@1.2.3` and `uvx pkg==1.2.3` run exactly the release `mcp.lock` pins, but resolve that
   release's own dependencies when the server starts, so a dependency's new release changes what

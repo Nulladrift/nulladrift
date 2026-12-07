@@ -1,0 +1,319 @@
+/**
+ * The plugins Codex installs for a repository: those its `.codex/config.toml` enables, from the
+ * repository's own marketplace or from a marketplace Codex knows without being told.
+ *
+ * From Codex's source (github.com/openai/codex, codex-rs, main on 7 December 2026) and its plugin
+ * docs (developers.openai.com/codex/plugins/build):
+ * - `[plugins."<plugin>@<marketplace>"]` in config names a plugin (`PluginId::parse`, split at the
+ *   last `@`; a plugin name is letters, digits, `.`, `_` and `-`, a marketplace name the same
+ *   without `.`). Its `enabled` defaults to `[plugins._default] enabled`, which defaults to true
+ *   (`PluginsConfigToml::allows_plugin`, core-plugins/src/loader.rs): only `enabled = false` turns a
+ *   plugin off, so a table without `enabled` is a plugin that loads. A key that is not
+ *   `name@marketplace` loads nothing.
+ * - The repository's marketplace is the first of `.agents/plugins/marketplace.json`,
+ *   `.agents/plugins/api_marketplace.json`, `.claude-plugin/marketplace.json` and
+ *   `.cursor-plugin/marketplace.json` at its root (`MARKETPLACE_MANIFEST_RELATIVE_PATHS` and
+ *   `find_marketplace_manifest_path`, core-plugins/src/marketplace.rs), named by its `name`.
+ * - An entry's source is a local path (a string, or `{ "source": "local", "path" }`, starting with
+ *   `./`, resolved against the marketplace root), `url` (a git repository, with an optional `path`),
+ *   `git-subdir`, or `npm`. `sha` wins over `ref`. Any other type, `github` included, is skipped.
+ * - Codex's own marketplaces: `openai-curated` and `openai-api-curated`, synced from
+ *   https://github.com/openai/plugins.git at its default branch (`OPENAI_PLUGINS_GIT_URL`,
+ *   core-plugins/src/startup_sync.rs), from `.agents/plugins/marketplace.json` and
+ *   `.agents/plugins/api_marketplace.json` in it (names in core-plugins/src/lib.rs).
+ *
+ * What is pinned, and what is not:
+ * - A plugin the project's config enables whose files come from outside the repository: a git or
+ *   npm source, or a path inside a marketplace that is itself outside it. A plugin listed but not
+ *   enabled is not pinned: nothing loads it.
+ * - A local path in the repository's own marketplace is in the repository, where review covers it,
+ *   as for the project's other committed files. One that reaches outside through a link is not
+ *   covered, and cannot be pinned.
+ * - A source Codex skips (`github`, or any other type) installs nothing, so nothing is pinned, and
+ *   it is said as a note: a pin would fail `check` on upstream changes to files nobody loads.
+ *
+ * How each fits a lock that CLI 0.21.0 reads, with no new field: the key is
+ * `plugin:<name>@codex:<marketplace>`, which no phase 1 key can be (none has a `:` after the
+ * prefix); the repository's marketplace is a `file` source with its path, Codex's own a `github`
+ * source with `builtIn`; the entry is pinned as `marketplace-entry.json`, as phase 1 pins one,
+ * because with no manifest of its own a local plugin takes its manifest from the entry.
+ */
+import { realpath } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { parse as parseToml } from "smol-toml";
+import { withoutBom } from "../config/jsonc";
+import { readRegularFile } from "../lock/files";
+import { pluginKey, type LockedMarketplaceSource, type LockedPluginSource, type LockedPluginWhence } from "../lock/types";
+import { own } from "../lib/own";
+import { MAX_MARKETPLACE_BYTES } from "./git";
+import { emptyReaderResult, failureOf, fetchSource, GITHUB_REPO, isObject, parseCatalogue, record, sealPlugin, str, Unpinned, whereOf, type Fetched, type Fetches, type FetchOptions, type Marketplace, type ReaderResult } from "./resolve";
+
+export const CODEX_CONFIG_FILE = ".codex/config.toml";
+/** Where Codex looks for a marketplace at a root, in order; the first that exists is the one it reads. */
+export const CODEX_MARKETPLACE_FILES: readonly string[] = [".agents/plugins/marketplace.json", ".agents/plugins/api_marketplace.json", ".claude-plugin/marketplace.json", ".cursor-plugin/marketplace.json"];
+/** Where Codex reads a plugin's manifest, for its version: the portable root manifest, then its compatibility ones. */
+export const CODEX_MANIFEST_FILES: readonly string[] = ["plugin.json", ".codex-plugin/plugin.json", ".claude-plugin/plugin.json"];
+
+export interface BuiltInMarketplace {
+  repo: string;
+  /** The marketplace file in the repository. */
+  path: string;
+  /** Where to fetch it, when that is not `https://github.com/<repo>.git`. Tests only, to stay off the network. */
+  url?: string;
+}
+
+/** The marketplaces Codex knows without being told, each confirmed from its source (see above). */
+export const CODEX_BUILT_IN_MARKETPLACES: Readonly<Record<string, BuiltInMarketplace>> = {
+  "openai-curated": { repo: "openai/plugins", path: ".agents/plugins/marketplace.json" },
+  "openai-api-curated": { repo: "openai/plugins", path: ".agents/plugins/api_marketplace.json" },
+};
+
+/** `PluginId::parse`: split at the last `@`, each side held to `validate_plugin_segment`. */
+export function codexPluginId(id: string): { name: string; marketplace: string } | undefined {
+  const at = id.lastIndexOf("@");
+  if (at <= 0 || at === id.length - 1) return undefined;
+  const name = id.slice(0, at);
+  const marketplace = id.slice(at + 1);
+  const nameOk = /^[A-Za-z0-9_.-]+$/.test(name) && !name.startsWith(".") && !name.endsWith(".") && !name.includes("..");
+  return nameOk && /^[A-Za-z0-9_-]+$/.test(marketplace) ? { name, marketplace } : undefined;
+}
+
+interface Enabled {
+  key: string;
+  name: string;
+  marketplace: string;
+  /** A ChatGPT-hosted plugin, served by OpenAI's plugin service. */
+  remote?: string;
+}
+
+/** The plugins the project's config turns on, or nothing when it has no config. */
+async function enabledIn(projectRoot: string, result: ReaderResult): Promise<Enabled[]> {
+  const text = await readRegularFile(join(projectRoot, CODEX_CONFIG_FILE));
+  if (typeof text !== "string") {
+    if (text.problem !== "does not exist") result.problems.push({ file: CODEX_CONFIG_FILE, reason: text.problem });
+    return [];
+  }
+  let config: unknown;
+  try {
+    config = parseToml(withoutBom(text));
+  } catch (error) {
+    result.problems.push({ file: CODEX_CONFIG_FILE, reason: `not valid TOML: ${(error as Error).message.split("\n")[0]}` });
+    return [];
+  }
+  result.filesRead.push(CODEX_CONFIG_FILE);
+  const plugins = isObject(config) ? own(config, "plugins") : undefined;
+  if (plugins === undefined) return [];
+  if (!isObject(plugins)) {
+    result.problems.push({ file: CODEX_CONFIG_FILE, reason: "plugins is not a table" });
+    return [];
+  }
+  const fallback = own(plugins, "_default");
+  const onByDefault = !(isObject(fallback) && own(fallback, "enabled") === false);
+  const enabled: Enabled[] = [];
+  for (const [id, settings] of Object.entries(plugins)) {
+    if (id === "_default" || !isObject(settings)) continue;
+    const explicit = own(settings, "enabled");
+    if (!(typeof explicit === "boolean" ? explicit : onByDefault)) continue;
+    const parts = codexPluginId(id);
+    // Not `name@marketplace`, such as the docs' `[plugins."my-plugin".mcp_servers.docs]`: Codex loads no plugin from it.
+    if (parts === undefined) continue;
+    const remote = str(own(settings, "remote_plugin_id"));
+    enabled.push({ key: pluginKey(parts.name, `codex:${parts.marketplace}`), ...parts, ...(remote ? { remote } : {}) });
+  }
+  return enabled.sort((a, b) => a.key.localeCompare(b.key));
+}
+
+interface Catalogue {
+  marketplace: Marketplace;
+  /** The marketplace file, for naming where a plugin is listed. */
+  file: string;
+  /** In the repository: a local path there is covered by review. */
+  inRepository: boolean;
+}
+
+/** The repository's marketplace: the first file Codex would read, read in place. */
+async function repositoryMarketplace(projectRoot: string, result: ReaderResult): Promise<{ name: string; catalogue: Catalogue } | { file: string; problem: string } | undefined> {
+  for (const file of CODEX_MARKETPLACE_FILES) {
+    const text = await readRegularFile(join(projectRoot, file), MAX_MARKETPLACE_BYTES);
+    if (typeof text !== "string") {
+      if (text.problem === "does not exist") continue;
+      return { file, problem: text.problem };
+    }
+    result.filesRead.push(file);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(withoutBom(text));
+    } catch {
+      return { file, problem: "is not valid JSON" };
+    }
+    if (!isObject(parsed) || typeof parsed["name"] !== "string" || !Array.isArray(parsed["plugins"])) return { file, problem: "has no name or no plugins list" };
+    const recorded: LockedMarketplaceSource = { source: "file", path: file };
+    return {
+      name: parsed["name"],
+      catalogue: { file, inRepository: true, marketplace: { recorded, catalogue: parsed, files: { kind: "none", why: "a local path in the repository's marketplace is in the repository" } } },
+    };
+  }
+  return undefined;
+}
+
+/** One of Codex's own marketplaces, fetched at its default branch as Codex syncs it. */
+async function builtInMarketplace(name: string, builtIn: BuiltInMarketplace, fetches: Fetches): Promise<Catalogue> {
+  const url = builtIn.url ?? `https://github.com/${builtIn.repo}.git`;
+  const recorded: LockedMarketplaceSource = { source: "github", repo: builtIn.repo, path: builtIn.path, builtIn: true };
+  const { repo, commit } = await fetches.commit(url, {}).catch((error: Error) => {
+    throw new Unpinned(`could not fetch its marketplace ${JSON.stringify(name)} from ${builtIn.repo}: ${error.message}`, { marketplace: recorded });
+  });
+  const bytes = await fetches.file(url, repo, commit, builtIn.path).catch((error: Error) => {
+    throw new Unpinned(`could not read the marketplace ${JSON.stringify(name)}: ${error.message}`, { marketplace: recorded });
+  });
+  if (bytes === undefined) throw new Unpinned(`comes from the marketplace ${JSON.stringify(name)}, which has no ${builtIn.path} at ${commit.slice(0, 12)}`, { marketplace: recorded });
+  const catalogue = parseCatalogue(name, bytes.toString("utf8"), recorded);
+  // The marketplace root is the repository's: `.agents/plugins/` is the layout, not the root.
+  return { file: `${builtIn.repo}:${builtIn.path}`, inRepository: false, marketplace: { recorded, commit, catalogue, files: { kind: "git", url, repo, commit, root: "" } } };
+}
+
+/**
+ * A local source's path below the marketplace root, as `resolve_local_plugin_source_path` takes it,
+ * or nothing when Codex refuses it: `.` or `./` for the root, else `./` and normal segments only,
+ * except in a `.cursor-plugin` marketplace, where the `./` may be left off.
+ */
+function localPath(path: string, file: string): string | undefined {
+  if (path === "." || path === "./") return ".";
+  const relative = path.startsWith("./") ? path.slice(2) : file.endsWith(".cursor-plugin/marketplace.json") ? path : undefined;
+  if (relative === undefined || relative.startsWith("/") || relative.includes("\\")) return undefined;
+  const parts = relative.split("/").filter((part) => part !== "");
+  if (parts.length === 0 || parts.some((part) => part === "." || part === "..")) return undefined;
+  return parts.join("/");
+}
+
+/** A git source's URL as `normalize_git_plugin_source_url` takes it, ready to fetch. */
+function gitUrl(url: string): string {
+  const given = url.trim();
+  if (/^https?:\/\//.test(given) || given.startsWith("ssh://") || given.startsWith("file://") || (given.startsWith("git@") && given.includes(":"))) return given;
+  if (/^\.\.?[/\\]/.test(given) || given.startsWith("/")) {
+    throw new Unpinned(`names the git repository ${given} by a path on disk, which is on one machine, so it cannot be pinned`);
+  }
+  if (GITHUB_REPO.test(given)) return `https://github.com/${given.replace(/\.git$/, "")}.git`;
+  throw new Unpinned(`names the git URL ${JSON.stringify(given)}, which Codex refuses`);
+}
+
+type Plan = { pin: (fetches: Fetches, options: FetchOptions) => Promise<Fetched> } | { skip: string } | { reviewed: true };
+
+/** What to do with an entry's source: fetch it, leave it to review, or say Codex installs nothing from it. */
+async function plan(source: unknown, catalogue: Catalogue, fetches: Fetches, projectRoot: string): Promise<Plan> {
+  const local = typeof source === "string" ? source : isObject(source) && source["source"] === "local" ? str(source["path"]) : undefined;
+  if (typeof source === "string" || (isObject(source) && source["source"] === "local")) {
+    const path = local === undefined ? undefined : localPath(local, catalogue.file);
+    if (path === undefined) return { skip: `has the local path ${JSON.stringify(local ?? "")}, which Codex refuses, so it installs nothing from it` };
+    if (catalogue.inRepository) {
+      const real = await realpath(resolve(projectRoot, path)).catch(() => undefined);
+      if (real === undefined) return { skip: `has the local path ${JSON.stringify(local)}, which is not in the repository, so Codex has nothing to install` };
+      if ((await fetches.inRepository(real)) !== undefined) return { reviewed: true };
+      throw new Unpinned(`has the local path ${JSON.stringify(local)}, which reaches outside the repository through a symbolic link, so review does not cover it and it cannot be pinned`);
+    }
+    return { pin: (f, options) => fetchSource(path === "." ? "." : `./${path}`, catalogue.marketplace, f, options) };
+  }
+  if (!isObject(source)) return { skip: "has no source Codex reads, so it installs nothing from it" };
+  const type = source["source"];
+  switch (type) {
+    case "url":
+    case "git-subdir": {
+      const given = str(source["url"]);
+      if (given === undefined) return { skip: `has a ${type} source with no url, which Codex refuses, so it installs nothing from it` };
+      const url = gitUrl(given);
+      const path = typeof source["path"] === "string" ? source["path"].trim() : undefined;
+      if (path === "") return { skip: `has a ${type} source with an empty path, which Codex refuses, so it installs nothing from it` };
+      // `normalize_optional_git_selector`: trimmed, and an empty one is none.
+      const selector = (value: unknown) => (typeof value === "string" && value.trim() !== "" ? value.trim() : undefined);
+      const sha = selector(source["sha"]);
+      const ref = selector(source["ref"]);
+      const selectors = { ...(sha ? { sha } : {}), ...(ref ? { ref } : {}) };
+      // A `url` source with a `path` is a subfolder, as `git-subdir` is; it is recorded under the type the entry gives.
+      const object = type === "git-subdir" || path !== undefined ? { source: "git-subdir", url, path, ...selectors } : { source: "url", url, ...selectors };
+      return {
+        pin: async (f, options) => {
+          const fetched = await fetchSource(object, catalogue.marketplace, f, options);
+          return type === "url" ? { ...fetched, origin: { ...fetched.origin, type: "url" } } : fetched;
+        },
+      };
+    }
+    case "npm":
+      return { pin: (f, options) => fetchSource(source, catalogue.marketplace, f, options) };
+    case "github":
+      return { skip: "has a github source, which Codex does not install (it reads local, url, git-subdir and npm sources), so it is not pinned" };
+    default:
+      return { skip: `has a source of type ${JSON.stringify(type)}, which Codex does not install, so it is not pinned` };
+  }
+}
+
+/** Every plugin `.codex/config.toml` enables from outside the repository, pinned or reported. */
+export async function captureCodex(fetches: Fetches, options: FetchOptions, builtIns: Readonly<Record<string, BuiltInMarketplace>> = CODEX_BUILT_IN_MARKETPLACES): Promise<ReaderResult> {
+  const result = emptyReaderResult();
+  const enabled = await enabledIn(options.projectRoot, result);
+  if (enabled.length === 0) return result;
+  // Read only once something is enabled: a marketplace on its own lists plugins and installs none.
+  const repository = await repositoryMarketplace(options.projectRoot, result);
+  const catalogues = new Map<string, Promise<Catalogue>>();
+  const source: LockedPluginSource = { client: "codex", file: CODEX_CONFIG_FILE, scope: "project" };
+
+  for (const plugin of enabled) {
+    let whence: LockedPluginWhence | undefined;
+    try {
+      if (plugin.remote !== undefined) {
+        throw new Unpinned(`is a ChatGPT-hosted plugin (remote_plugin_id ${JSON.stringify(plugin.remote)}), served by OpenAI's plugin service rather than from a source anyone can fetch, so it cannot be pinned`);
+      }
+      let catalogue: Catalogue;
+      if (repository !== undefined && "name" in repository && repository.name === plugin.marketplace) {
+        catalogue = repository.catalogue;
+      } else if (own(builtIns, plugin.marketplace) !== undefined) {
+        let pending = catalogues.get(plugin.marketplace);
+        if (pending === undefined) {
+          pending = builtInMarketplace(plugin.marketplace, own(builtIns, plugin.marketplace)!, fetches);
+          catalogues.set(plugin.marketplace, pending);
+        }
+        catalogue = await pending;
+      } else {
+        const theirs =
+          repository === undefined ? "the repository has no marketplace" : "name" in repository ? `the repository's is ${JSON.stringify(repository.name)} (${repository.catalogue.file})` : `the repository's ${repository.file} ${repository.problem}`;
+        throw new Unpinned(
+          `comes from the marketplace ${JSON.stringify(plugin.marketplace)}, which is neither the repository's (${theirs}) nor one Codex knows without being told (${Object.keys(builtIns).join(", ")}); a marketplace on one person's machine cannot be pinned`,
+        );
+      }
+
+      const marketplace = catalogue.marketplace;
+      whence = { marketplace: marketplace.recorded };
+      const listed = (marketplace.catalogue["plugins"] as unknown[]).filter((candidate): candidate is Record<string, unknown> => isObject(candidate) && candidate["name"] === plugin.name);
+      if (listed.length === 0) throw new Unpinned(`is not in its marketplace ${JSON.stringify(plugin.marketplace)} (${catalogue.file}${marketplace.commit ? ` at ${marketplace.commit.slice(0, 12)}` : ""})`, whence);
+      if (listed.length > 1) throw new Unpinned(`is listed ${listed.length} times in its marketplace ${JSON.stringify(plugin.marketplace)}, so which one Codex installs depends on which it can read`, whence);
+      const entry = listed[0]!;
+      const where = whereOf(entry["source"]);
+      whence = { marketplace: marketplace.recorded, ...(where ? { origin: where } : {}) };
+
+      const next = await plan(entry["source"], catalogue, fetches, options.projectRoot);
+      if ("reviewed" in next) continue;
+      if ("skip" in next) {
+        result.notes.push(`${plugin.key} is enabled in ${CODEX_CONFIG_FILE} and listed in ${catalogue.file}, but ${next.skip}.`);
+        continue;
+      }
+      const fetched = await next.pin(fetches, options).catch((error: Error) => {
+        throw new Unpinned(error.message, whence);
+      });
+      record(
+        result,
+        plugin.key,
+        await sealPlugin({
+          source,
+          marketplace: { source: marketplace.recorded, ...(marketplace.commit ? { commit: marketplace.commit } : {}) },
+          fetched,
+          entry,
+          manifests: CODEX_MANIFEST_FILES,
+          whence,
+        }),
+      );
+    } catch (error) {
+      const failure = failureOf(plugin.key, error);
+      result.failures.push(failure.whence || whence === undefined ? failure : { ...failure, whence });
+    }
+  }
+  return result;
+}

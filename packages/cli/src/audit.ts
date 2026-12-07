@@ -12,7 +12,7 @@ import { fetchedElsewhere, installedCopy, machineSettings } from "./lock/source"
 import type { Lockfile, LockedLaunch, LockedMcpServer, LockedPlugin, LockedProvenance, LockedSubject, LockedUnaudited, LockPolicy } from "./lock/types";
 import type { ConfiguredServer } from "./config/types";
 import { isMcpServer, isPlugin, LOCKFILE_VERSION, lockfileVersionFor, PLUGIN_KEY_PREFIX } from "./lock/types";
-import { capturePlugins, type PluginCaptureOptions } from "./plugins/resolve";
+import { capturePlugins, type PluginCaptureOptions } from "./plugins/capture";
 import type { PluginDiscovery } from "./plugins/settings";
 import { captureSurface } from "./mcp/capture";
 import { DEFAULT_TIMEOUT_MS } from "./mcp/connect";
@@ -115,7 +115,12 @@ export interface CaptureResult {
   pluginSignals: Record<string, Record<string, SteeringSignal[]>>;
   /** What each plugin's pin does not cover, such as a submodule or a link out of the plugin. Reported, never failed. */
   pluginGaps: Record<string, string[]>;
-  /** The settings files read for plugins, and what they enable. */
+  /**
+   * Plugins a file names that their client does not install, so nothing was pinned: a Codex
+   * marketplace entry with a `github` source. Said beside the verdict and never part of it.
+   */
+  pluginNotes: string[];
+  /** The settings files read for plugins, and what they enable; `filesRead` and `problems` cover Devin's and Codex's files too. */
   plugins?: PluginDiscovery;
 }
 
@@ -418,6 +423,7 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
     floatingDependencies: floatingDependencies.sort((a, b) => a.server.localeCompare(b.server)),
     pluginSignals: plugins?.signals ?? {},
     pluginGaps: plugins?.gaps ?? {},
+    pluginNotes: plugins?.notes ?? [],
     ...(plugins ? { plugins: plugins.discovery } : {}),
   };
 }
