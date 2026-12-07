@@ -264,9 +264,12 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    */
   const unreachablePlugins = pluginFailures.map((failure) => ({ plugin: cutLabel(failure.server, MAX_PLUGIN_KEY), reason: sentPluginReason(failure.reason) }));
   /*
-   * Both lists, or neither. A reading with no plugin in it is the bytes it was before plugins were
-   * sent, so a project without any reads, and hashes, the same to every control plane.
+   * Both lists are always sent, empty when the project has no plugin. To the control plane, a
+   * reading without them is from a collector that does not read plugins, and leaves every plugin's
+   * presence as it was; so a project that removed its last plugin would never see it marked removed.
+   * Control planes up to 0.7.0 drop both lists unread, empty or not.
    */
+  // Whether anything is in them: what a control plane that drops them unread has failed to record.
   const pluginsSent = plugins.length > 0 || unreachablePlugins.length > 0;
 
   const tooMany = plugins.length > MAX_PLUGINS ? `enables ${plugins.length} plugins` : unreachablePlugins.length > MAX_PLUGINS ? `has ${unreachablePlugins.length} plugins that could not be pinned` : undefined;
@@ -318,7 +321,8 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     // The error, not the server's stderr: stderr is where a server prints its tokens and paths, and
     // this leaves the machine. The full reason is still printed locally.
     unreachable: serverFailures.map((failure) => ({ server: failure.server, reason: failure.reason.split("\n  server stderr:")[0] ?? failure.reason })),
-    ...(pluginsSent ? { plugins, unreachablePlugins } : {}),
+    plugins,
+    unreachablePlugins,
   };
 
   /*
@@ -449,7 +453,8 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
   }
   /*
    * A control plane from before plugins answers as if none were sent, because to it none were: it
-   * dropped both lists unread. Its verdict is still its verdict on the servers, and stands.
+   * dropped both lists unread. Its verdict is still its verdict on the servers, and stands. Said only
+   * when the lists held something: two empty lists dropped is nothing lost.
    */
   if (pluginsSent && verdict.plugins === undefined) {
     process.stderr.write(`${yellow("note:")} ${PLUGINS_NOT_RECORDED}, so the plugins in this reading were not recorded. ${PLUGINS_NEED}\n`);

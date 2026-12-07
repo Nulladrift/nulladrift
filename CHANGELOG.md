@@ -59,8 +59,9 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   servers or plugins found". Control planes up to 0.7.0 drop both lists unread and still give their
   verdict on the servers: `push` adds a note that the plugins were not recorded and need control
   plane 0.8.0 or later, and says the same when such a control plane refuses a reading of plugins
-  alone as empty. Exit codes are unchanged, and a project with no plugins sends the same bytes as
-  before. More than 500 plugins, more than 500 that could not be pinned, or a plugin key longer than
+  alone as empty. Exit codes are unchanged. Both lists are sent, empty when a project has no plugins,
+  so the control plane can mark a project's last plugin removed; the servers' half of the reading is
+  as it was. More than 500 plugins, more than 500 that could not be pinned, or a plugin key longer than
   300 characters is refused before anything is sent (exit 2). A plugin that could not be pinned is
   named on a `not pinned:` line beside the verdict, and one named with a source its client does not
   install is said as a note, as `check` says it.

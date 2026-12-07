@@ -1031,8 +1031,10 @@ pin are sent by name with the reason: for a server, never its stderr; for a plug
 address's credentials or query. Plugins go in lists of their own, which control
 plane 0.8.0 or later records. An older control plane drops them unread and still gives its verdict
 on the servers, and `push` adds a note that the plugins were not recorded; a reading of plugins
-alone is refused there as empty, and `push` says why. A project with no plugins sends exactly what
-it sent before. A reading holds at most 500 plugins, and `push` refuses more before sending anything.
+alone is refused there as empty, and `push` says why. Both lists are sent, empty when the project
+has no plugins, so the control plane can tell a project whose last plugin was removed from a reading
+taken by a collector that does not read plugins. A reading holds at most 500 plugins, and `push`
+refuses more before sending anything.
 
 ### Proving which build sent a reading
 

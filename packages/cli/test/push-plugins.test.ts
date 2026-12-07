@@ -3,10 +3,10 @@
  * repositories and a stand-in control plane on this machine.
  *
  * Each pinned plugin goes in `plugins`, with its lock entry as the surface, and each one that could
- * not be pinned in `unreachablePlugins`, never in `servers` or `unreachable`. A reading with no
- * plugin in it is the bytes it always was. A control plane before 0.8.0 drops both lists unread, so
- * it is told apart by its answer: no `plugins` in it, or, for a reading of plugins alone, a refusal
- * as empty.
+ * not be pinned in `unreachablePlugins`, never in `servers` or `unreachable`. Both lists are sent,
+ * empty for a project with no plugin, so the control plane can tell its last plugin removed. A
+ * control plane before 0.8.0 drops both lists unread, so it is told apart by its answer: no
+ * `plugins` in it, or, for a reading of plugins alone, a refusal as empty.
  */
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -241,16 +241,21 @@ describe("push with plugins", () => {
   );
 
   it(
-    "sends a reading with no plugin in it as the bytes it was before plugins were sent",
+    "sends both lists empty for a project with no plugin, after a servers' half that is as it was",
     async () => {
       await withServer();
       // A settings file read for plugins, enabling none: the capture looked, and found nothing to send.
       await settings(root, { permissions: { allow: [] } });
+      // 0.7.0's answer, with no plugins count: two empty lists dropped is nothing to mention.
+      answer = { status: 201, body: verdict() };
 
       const run = await captured(push);
       expect(run.result).toBe(EXIT_CLEAN);
       const raw = sent() as unknown as Record<string, unknown>;
-      const before = JSON.stringify({
+      expect(raw["plugins"]).toEqual([]);
+      expect(raw["unreachablePlugins"]).toEqual([]);
+      // The servers' half, in the order and the bytes it was sent before plugins were, then the two lists.
+      const serversHalf = JSON.stringify({
         project: raw["project"],
         ref: raw["ref"],
         commit: raw["commit"],
@@ -259,8 +264,7 @@ describe("push with plugins", () => {
         servers: raw["servers"],
         unreachable: raw["unreachable"],
       });
-      expect(received[0]!.body).toBe(before);
-      expect(Object.keys(raw)).toEqual(["project", "ref", "commit", "context", "collectorVersion", "servers", "unreachable"]);
+      expect(received[0]!.body).toBe(`${serversHalf.slice(0, -1)},"plugins":[],"unreachablePlugins":[]}`);
       expect(run.stdout).toContain("· web · 1 server(s) · reading");
       expect(run.stderr).not.toContain("does not record plugins");
     },
