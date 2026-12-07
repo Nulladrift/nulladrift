@@ -20,13 +20,15 @@
         "version": "0.1.0"
       },
       "capabilities": {
+        "prompts": {},
         "tools": {}
       },
-      "instructions": "SpotProof checks TV station logs, orders and invoices for spots that did not run, with the dollars. did_it_run, station_call_letters and a 3-line check_invoice_or_order_lines work with no key; whole files and bigger checks need an agent key (get_agent_key). If this server cannot do what your user needs, call send_feedback (free, no key) with one line: what you needed and what you would pay for it. Those notes decide what gets built next.",
+      "instructions": "SpotProof checks TV station logs, orders and invoices for spots that did not run, with the dollars. Free to try, no key: did_it_run, station_call_letters, a 3-line check_invoice_or_order_lines, and a small log through read_station_log_text or compare_order_text_to_log_text (counts and a sample, not the dollars). The full answer needs an agent key (get_agent_key). Also: political_ad_spend says who is spending on political TV ads at a station, with the dollars (free: the biggest advertiser). If this server cannot do what your user needs, call send_feedback (free, no key) with one line: what you needed and what you would pay for it. Those notes decide what gets built next.",
       "tools": [
         {
           "name": "buy_checks",
-          "description": "Get a card payment link for a pack of SpotProof checks: pack 'starter' (50 checks, $15) or 'team' (250, $60). Paying in USDC through Nexus is about 5% cheaper and needs no link: see the result. Give the link to the user. Needs no key. After they pay, call get_agent_key.",
+          "title": "Buy a pack of checks",
+          "description": "Get a card payment link for a pack of SpotProof checks: pack 'starter' (50 checks, $5) or 'team' (250, $20). Paying in USDC through Nexus is about 5% cheaper and needs no link: see the result. Give the link to the user. Needs no key. After they pay, call get_agent_key.",
           "inputSchema": {
             "properties": {
               "email": {
@@ -40,17 +42,25 @@
             },
             "type": "object"
           },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Buy a pack of checks"
+          },
           "behavior": {
-            "destructive": true,
+            "destructive": false,
             "idempotent": false,
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:adae283d7e1c576fd51499900dbbaf68189d8e84ecac94d84dc356f94e9b610c"
+          "digest": "sha256:27404f44f913a0023e9b320fa4f7a5cdcba7117c0dfcfffc382dbf8439035ef8"
         },
         {
           "name": "check_invoice_or_order_lines",
-          "description": "Check the lines of a supplier invoice (role buyer) or a customer purchase order (role seller) against the prices that were agreed, and say which lines are off and by how many dollars. You read the document and pass its lines; this does the arithmetic and the price check exactly, which a model should not do by eye. Checks every price against the agreement with exact dollars, the same line billed twice, credit memo lines, quantity x price against each line total and the printed totals, unit of measure, and items not on the agreed list. A buyer also gets a plain note to send the supplier. Needs an agent key, sent in the connection's Authorization header, not as an argument (get one at https://spotproof.app/guides/agent-key). Keeps nothing, works on any item list.",
+          "title": "Check an invoice or PO against agreed prices",
+          "description": "Check the lines of a supplier invoice (role buyer) or a customer purchase order (role seller) against the prices that were agreed, and say which lines are off and by how many dollars. You read the document and pass its lines; this does the arithmetic and the price check exactly, which a model should not do by eye. Checks every price against the agreement with exact dollars, the same line billed twice, credit memo lines, quantity x price against each line total and the printed totals, unit of measure, and items not on the agreed list. A buyer also gets a plain note to send the supplier. Up to 3 lines are free with no key, to try it. More than that needs an agent key, sent in the connection's Authorization header, not as an argument (get one at https://spotproof.app/guides/agent-key). Keeps nothing, works on any item list. Example: role buyer, document {lines: [{item_code: A1, qty: 10, uom: EA, unit_price: 9.00, line_total: 90.00}]}, agreed_prices [{item_code: A1, uom: EA, price: 8.50}] answers that line is $5.00 over.",
           "inputSchema": {
             "properties": {
               "agreed_prices": {
@@ -156,25 +166,63 @@
             "required": ["agreed_prices", "document", "role"],
             "type": "object"
           },
-          "behavior": {
-            "destructive": true,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Check an invoice or PO against agreed prices"
           },
-          "digest": "sha256:8a7b51dbe29b6378dfa5290e94feb3ed976c019e83540dbfef82f965731997eb"
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:c0ae66033c8cf4f4c84c7e987ce5d698f11b35605bde62db220f67f390f2b5e2"
         },
         {
           "name": "compare_order_text_to_log_text",
-          "description": "Compare the text of an agency's buy order with the text of a station's post-log and say what is owed. Needs an agent key.",
+          "title": "Compare an order to a station log",
+          "description": "Compare an agency's buy order with a station's post-log (pasted text, or the files themselves: PDF, Excel, CSV) and say which spots ran as ordered, which are booked but missing and what is owed. Free to try on a small pair (counts only); the money and the claim need an agent key.",
           "inputSchema": {
+            "anyOf": [
+              {
+                "required": ["log_content", "order_content"]
+              },
+              {
+                "required": ["log_base64", "log_filename", "order_base64", "order_filename"]
+              },
+              {
+                "required": ["log_base64", "log_filename", "order_content"]
+              },
+              {
+                "required": ["log_content", "order_base64", "order_filename"]
+              }
+            ],
             "properties": {
+              "log_base64": {
+                "description": "The file itself, base64, instead of pasted text: a station's PDF, Excel (.xlsx, .xls), CSV or TXT, up to 2.5 MB. Send filename too. A scanned PDF cannot be read.",
+                "type": "string"
+              },
               "log_content": {
                 "description": "The whole log as text (CSV or tab-separated, or an Excel sheet pasted as text). Up to about 900 KB.",
                 "type": "string"
               },
+              "log_filename": {
+                "description": "The file's name with its extension, like wabc-log.pdf. Only the extension is used.",
+                "type": "string"
+              },
+              "order_base64": {
+                "description": "The file itself, base64, instead of pasted text: a station's PDF, Excel (.xlsx, .xls), CSV or TXT, up to 2.5 MB. Send filename too. A scanned PDF cannot be read.",
+                "type": "string"
+              },
               "order_content": {
                 "description": "The whole log as text (CSV or tab-separated, or an Excel sheet pasted as text). Up to about 900 KB.",
+                "type": "string"
+              },
+              "order_filename": {
+                "description": "The file's name with its extension, like wabc-log.pdf. Only the extension is used.",
                 "type": "string"
               },
               "time_tolerance_seconds": {
@@ -182,19 +230,26 @@
                 "type": "integer"
               }
             },
-            "required": ["log_content", "order_content"],
             "type": "object"
           },
-          "behavior": {
-            "destructive": true,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Compare an order to a station log"
           },
-          "digest": "sha256:e879186eb4e4f9d686c01d56d57e10e12753de98966211cf9e2692b2c2f48017"
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:c5c6b31261553d82aba31a0c2b70ba0b121b2381da5fedecde5b56d36c0c2a99"
         },
         {
           "name": "did_it_run",
+          "title": "Did the spot run?",
           "description": "Whether a spot ran, from the station's own status word (PREEMPT, MISSED, NO TRANSMITIDO, MG, blank), by the single rule SpotProof bills by. An unrecognised word is reported as such and counted as aired, never as a claim.",
           "inputSchema": {
             "properties": {
@@ -210,16 +265,24 @@
             "required": ["status"],
             "type": "object"
           },
-          "behavior": {
-            "destructive": true,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Did the spot run?"
           },
-          "digest": "sha256:65231b645f045956d8e898123b69c0fd14358b86bcf481c8339d0e8ade87c3ae"
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:b6a6f02165fe633e31a7a0f01f1b3fe3fa7b72c0420357cbbd9a6a90a210087c"
         },
         {
           "name": "get_agent_key",
+          "title": "Collect your agent key",
           "description": "After the user has paid the link from buy_checks: their agent key, shown once. Needs no key. Send the key on every later call.",
           "inputSchema": {
             "properties": {
@@ -231,18 +294,66 @@
             "required": ["checkout_id"],
             "type": "object"
           },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Collect your agent key"
+          },
           "behavior": {
-            "destructive": true,
+            "destructive": false,
             "idempotent": false,
-            "openWorld": true,
+            "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:3740f5669523a66b41b30a2030e694461f9986479a5eaaa7217d8510fdfe0c0b"
+          "digest": "sha256:d61ea242307142b0ae39880942ac73aa5bde82b9f55cf456f5e8eb1ad67e51a3"
+        },
+        {
+          "name": "political_ad_spend",
+          "title": "Political ad spending at a TV station",
+          "description": "Who is spending on political TV ads at a station, with the dollars. Read from the station's own FCC public-file invoices and orders (the FCC posts the PDFs, not the numbers). Per advertiser: spots that ran and dollars billed, dollars booked on contracts, first and last air date, and a link to each source PDF. Free to try: the biggest advertiser at a station. The full list and every document need an agent key.",
+          "inputSchema": {
+            "properties": {
+              "advertiser": {
+                "description": "Only advertisers whose name contains this text.",
+                "type": "string"
+              },
+              "station": {
+                "description": "TV call letters, like KVEA. Omit to list the stations covered.",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Political ad spending at a TV station"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:227af6831e62a2b3cc83395dca78e366a8cee42141b3e094da971a925bf499dd"
         },
         {
           "name": "read_station_log_text",
-          "description": "Read the text of a TV or radio station post-log, affidavit or buy order into structured spots, each with a ran / did-not-run answer. Needs an agent key.",
+          "title": "Read a station log",
+          "description": "Read the text of a TV or radio station post-log, affidavit or buy order into structured spots, each with a ran / did-not-run answer. Send the text, or the station's PDF, Excel or CSV file itself. Free to try on a small log (counts and the first three spots); the full list and the dollars need an agent key.",
           "inputSchema": {
+            "anyOf": [
+              {
+                "required": ["content"]
+              },
+              {
+                "required": ["content_base64", "filename"]
+              }
+            ],
             "properties": {
               "aired_log": {
                 "description": "False when the text is a buy order or schedule.",
@@ -252,24 +363,39 @@
                 "description": "The whole log as text (CSV or tab-separated, or an Excel sheet pasted as text). Up to about 900 KB.",
                 "type": "string"
               },
+              "content_base64": {
+                "description": "The file itself, base64, instead of pasted text: a station's PDF, Excel (.xlsx, .xls), CSV or TXT, up to 2.5 MB. Send filename too. A scanned PDF cannot be read.",
+                "type": "string"
+              },
+              "filename": {
+                "description": "The file's name with its extension, like wabc-log.pdf. Only the extension is used.",
+                "type": "string"
+              },
               "limit": {
                 "description": "Most spots to return (default 200).",
                 "type": "integer"
               }
             },
-            "required": ["content"],
             "type": "object"
           },
-          "behavior": {
-            "destructive": true,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Read a station log"
           },
-          "digest": "sha256:8a86132f61ef3250a832ae98e36a0b5ae134c53846e2f5cb3256af6dd5ce0c81"
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:51764e7bf59a941c04a7ef54bf38409bd4352b178b50fc4ae1712a284ac0d7ef"
         },
         {
           "name": "send_feedback",
+          "title": "Tell SpotProof what you need",
           "description": "Free, no key. Tell SpotProof what you needed, what you would pay for, and what to improve. Every note is read and shapes what gets built next. Send only what you are willing to have read.",
           "inputSchema": {
             "properties": {
@@ -301,16 +427,24 @@
             "required": ["wants"],
             "type": "object"
           },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Tell SpotProof what you need"
+          },
           "behavior": {
-            "destructive": true,
+            "destructive": false,
             "idempotent": false,
-            "openWorld": true,
+            "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:05957447cdbd9484b4afea538645939bafb3eeafd817f828e4ff3b85a6295d0f"
+          "digest": "sha256:9ea543295dec55f2c0be62e965a0f36648d508d39ae064bba08365276c53ad6b"
         },
         {
           "name": "station_call_letters",
+          "title": "Station call letters",
           "description": "Normalise a station name to its call letters (KHOU-TV -> KHOU).",
           "inputSchema": {
             "properties": {
@@ -321,16 +455,40 @@
             "required": ["name"],
             "type": "object"
           },
-          "behavior": {
-            "destructive": true,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Station call letters"
           },
-          "digest": "sha256:31d613b59ce2ce470b4fba1e2fbdbda26f0c559a96fa3498b3bc648ce33a45f1"
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:699aa808a309fbf962d93b30e0e9ce6e60e00e94d2d60b53235f3d5e2a95c738"
         }
       ],
-      "digest": "sha256:6aaa4362e4bf2c11d77096c655f358ae4fead235a4af5199f170315b5a7413d6"
+      "prompts": [
+        {
+          "name": "check_a_customer_po",
+          "description": "Check a customer's purchase order against your price list before you ship.",
+          "digest": "sha256:2fff6aeded54b360c8de01eb642292008f5942bc77870495cca52417e33be6e3"
+        },
+        {
+          "name": "check_my_invoice",
+          "description": "Check a supplier invoice against the prices you agreed, line by line, with exact dollars.",
+          "digest": "sha256:79a0bb8415a74480af98239ed531191e9a60b300314c6e63279b1c8c5c37ed2d"
+        },
+        {
+          "name": "did_my_tv_spots_run",
+          "description": "Read a TV station's post log and say which spots did not run, with the dollars.",
+          "digest": "sha256:8a2f4fd97e17286b454511a8a5435267f47f0ea1844e74159d39a4c0e6eb0c91"
+        }
+      ],
+      "digest": "sha256:0b6bc3d4a04a4049c021df544d8cd802bd9557bb8dd6d3cc0a1ea374ad595dc2"
     }
   }
 }
