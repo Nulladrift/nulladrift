@@ -953,8 +953,9 @@ Raise the version your CI runs as well." An older CLI refuses a version 3 lock a
 upgrade, rather than passing it while ignoring its plugins. A lock without plugins stays at
 version 2. A lock that pins a Devin or Codex plugin needs nulladrift 0.22.0 or later, and `init`
 and `review` say that instead: 0.21.0 reads the lock, but not Devin's or Codex's files, so its
-`check` reports those plugins as `plugin.removed` and fails. `push` sends MCP servers only until the control plane reads plugins, and `policy
-export`, `run` and `deniedCapabilities` apply to MCP servers only.
+`check` reports those plugins as `plugin.removed` and fails. `push` sends plugins too, which
+control plane 0.8.0 or later records (see [the hosted control plane](#the-hosted-control-plane)).
+`policy export`, `run` and `deniedCapabilities` apply to MCP servers only.
 
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:
@@ -1023,6 +1024,15 @@ a pull request cannot widen what its own build is allowed to do.
 
 **Nothing in this repository depends on it.** `nulladrift check` needs no account, no token and
 no network beyond the servers it is auditing, and that does not change.
+
+**What a reading holds.** `push` reads the project as `check` does and sends each MCP server and
+each plugin it pinned, with its pinned entry. A server it could not reach and a plugin it could not
+pin are sent by name with the reason: for a server, never its stderr; for a plugin, without an
+address's credentials or query. Plugins go in lists of their own, which control
+plane 0.8.0 or later records. An older control plane drops them unread and still gives its verdict
+on the servers, and `push` adds a note that the plugins were not recorded; a reading of plugins
+alone is refused there as empty, and `push` says why. A project with no plugins sends exactly what
+it sent before. A reading holds at most 500 plugins, and `push` refuses more before sending anything.
 
 ### Proving which build sent a reading
 

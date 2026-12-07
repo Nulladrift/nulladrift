@@ -43,7 +43,7 @@ export interface Unreachable {
   kind: "auth" | "forbidden" | "unreachable";
   /**
    * `plugin` for a plugin that could not be pinned, or a settings file read for plugins that could
-   * not be read. Absent for a server. `push` sends servers only, until the control plane reads plugins.
+   * not be read. Absent for a server. `push` sends these in `unreachablePlugins`, not `unreachable`.
    */
   subject?: "plugin";
 }

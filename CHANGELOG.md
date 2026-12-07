@@ -49,6 +49,20 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   and `summary.floatingDependencies`, and `comment --report` reads them back; `check --sarif`
   reports it as `server.dependencies.floating`, a note (a new rule id; not a change kind); the pull
   request comment lists it, collapsed, when it has something else to say.
+- **`push` sends the plugins a project enables, which control plane 0.8.0 records.** `push` now
+  fetches plugins as `check` does and sends each pinned plugin's lock entry in a new `plugins` list
+  (`name`, `client`, `sourceFile`, `digest`, `surface`), and each plugin that could not be pinned in
+  `unreachablePlugins` with its reason, never as a server. A reason goes without an address's
+  userinfo, query or fragment, or a token in an issuer's format, and is cut to 2,000 characters. A
+  reading of plugins alone is sent rather than stopped as nothing to push, which now reads "No MCP
+  servers or plugins found". Control planes up to 0.7.0 drop both lists unread and still give their
+  verdict on the servers: `push` adds a note that the plugins were not recorded and need control
+  plane 0.8.0 or later, and says the same when such a control plane refuses a reading of plugins
+  alone as empty. Exit codes are unchanged, and a project with no plugins sends the same bytes as
+  before. More than 500 plugins, more than 500 that could not be pinned, or a plugin key longer than
+  300 characters is refused before anything is sent (exit 2). A plugin that could not be pinned is
+  named on a `not pinned:` line beside the verdict, and one named with a source its client does not
+  install is said as a note, as `check` says it.
 
 ## [0.21.0] - 2026-12-06
 

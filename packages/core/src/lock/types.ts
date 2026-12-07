@@ -541,7 +541,7 @@ export function isPlugin(subject: LockedSubject | undefined): subject is LockedP
   return subject?.kind === "plugin";
 }
 
-/** The MCP servers in a lock, by name: what every server-only feature (policy, run, push) reads. */
+/** The MCP servers in a lock, by name: what every server-only feature (policy, run) reads. */
 export function mcpServers(lock: Pick<Lockfile, "subjects">): Array<[string, LockedMcpServer]> {
   return Object.entries(lock.subjects ?? {}).filter((entry): entry is [string, LockedMcpServer] => isMcpServer(entry[1]));
 }
