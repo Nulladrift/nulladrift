@@ -314,8 +314,21 @@ instead: the release this run resolved (`name@2.2.1`, `name==2026.11.18`, `image
 the shape of one when it resolved nothing. An image with any other tag is not reported, because a
 tag is how images are versioned even though one can be moved; nor is a local file, nor a bare
 `npx` name the project has installed, since that copy is what runs. It never affects the exit
-code. It is in the human output and in SARIF as `server.artifact.floating`, a note; `--json` has
-no field for it.
+code. It is in the human output, in SARIF as `server.artifact.floating`, a note, and in the pull
+request comment, collapsed, when the comment has something else to say. In `--json` it is
+`summary.floating`, a count, and `floating`, one entry per server, sorted by server:
+
+```json
+"floating": [
+  { "server": "memory", "ecosystem": "npm", "name": "@modelcontextprotocol/server-memory", "asked": "@modelcontextprotocol/server-memory", "exact": "@modelcontextprotocol/server-memory@2.2.1" }
+]
+```
+
+`ecosystem` is `npm`, `pypi` or `oci`, `name` is the package as the registry names it, `asked` is
+the package as the config asks for it (`name`, `name@latest`, `name>=1`, `image:latest`), and
+`exact` is the spec to write instead, the release this run found running; it is absent when this
+run found none, as with `--no-provenance`. `comment --report` reads the field back, and accepts a
+report written before it existed.
 
 **So are dependencies that resolve at launch.** An exact npm or PyPI pin covers the release, by
 version and integrity, and not the release's own dependencies, which `npx` and `uvx` resolve when

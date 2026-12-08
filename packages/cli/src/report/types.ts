@@ -3,7 +3,10 @@ import type { Change } from "../diff/types";
 import type { FloatingRequest } from "../lock/provenance";
 import type { UndeclaredServer } from "./undeclared";
 
-/** A server whose configuration names a registry package with no exact version. */
+/**
+ * A server whose configuration names a registry package with no exact version. `floating` in
+ * `check --json`; the field names are a contract.
+ */
 export interface FloatingServer extends FloatingRequest {
   server: string;
 }

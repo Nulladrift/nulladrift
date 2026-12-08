@@ -14,7 +14,7 @@ import { visibleControls } from "../lib/ui";
 import { isPluginChange, serversThatShippedNothing } from "../diff/types";
 import type { Change, Severity } from "../diff/types";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
-import { floatingDependenciesLine } from "./floating";
+import { floatingDependenciesLine, floatingLine } from "./floating";
 import { undeclaredLine } from "./undeclared";
 import { checkedLine, isPluginName } from "./subjects";
 
@@ -248,6 +248,21 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
    * Collapsed, like the rest beside the verdict, and only in a comment that has something else to
    * say: it is the same on every run, so on its own it would comment on every pull request.
    */
+  const floating = report.floating ?? [];
+  if (floating.length > 0) {
+    lines.push(
+      `<details><summary>${floating.length} server${floating.length === 1 ? " names" : "s name"} no exact version</summary>`,
+      "",
+      "Each asks its registry for whatever was published last, rather than for one release. It did not affect the result.",
+      "",
+      ...floating.map((entry) => `- ${code(entry.server)}: ${plain(floatingLine(entry))}`),
+      "",
+      "</details>",
+      "",
+    );
+  }
+
+  // The same rule.
   const floatingDependencies = report.floatingDependencies ?? [];
   if (floatingDependencies.length > 0) {
     lines.push(

@@ -772,7 +772,8 @@ Written that way, an upgrade is a pull request that changes the version, and the
 is reviewed there. Editing the version in the command is reported as `server.transport.changed`
 at low severity, for the pin and for every upgrade after it, since it names the same package;
 accept it with `nulladrift review`. An image with a version tag is left alone, and the warning
-never changes the exit code.
+never changes the exit code. `--json` carries it as `floating`, SARIF as `server.artifact.floating`,
+a note, and the pull request comment lists it, collapsed, when it has something else to say.
 
 **An exact version pins the package, not what it depends on.** `npx pkg@1.2.3` and
 `uvx pkg==1.2.3` run exactly the release the lock pins, but resolve that release's own

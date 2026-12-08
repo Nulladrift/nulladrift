@@ -12,6 +12,16 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Added
 
+- **`check --json` and the pull request comment say which servers name no exact version.** The
+  older `floating` finding (a server whose config runs whatever its registry published last, such
+  as `npx -y @modelcontextprotocol/server-memory`) was in the readable output and in SARIF, but
+  `--json` had no field for it and the pull request comment did not mention it, so a CI step built
+  on the JSON report could not see it. `--json` adds `floating` (`server`, `ecosystem`, `name`,
+  `asked`, and `exact` when this run found the release that runs) and `summary.floating`, the same
+  way as `floatingDependencies`. Every other field is as it was. `comment --report` reads them back,
+  and still accepts a report written without them. The pull request comment lists them, collapsed,
+  when it has something else to say, as it lists `floatingDependencies`. Information only: exit
+  codes are unchanged.
 - **`push` sends the plugins a project enables, which control plane 0.8.0 records.** `push` now
   fetches plugins as `check` does and sends each pinned plugin's lock entry in a new `plugins` list
   (`name`, `client`, `sourceFile`, `digest`, `surface`), and each plugin that could not be pinned in
