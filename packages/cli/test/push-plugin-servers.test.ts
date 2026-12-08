@@ -311,6 +311,26 @@ describe("push and the servers plugins bring", () => {
   );
 
   it(
+    "prints a change to a plugin's server as check does, and a configured server's as before",
+    async () => {
+      await marketplace({ linear: remote() });
+      readingAnswer = verdict({
+        verdict: "drift",
+        exitCode: 1,
+        changes: [
+          { kind: "tool.description.changed", severity: "high", server: SERVER, member: "search_issues", summary: "description changed" },
+          { kind: "tool.added", severity: "medium", server: "wire", member: "list_files", summary: "tool added" },
+        ],
+      });
+      const run = await push();
+      expect(run.output).toContain(`${SERVER} › search_issues  description changed`);
+      expect(run.output).not.toContain(`${SERVER}/search_issues`);
+      expect(run.output).toContain("wire/list_files  tool added");
+    },
+    TIMEOUT,
+  );
+
+  it(
     "exits 2 when the control plane predates the servers plugins bring and dropped them unread",
     async () => {
       await marketplace({ linear: remote() });

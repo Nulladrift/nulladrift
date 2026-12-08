@@ -15,7 +15,7 @@ import { bold, dim, green, red, visibleControls, yellow } from "../lib/ui";
 import { describeRefusal } from "../report/push-error";
 import { floatingDependenciesNotes, floatingNotes } from "../report/floating";
 import { redactedNotes } from "../report/redacted";
-import { isPluginName } from "../report/subjects";
+import { isPluginName, isPluginServerName } from "../report/subjects";
 import { acquireBuildToken, acquireReadingToken, BUILD_TOKEN_HEADER, READING_TOKEN_HEADER, readingAudience, readingAudienceBase } from "../lib/build-token";
 import { VERSION } from "../lib/version";
 import { readingOrigin } from "../lib/origin";
@@ -619,7 +619,8 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
 
   for (const change of verdict.changes) {
     // A plugin's member is a file in it, set apart from the key as `check` sets it: after `/` the two read as one path.
-    const joiner = isPluginName(String(change.server ?? "")) ? " › " : "/";
+    // A plugin server's member too, as `check` prints it: `plugin:linear@acme-tools › linear › search_issues`.
+    const joiner = isPluginName(String(change.server ?? "")) || isPluginServerName(String(change.server ?? "")) ? " › " : "/";
     lines.push(
       `  ${change.severity === "high" ? red("●") : change.severity === "medium" ? yellow("●") : dim("●")} ${bold(shown(change.server))}${change.member ? dim(`${joiner}${shown(change.member)}`) : ""}  ${shown(change.summary)}`,
     );

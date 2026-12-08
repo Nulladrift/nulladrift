@@ -61,7 +61,8 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   rules the lock's are). The reading carries them in three lists of their own: `pluginServers`,
   shaped as servers and named `<plugin key> › <server>` with `source.plugin` in the surface;
   `unreachablePluginServers`, with why, never a server's stderr; and `pluginCodeServers`, the ones
-  that run a file in the plugin. None is ever sent in `servers`. A control plane before 0.10.0 drops
+  that run a file in the plugin. None is ever sent in `servers`, and a change to one prints as `check`
+  prints it, `plugin:linear@acme-tools › linear › search_issues`. A control plane before 0.10.0 drops
   the lists unread, and `push` exits 2 when it sent any, rather than pass an audit nobody recorded.
 - **`check` starts a plugin's server only as a person approved it.** It starts one only when the
   lock pins it and every plugin file that defines it hashes as the lock's pin of the plugin does.
