@@ -77,6 +77,32 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   already is, so a plugin update cannot run a new command in CI before anybody has read it. `init`
   and `review`, which a person runs, start it.
 
+- **`policy export` writes plugin allowlists, and the servers a plugin brings.** None of the
+  clients keeps an allowlist of plugins, only of the marketplaces plugins may come from, so each
+  plugin `mcp.lock` pins, or agrees to leave unpinned, adds the source of its marketplace, written
+  exactly as the repository declares it so it matches what developers register:
+  `strictKnownMarketplaces` in Claude Code's drop-in and Copilot's managed settings, and
+  `[marketplaces] restrict_to_allowed_sources` with one rule per marketplace in Codex's
+  `requirements.toml`. With no plugin approved, the list is empty and every marketplace is refused,
+  the official ones included. No file force-enables a plugin (`enabledPlugins: true` would install
+  it on every machine), and Claude Code's sets `disableCommandPluginSources`, which refuses a plugin
+  whose marketplace entry is a command that runs every session and cannot be pinned. A marketplace
+  whose `ref` is not a full commit, or a plugin source that is not a commit or an exact version, is
+  reported as floating, and `--strict` fails on it, as it does for `npx -y pkg`. A marketplace kept
+  in the repository or declared inline in the settings, which an allowlist can only name by a path
+  that differs per checkout, and a Devin plugin, whose policy lives in Devin's web app, are left out
+  with the reason. The servers a plugin brings are now written with their plugin, by command or URL
+  as any server is: Claude Code and Copilot check every server a plugin adds against the managed
+  allowlist, so leaving them out refused the servers of every approved plugin. Codex lists them
+  under the plugin's own `[plugins."<plugin>".mcp_servers]`, which is what Codex applies to them,
+  and gives an approved plugin with no server to name an empty table, which keeps its filter on. A
+  server that runs a file in its plugin (`${CLAUDE_PLUGIN_ROOT}`) is still left out, since the folder
+  differs on every machine, and under `--wrap` so is a plugin's stdio server, which the plugin
+  starts itself. `policy check` compares the new keys: a deployed file without a marketplace
+  allowlist, with an extra marketplace, or missing a refusal fails. The input is built by one core
+  function, `policyInput(servers, refused, { approved, refused })`, which the control plane will call
+  with its rulings, so the CLI and the dashboard write the same bytes for the same approvals.
+
 ### Changed
 
 - **A server from Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q, Cline or Devin is written to
@@ -100,8 +126,22 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   audited until it is agreed to with `init --allow-unreachable` or in `review`. The JSON Schema in
   `schema/` accepts version 4, `source.plugin` and `policy.pluginUserConfig`.
 
+- **`policy export --json` and the policy notes name a subject and its kind.** Each note and each
+  floating report has `subject` (a server's or plugin's key) and `kind` (`server`,
+  `plugin-server` or `plugin`) where it had `server`; the report gains `plugins: { approved,
+  refused }` and drops `pluginServers`, since those servers are now written. A policy deployed from
+  an earlier export fails `policy check` until it is exported again, because it has no marketplace
+  allowlist.
+
 ### Fixed
 
+- **Codex's policy refuses every server when nothing is approved.** With no server approved,
+  `policy export` wrote a `requirements.toml` with no `mcp_servers` table, which Codex reads as
+  allowing every MCP server, while the command said every file refused every server. `policy check`
+  reported even that file as "`mcp_servers` is not set, so Codex allows every MCP server". It now
+  writes `mcp_servers = {}`. When the only servers approved are ones plugins bring, it writes one
+  entry that matches nothing instead, at an `.invalid` address, because an empty table would
+  disable those too.
 - **A plugin's download or git source at a cloud metadata service's name is refused, as one at its
   address was.** `metadata.google.internal`, `metadata` and `instance-data` resolve to the metadata
   address only inside the cloud they belong to. A download's own lookup refused them there, but git

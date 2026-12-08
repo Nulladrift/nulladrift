@@ -67,7 +67,8 @@ export async function scanServers(options: Omit<ScanOptions, "format">): Promise
     approvedByKey.set(key, [...(approvedByKey.get(key) ?? []), name]);
   };
   // MCP servers only: a plugin is not started from any client's MCP config, so nothing here can match one.
-  // Nor a server a plugin brings, approved with its plugin: as in `policy export`, it approves nothing configured on its own.
+  // Nor a server a plugin brings: it is approved for its plugin, not as a server configured on its own. `policy export`
+  // writes its command or URL only because a client's allowlist cannot say which plugin a server came with.
   for (const [name, subject] of mcpServers(lock)) if (subject.source.plugin === undefined) approve(name, subject.transport);
   for (const [name, agreed] of Object.entries(lock.unaudited ?? {})) if (!isPluginServerKey(name)) approve(name, agreed.transport);
 

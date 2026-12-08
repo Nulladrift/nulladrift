@@ -1,34 +1,37 @@
 /**
  * Each client's allowlist format, written from a `PolicyInput`, and compared against a deployed copy.
  *
- * The formats were checked against each vendor's documentation on 30 November 2026; the record,
- * with links and what was not stated, is `docs/policy-formats.md`. Where a format cannot express a
- * server exactly, the server is left out with a reason rather than written loosely: an allowlist
- * entry that matches more than the approved server is worse than none, because it is trusted.
+ * The formats were checked against each vendor's documentation on 30 November 2026, and the plugin
+ * keys on 8 December 2026; the record, with links and what was not stated, is
+ * `docs/policy-formats.md`. Where a format cannot express a server or a plugin exactly, it is left
+ * out with a reason rather than written loosely: an allowlist entry that matches more than what was
+ * approved is worse than none, because it is trusted.
  */
 import { digest, stableKey, toJson } from "../lock/canonical";
-import { distinctEntries, type PolicyClient, type PolicyEntry, type PolicyInput, type PolicyNote } from "./model";
+import { distinctEntries, entriesFor, pluginServerName, type MarketplaceEntry, type PluginFormat, type PolicyClient, type PolicyEntry, type PolicyInput, type PolicyNote } from "./model";
 
 /** One generated file: where it goes under the output directory, and what it holds. */
 export interface PolicyFile {
   client: PolicyClient;
-  /** Relative, forward slashes; fixed per client, never derived from server names. */
+  /** Relative, forward slashes; fixed per client, never derived from server or plugin names. */
   path: string;
   content: string;
 }
 
 export interface PolicyOutput {
   files: PolicyFile[];
-  /** Servers a particular client's format cannot name exactly. */
+  /** Servers and plugins a particular client's format cannot name exactly. */
   notes: PolicyNote[];
 }
 
 /** A stable fingerprint of what a policy approves and refuses, for comparing exports over time. */
 export function policyDigest(input: PolicyInput): string {
-  return digest(toJson({ allow: input.allow, deny: input.deny }));
+  return digest(toJson({ allow: input.allow, deny: input.deny, plugins: input.plugins, refusedPlugins: input.refusedPlugins }));
 }
 
 type Matcher = { serverCommand: string[] } | { serverUrl: string };
+
+const kindOf = (entry: PolicyEntry) => (entry.plugin === undefined ? ("server" as const) : ("plugin-server" as const));
 
 /*
  * Claude Code and Copilot read `*` in `serverUrl` as a wildcard, so a URL that contains one would
@@ -38,11 +41,26 @@ function settingsMatchers(entries: PolicyEntry[], client: PolicyClient, notes: P
   return distinctEntries(entries).flatMap((entry): Matcher[] => {
     if (entry.command !== undefined) return [{ serverCommand: entry.command }];
     if (entry.url!.includes("*")) {
-      notes.push({ server: entry.name, client, reason: "its address contains `*`, which this client reads as a wildcard" });
+      notes.push({ subject: entry.name, kind: kindOf(entry), client, reason: "its address contains `*`, which this client reads as a wildcard" });
       return [];
     }
     return [{ serverUrl: entry.url! }];
   });
+}
+
+/** Each marketplace a family of approved plugins comes from, once, in a stable order. */
+function marketplaces(input: PolicyInput, family: PluginFormat): MarketplaceEntry[] {
+  const byKey = new Map<string, MarketplaceEntry>();
+  for (const plugin of input.plugins) {
+    if (plugin.format === family && plugin.marketplace !== undefined) byKey.set(stableKey(plugin.marketplace), plugin.marketplace);
+  }
+  return [...byKey.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, entry]) => entry);
+}
+
+/** `enabledPlugins` with `false` for each refused plugin a family reads, by id. Never `true`: approving a plugin allows it, it does not install it everywhere. */
+function refusals(input: PolicyInput, family: PluginFormat): Record<string, false> {
+  const ids = [...new Set(input.refusedPlugins.filter((plugin) => plugin.format === family).map((plugin) => plugin.id))].sort();
+  return Object.fromEntries(ids.map((id) => [id, false as const]));
 }
 
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
@@ -50,7 +68,10 @@ const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 /**
  * Claude Code: a drop-in for `managed-settings.d/`, so an administrator's own managed settings are
  * merged with it rather than replaced. `allowManagedMcpServersOnly` stops user, project and local
- * settings from widening the list; the denylist merges from every scope regardless.
+ * settings from widening the server list; the denylist merges from every scope regardless.
+ * `strictKnownMarketplaces` is the plugin allowlist, by marketplace source; `[]` refuses every
+ * marketplace, the official one included. `disableCommandPluginSources` refuses a plugin whose
+ * marketplace entry is a command, which runs again every session and cannot be pinned.
  */
 function claudeCode(input: PolicyInput, notes: PolicyNote[]): PolicyFile {
   return {
@@ -58,20 +79,25 @@ function claudeCode(input: PolicyInput, notes: PolicyNote[]): PolicyFile {
     path: "claude-code/managed-settings.d/50-nulladrift.json",
     content: json({
       allowManagedMcpServersOnly: true,
-      allowedMcpServers: settingsMatchers(input.allow, "claude-code", notes),
-      deniedMcpServers: settingsMatchers(input.deny, "claude-code", notes),
+      allowedMcpServers: settingsMatchers(entriesFor(input.allow, "claude"), "claude-code", notes),
+      deniedMcpServers: settingsMatchers(entriesFor(input.deny, "claude"), "claude-code", notes),
+      strictKnownMarketplaces: marketplaces(input, "claude"),
+      enabledPlugins: refusals(input, "claude"),
+      disableCommandPluginSources: true,
     }),
   };
 }
 
-/** GitHub Copilot: `copilot/managed-settings.json`, read from the organization's `.github-private` repository. */
+/** GitHub Copilot: `copilot/managed-settings.json`, read from the organization's `.github-private` repository. It reads Claude Code's plugin keys. */
 function copilot(input: PolicyInput, notes: PolicyNote[]): PolicyFile {
   return {
     client: "copilot",
     path: "copilot/managed-settings.json",
     content: json({
-      allowedMcpServers: settingsMatchers(input.allow, "copilot", notes),
-      deniedMcpServers: settingsMatchers(input.deny, "copilot", notes),
+      allowedMcpServers: settingsMatchers(entriesFor(input.allow, "claude"), "copilot", notes),
+      deniedMcpServers: settingsMatchers(entriesFor(input.deny, "claude"), "copilot", notes),
+      strictKnownMarketplaces: marketplaces(input, "claude"),
+      enabledPlugins: refusals(input, "claude"),
     }),
   };
 }
@@ -95,14 +121,15 @@ function cursorCommandProblem(command: string[]): string | undefined {
   return undefined;
 }
 
+/** Cursor: configured servers only. Whether Cursor loads these plugins is not documented, so none of their servers is written. */
 function cursor(input: PolicyInput, notes: PolicyNote[]): PolicyFile[] {
   const dashboard: string[] = [];
   const permissions: string[] = [];
-  for (const entry of distinctEntries(input.allow)) {
+  for (const entry of distinctEntries(entriesFor(input.allow, undefined))) {
     if (entry.command !== undefined) {
       const problem = cursorCommandProblem(entry.command);
       if (problem !== undefined) {
-        notes.push({ server: entry.name, client: "cursor", reason: problem });
+        notes.push({ subject: entry.name, kind: "server", client: "cursor", reason: problem });
         continue;
       }
       const joined = entry.command.join(" ");
@@ -111,13 +138,13 @@ function cursor(input: PolicyInput, notes: PolicyNote[]): PolicyFile[] {
        * `server:tool`, where `server` is the joined command. How a `:` inside the command would be
        * read is not documented, so such a server goes in the dashboard list only.
        */
-      if (joined.includes(":")) notes.push({ server: entry.name, client: "cursor", partial: true, reason: "its command contains `:`, which `permissions.json` uses to separate server and tool; it is in the dashboard list only" });
+      if (joined.includes(":")) notes.push({ subject: entry.name, kind: "server", client: "cursor", partial: true, reason: "its command contains `:`, which `permissions.json` uses to separate server and tool; it is in the dashboard list only" });
       else permissions.push(`${joined}:*`);
     } else if (entry.url!.includes("*")) {
-      notes.push({ server: entry.name, client: "cursor", reason: "its address contains `*`, which Cursor reads as a wildcard" });
+      notes.push({ subject: entry.name, kind: "server", client: "cursor", reason: "its address contains `*`, which Cursor reads as a wildcard" });
     } else {
       dashboard.push(entry.url!);
-      notes.push({ server: entry.name, client: "cursor", partial: true, reason: "a remote server can be allowed from the dashboard list only; how a URL is written in `permissions.json` is not documented" });
+      notes.push({ subject: entry.name, kind: "server", client: "cursor", partial: true, reason: "a remote server can be allowed from the dashboard list only; how a URL is written in `permissions.json` is not documented" });
     }
   }
   return [
@@ -141,47 +168,131 @@ function tomlString(value: string): string {
   return `${out}"`;
 }
 
+/** An `identity` table's body: one line per entry, since TOML 1.0 does not allow line breaks inside an inline table. */
+function codexIdentity(entry: PolicyEntry): string {
+  if (entry.command !== undefined) {
+    const [executable, ...args] = entry.command;
+    const rules = args.map((arg) => `{ match = "exact", value = ${tomlString(arg)} }`).join(", ");
+    return `command = { executable = ${tomlString(executable!)}, args = [${rules}] }`;
+  }
+  return `url = ${tomlString(entry.url!)}`;
+}
+
 /**
- * Codex: a fragment for `requirements.toml`. Codex enables a server only when both its name and
- * how it runs match an entry, so the lock's server name is part of the policy. The structured
- * command form compares the executable, the argument count and each argument in order; every
- * argument is an `exact` rule. Codex has no denylist: anything not listed is refused.
+ * Codex's rule for a marketplace source (`core-plugins/src/marketplace_policy.rs`): a git
+ * repository by its clone address and, when the configuration names one, its `ref`, which must be
+ * equal; a local folder by its absolute path. Codex has no rule for a file fetched from a URL.
+ */
+function codexMarketplaceRule(entry: MarketplaceEntry): Array<[string, string]> | string {
+  switch (entry.source) {
+    case "github":
+      return [["source", "git"], ["url", `https://github.com/${entry.repo}.git`], ...(entry.ref !== undefined ? [["ref", entry.ref] as [string, string]] : [])];
+    case "git":
+      return [["source", "git"], ["url", entry.url], ...(entry.ref !== undefined ? [["ref", entry.ref] as [string, string]] : [])];
+    case "file":
+    case "directory":
+      return [["source", "local"], ["path", entry.path]];
+    case "url":
+      return "Codex's marketplace rules name a git repository, a host pattern or a local folder, not a file fetched from a URL";
+  }
+}
+
+/** A server that matches nothing: Codex's allowlist when no configured server is approved but a plugin's is, which an empty table would disable too. */
+export const CODEX_REFUSE_UNLISTED = { name: "nulladrift-refuses-unlisted-servers", url: "https://refuses-unlisted-servers.nulladrift.invalid/" } as const;
+
+/**
+ * Codex: a fragment for `requirements.toml`.
  *
- * One line per entry: TOML 1.0 does not allow line breaks inside an inline table.
+ * Configured servers go under `[mcp_servers]`. Codex enables one only when both its name and how it
+ * runs match an entry, so the lock's server name is part of the policy. The structured command form
+ * compares the executable, the argument count and each argument in order; every argument is an
+ * `exact` rule. Codex has no denylist: anything not listed is refused. With nothing approved the
+ * table is written empty, `mcp_servers = {}`: left out, Codex allows every server.
+ *
+ * Plugins are allowed by marketplace (`[marketplaces]`), and the servers a plugin brings by the
+ * plugin's own table, `[plugins."<name>@<marketplace>".mcp_servers]`: Codex does not apply the
+ * top-level list to them. Once any plugin's table has `mcp_servers`, Codex disables every server of
+ * a plugin not listed, so an approved plugin with no server to name gets an empty one. An empty
+ * top-level table disables plugin servers too (`apply_plugin_mcp_server_requirements`), so when only
+ * plugin servers are approved, the top level lists one server that matches nothing instead.
  */
 function codex(input: PolicyInput, notes: PolicyNote[]): PolicyFile {
-  const lines = ["# MCP servers approved in Nulladrift. Merge into requirements.toml; servers not listed here are disabled.", ""];
+  const header = ["# MCP servers and plugin marketplaces approved in Nulladrift. Merge into requirements.toml; anything not listed here is disabled.", ""];
+  const tables: string[] = [];
   /*
    * One identity per name: a second table with the same key is not valid TOML, and Codex matches
    * the name as well as what runs. A name approved in several forms keeps the first, in the
    * input's order, and the rest are reported.
    */
   const named = new Set<string>();
-  for (const entry of input.allow) {
+  for (const entry of entriesFor(input.allow, undefined)) {
     // A lone surrogate is not a character TOML can hold, and written out it becomes U+FFFD, so two such names would be one key.
     if (LONE_SURROGATE.test(entry.name)) {
-      notes.push({ server: entry.name, client: "codex", reason: "its name holds a lone surrogate, which a TOML key cannot hold" });
+      notes.push({ subject: entry.name, kind: "server", client: "codex", reason: "its name holds a lone surrogate, which a TOML key cannot hold" });
       continue;
     }
     if (named.has(entry.name)) {
-      notes.push({ server: entry.name, client: "codex", reason: "it is approved in more than one form under this name, and Codex allows one per name; the first is listed" });
+      notes.push({ subject: entry.name, kind: "server", client: "codex", reason: "it is approved in more than one form under this name, and Codex allows one per name; the first is listed" });
       continue;
     }
     named.add(entry.name);
-    lines.push(`[mcp_servers.${tomlString(entry.name)}.identity]`);
-    if (entry.command !== undefined) {
-      const [executable, ...args] = entry.command;
-      const rules = args.map((arg) => `{ match = "exact", value = ${tomlString(arg)} }`).join(", ");
-      lines.push(`command = { executable = ${tomlString(executable!)}, args = [${rules}] }`);
-    } else {
-      lines.push(`url = ${tomlString(entry.url!)}`);
-    }
-    lines.push("");
+    tables.push(`[mcp_servers.${tomlString(entry.name)}.identity]`, codexIdentity(entry), "");
   }
-  return { client: "codex", path: "codex/requirements.toml", content: `${lines.join("\n").trimEnd()}\n` };
+
+  const pluginTables: string[] = [];
+  let pluginServers = 0;
+  const codexPlugins = input.plugins.filter((plugin) => plugin.format === "codex");
+  for (const plugin of codexPlugins) {
+    if (LONE_SURROGATE.test(plugin.id)) {
+      notes.push({ subject: plugin.key, kind: "plugin", client: "codex", reason: "its name holds a lone surrogate, which a TOML key cannot hold" });
+      continue;
+    }
+    const servers = new Set<string>();
+    const lines: string[] = [];
+    for (const entry of input.allow.filter((candidate) => candidate.plugin === plugin.key)) {
+      const name = pluginServerName(entry.name)!;
+      if (LONE_SURROGATE.test(name)) {
+        notes.push({ subject: entry.name, kind: "plugin-server", client: "codex", reason: "its name holds a lone surrogate, which a TOML key cannot hold" });
+        continue;
+      }
+      if (servers.has(name)) {
+        notes.push({ subject: entry.name, kind: "plugin-server", client: "codex", reason: "its plugin has another approved reading of a server with this name, and Codex allows one per name; the first is listed" });
+        continue;
+      }
+      servers.add(name);
+      lines.push(`[plugins.${tomlString(plugin.id)}.mcp_servers.${tomlString(name)}.identity]`, codexIdentity(entry), "");
+    }
+    pluginServers += servers.size;
+    pluginTables.push(...(lines.length > 0 ? lines : [`[plugins.${tomlString(plugin.id)}]`, "mcp_servers = {}", ""]));
+  }
+
+  const marketplaceTables = ["[marketplaces]", "restrict_to_allowed_sources = true", ""];
+  const rules = new Map<string, Array<[string, string]>>();
+  for (const plugin of codexPlugins) {
+    const rule = codexMarketplaceRule(plugin.marketplace!);
+    if (typeof rule === "string") {
+      notes.push({ subject: plugin.key, kind: "plugin", client: "codex", reason: rule });
+      continue;
+    }
+    rules.set(`nd-${digest(toJson(Object.fromEntries(rule))).slice("sha256:".length, "sha256:".length + 12)}`, rule);
+  }
+  for (const [name, rule] of [...rules.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    marketplaceTables.push(`[marketplaces.allowed_sources.${tomlString(name)}]`, ...rule.map(([key, value]) => `${key} = ${tomlString(value)}`), "");
+  }
+
+  for (const plugin of input.refusedPlugins.filter((candidate) => candidate.format === "codex")) {
+    notes.push({ subject: plugin.key, kind: "plugin", client: "codex", reason: "Codex has no setting that refuses one plugin; it is refused only if no approved plugin shares its marketplace" });
+  }
+
+  const top: string[] = [];
+  if (named.size === 0) {
+    if (pluginServers === 0) top.push("mcp_servers = {}", "");
+    else tables.push(`[mcp_servers.${tomlString(CODEX_REFUSE_UNLISTED.name)}.identity]`, `url = ${tomlString(CODEX_REFUSE_UNLISTED.url)}`, "");
+  }
+  return { client: "codex", path: "codex/requirements.toml", content: `${[...header, ...top, ...tables, ...marketplaceTables, ...pluginTables].join("\n").trimEnd()}\n` };
 }
 
-/** The files for the given clients, and the servers each could not name. */
+/** The files for the given clients, and what each could not name. */
 export function generatePolicies(input: PolicyInput, clients: readonly PolicyClient[]): PolicyOutput {
   const notes: PolicyNote[] = [];
   const files: PolicyFile[] = [];
@@ -216,6 +327,11 @@ function describeMatcher(matcher: unknown): string {
     if (Array.isArray(record["serverCommand"])) return `command: ${(record["serverCommand"] as unknown[]).map(String).join(" ")}`;
     if (typeof record["serverUrl"] === "string") return `url: ${record["serverUrl"]}`;
     if (typeof record["serverName"] === "string") return `name: ${record["serverName"]} (a label, which does not identify what runs)`;
+    if (typeof record["source"] === "string") {
+      const where = [record["repo"], record["url"], record["path"], record["hostPattern"], record["pathPattern"]].find((value) => typeof value === "string");
+      const at = typeof record["ref"] === "string" ? ` at ${record["ref"]}` : "";
+      return `marketplace: ${record["source"]}${where === undefined ? "" : ` ${String(where)}`}${at}`;
+    }
   }
   return `unrecognized entry: ${JSON.stringify(matcher)}`;
 }
@@ -249,7 +365,7 @@ type CodexIdentity = { command: string } | { executable: string; args: Array<{ m
  * argument count and each argument must match; or a URL, exactly or by a rule. A plain `url`
  * string and an exact URL rule mean the same, so they compare the same. A reason when it is none.
  */
-function codexIdentity(entry: unknown): CodexIdentity | string {
+function readCodexIdentity(entry: unknown): CodexIdentity | string {
   if (!isTable(entry) || !isTable(entry["identity"])) return "it has no `identity` table";
   const { command, url } = entry["identity"];
   if (typeof command === "string") return { command };
@@ -276,6 +392,49 @@ function describeCodex(name: string, identity: CodexIdentity): string {
   return `${name}: url ${rule(identity.url)}`;
 }
 
+/** Each server entry under an `mcp_servers` table, keyed by its name and identity together, as Codex matches it. */
+function codexEntries(table: unknown, label: (name: string) => string, problems?: string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [name, entry] of Object.entries(isTable(table) ? table : {})) {
+    const identity = readCodexIdentity(entry);
+    if (typeof identity === "string") {
+      problems?.push(`${label(name)}: not an entry Codex can read (${identity})`);
+      continue;
+    }
+    out.set(stableKey({ name: label(name), identity }), describeCodex(label(name), identity));
+  }
+  return out;
+}
+
+/** The servers listed under each plugin's table, labelled `<plugin> › <server>`, and whether any plugin lists `mcp_servers` at all. */
+function codexPluginEntries(plugins: unknown, problems?: string[]): { entries: Map<string, string>; filtered: boolean } {
+  const entries = new Map<string, string>();
+  let filtered = false;
+  for (const [id, plugin] of Object.entries(isTable(plugins) ? plugins : {})) {
+    if (!isTable(plugin) || plugin["mcp_servers"] === undefined) continue;
+    if (!isTable(plugin["mcp_servers"])) {
+      problems?.push(`plugin ${id}: \`mcp_servers\` is not a table, so Codex cannot read it as an allowlist`);
+      continue;
+    }
+    filtered = true;
+    for (const [key, text] of codexEntries(plugin["mcp_servers"], (name) => `plugin ${id} › ${name}`, problems)) entries.set(key, text);
+  }
+  return { entries, filtered };
+}
+
+/** Codex's marketplace rules by what they allow, whatever each rule is named. */
+function codexRules(marketplaces: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  const sources = isTable(marketplaces) ? marketplaces["allowed_sources"] : undefined;
+  for (const rule of Object.values(isTable(sources) ? sources : {})) {
+    if (!isTable(rule)) continue;
+    const where = [rule["url"], rule["host_pattern"], rule["path"]].find((value) => typeof value === "string");
+    const text = `marketplace: ${String(rule["source"])}${where === undefined ? "" : ` ${String(where)}`}${typeof rule["ref"] === "string" ? ` at ${rule["ref"]}` : ""}`;
+    out.set(stableKey(rule), text);
+  }
+  return out;
+}
+
 /**
  * Compare a deployed Codex `requirements.toml` with the one the approved state would generate,
  * both already parsed from TOML (core reads no TOML itself).
@@ -283,8 +442,9 @@ function describeCodex(name: string, identity: CodexIdentity): string {
  * Codex enables a server only when an entry under `[mcp_servers]` has its name and an identity it
  * matches, so an entry is its name and its identity together. A rule broader than `exact`
  * (`prefix`, `regex`, a bare command) is never what the export writes, so it is reported as
- * allowing what is not approved. Codex has no denylist. Only `mcp_servers` is read, so the file may
- * hold other requirements; a plugin's own `mcp_servers` is not compared.
+ * allowing what is not approved. Codex has no denylist. The marketplace rules are compared by what
+ * each allows, not by its name, and each plugin's servers as the top-level list is. Only
+ * `mcp_servers`, `marketplaces` and `plugins` are read, so the file may hold other requirements.
  */
 export function compareCodexRequirements(expected: unknown, deployed: unknown): PolicyDrift {
   const drift: PolicyDrift = { allowsUnapproved: [], missesApproved: [], missingDenials: [], problems: [] };
@@ -292,20 +452,25 @@ export function compareCodexRequirements(expected: unknown, deployed: unknown): 
   if (servers === undefined) drift.problems.push("`mcp_servers` is not set, so Codex allows every MCP server");
   else if (!isTable(servers)) drift.problems.push("`mcp_servers` is not a table, so Codex cannot read it as an allowlist");
 
-  const entries = (table: unknown, problems?: string[]): Map<string, string> => {
-    const out = new Map<string, string>();
-    for (const [name, entry] of Object.entries(isTable(table) ? table : {})) {
-      const identity = codexIdentity(entry);
-      if (typeof identity === "string") {
-        problems?.push(`${name}: not an entry Codex can read (${identity})`);
-        continue;
-      }
-      out.set(stableKey({ name, identity }), describeCodex(name, identity));
+  const want = codexEntries(isTable(expected) ? expected["mcp_servers"] : undefined, (name) => name);
+  const have = codexEntries(servers, (name) => name, drift.problems);
+
+  const expectedMarketplaces = isTable(expected) ? expected["marketplaces"] : undefined;
+  const deployedMarketplaces = isTable(deployed) ? deployed["marketplaces"] : undefined;
+  if (isTable(expectedMarketplaces) && expectedMarketplaces["restrict_to_allowed_sources"] === true) {
+    if (!isTable(deployedMarketplaces) || deployedMarketplaces["restrict_to_allowed_sources"] !== true) {
+      drift.problems.push("`marketplaces.restrict_to_allowed_sources` is not true, so Codex installs plugins from any marketplace");
     }
-    return out;
-  };
-  const want = entries(isTable(expected) ? expected["mcp_servers"] : undefined);
-  const have = entries(servers, drift.problems);
+  }
+  for (const [key, text] of codexRules(expectedMarketplaces)) want.set(key, text);
+  for (const [key, text] of codexRules(deployedMarketplaces)) have.set(key, text);
+
+  const wantPlugins = codexPluginEntries(isTable(expected) ? expected["plugins"] : undefined);
+  const havePlugins = codexPluginEntries(isTable(deployed) ? deployed["plugins"] : undefined, drift.problems);
+  if (wantPlugins.filtered && !havePlugins.filtered) drift.problems.push("no plugin lists `mcp_servers`, so Codex allows every server every plugin brings");
+  for (const [key, text] of wantPlugins.entries) want.set(key, text);
+  for (const [key, text] of havePlugins.entries) have.set(key, text);
+
   drift.allowsUnapproved = [...have].filter(([key]) => !want.has(key)).map(([, text]) => text);
   drift.missesApproved = [...want].filter(([key]) => !have.has(key)).map(([, text]) => text);
   return drift;
@@ -315,8 +480,8 @@ export function compareCodexRequirements(expected: unknown, deployed: unknown): 
  * Compare a deployed policy file with what the approved state would generate.
  *
  * Supports the JSON formats: Claude Code and Copilot settings, and Cursor's `permissions.json`.
- * Only the MCP keys are read, so a deployed file may carry other settings. Codex's TOML is
- * compared by `compareCodexRequirements`, from parsed TOML; Cursor's dashboard list is not
+ * Only the MCP and plugin keys are read, so a deployed file may carry other settings. Codex's TOML
+ * is compared by `compareCodexRequirements`, from parsed TOML; Cursor's dashboard list is not
  * compared.
  */
 export function comparePolicy(client: PolicyClient, expectedContent: string, deployedContent: string): PolicyDrift {
@@ -339,7 +504,7 @@ export function comparePolicy(client: PolicyClient, expectedContent: string, dep
    * A key that is there but is not a list is not an allowlist a client can read: one ignores it and
    * allows every server. Read as empty, it compared equal to a lock that approves nothing.
    */
-  for (const key of client === "cursor" ? ["mcpAllowlist"] : ["allowedMcpServers", "deniedMcpServers"]) {
+  for (const key of client === "cursor" ? ["mcpAllowlist"] : ["allowedMcpServers", "deniedMcpServers", "strictKnownMarketplaces"]) {
     if (key in actual && !Array.isArray(actual[key])) drift.problems.push(`\`${key}\` is not a list, so a client may ignore it`);
   }
 
@@ -365,6 +530,29 @@ export function comparePolicy(client: PolicyClient, expectedContent: string, dep
   if (client === "claude-code" && actual["allowManagedMcpServersOnly"] !== true) {
     drift.problems.push("`allowManagedMcpServersOnly` is not `true`, so user and project settings can widen the allowlist");
   }
+
+  // Claude Code also reads the allowlist under its alias, and the canonical key wins when both are set.
+  const marketplaceKey = "strictKnownMarketplaces" in actual || client !== "claude-code" || !("allowedMarketplaces" in actual) ? "strictKnownMarketplaces" : "allowedMarketplaces";
+  if (!(marketplaceKey in actual)) {
+    drift.problems.push("`strictKnownMarketplaces` is not set, so plugins may come from any marketplace");
+  } else if (marketplaceKey === "allowedMarketplaces" && !Array.isArray(actual[marketplaceKey])) {
+    drift.problems.push("`allowedMarketplaces` is not a list, so a client may ignore it");
+  }
+  drift.allowsUnapproved.push(...difference(listOf(actual[marketplaceKey]), listOf(expected["strictKnownMarketplaces"])));
+  drift.missesApproved.push(...difference(listOf(expected["strictKnownMarketplaces"]), listOf(actual[marketplaceKey])));
+
+  /*
+   * A refusal is `false` under the plugin's id. A `true` the deployed file adds is not compared: it
+   * installs a plugin, but only from a marketplace the allowlist admits, which is compared above.
+   */
+  const refused = isTable(expected["enabledPlugins"]) ? expected["enabledPlugins"] : {};
+  const enabled = actual["enabledPlugins"];
+  if (enabled !== undefined && !isTable(enabled)) drift.problems.push("`enabledPlugins` is not an object, so a client may ignore it");
+  for (const id of Object.keys(refused)) {
+    if (!isTable(enabled) || enabled[id] !== false) drift.missingDenials.push(`plugin: ${id}`);
+  }
+  if (client === "claude-code" && expected["disableCommandPluginSources"] === true && actual["disableCommandPluginSources"] !== true) {
+    drift.problems.push("`disableCommandPluginSources` is not `true`, so a plugin whose marketplace entry is a command, which nothing can pin, still installs");
+  }
   return drift;
 }
-

@@ -509,7 +509,7 @@ describe("push and policy export", () => {
   );
 
   it(
-    "policy export leaves a plugin's servers out of every policy, and says so",
+    "policy export allows a plugin's servers with the plugin, by the marketplace it comes from, and says the marketplace floats",
     async () => {
       await marketplace({ linear: remote() });
       await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { wire: { command: process.execPath, args: [WIRE] } } }));
@@ -517,18 +517,28 @@ describe("push and policy export", () => {
       expect((await readLockfile(join(root, "mcp.lock"))).subjects[SERVER]).toBeDefined();
 
       const out = join(base, "policy");
-      const run = await captured(() => runPolicy({ action: "export", projectRoot: root, lockPath: join(root, "mcp.lock"), out, client: "claude-code", strict: true, json: false }));
+      const run = await captured(() => runPolicy({ action: "export", projectRoot: root, lockPath: join(root, "mcp.lock"), out, client: "claude-code", strict: false, json: false }));
       expect(run.result).toBe(EXIT_CLEAN);
-      expect(run.output).toContain("Left out of every policy: 1 server(s) a plugin brings");
-      expect(run.output).toContain(SERVER);
-      const written = await readFile(join(out, "claude-code", "managed-settings.d", "50-nulladrift.json"), "utf8");
-      expect(written).toContain(WIRE.replace(/\\/g, "\\\\"));
-      expect(written).not.toContain(mcpOrigin);
+      expect(run.output).toContain("Policy for 2 approved server(s) and 1 approved plugin(s)");
+      expect(run.output).toMatch(new RegExp(`${KEY}: marketplace file:.* on its default branch, which can change with nothing in this repository changing`));
+      const written = JSON.parse(await readFile(join(out, "claude-code", "managed-settings.d", "50-nulladrift.json"), "utf8")) as {
+        allowedMcpServers: unknown[];
+        strictKnownMarketplaces: Array<{ source: string; url: string }>;
+        enabledPlugins: Record<string, boolean>;
+      };
+      // Sorted by key: the plugin's server, `plugin:…`, before `wire`.
+      expect(written.allowedMcpServers).toEqual([{ serverUrl: `${mcpOrigin}/mcp` }, { serverCommand: [process.execPath, WIRE] }]);
+      expect(written.strictKnownMarketplaces).toEqual([{ source: "git", url: expect.stringMatching(/^file:/) }]);
+      expect(written.enabledPlugins).toEqual({});
+      // The marketplace follows its default branch, so --strict fails on it.
+      expect((await captured(() => runPolicy({ action: "export", projectRoot: root, lockPath: join(root, "mcp.lock"), out, client: "claude-code", strict: true, json: false }))).result).toBe(EXIT_DRIFT);
 
       const json = await captured(() => runPolicy({ action: "export", projectRoot: root, lockPath: join(root, "mcp.lock"), out, client: "all", strict: false, json: true }));
-      const report = JSON.parse(json.stdout) as { approved: string[]; pluginServers: string[] };
-      expect(report.approved).toEqual(["wire"]);
-      expect(report.pluginServers).toEqual([SERVER]);
+      const report = JSON.parse(json.stdout) as { approved: string[]; plugins: { approved: string[]; refused: string[] }; floating: Array<{ subject: string; kind: string }> };
+      expect(report.approved).toEqual([SERVER, "wire"]);
+      expect(report.plugins).toEqual({ approved: [KEY], refused: [] });
+      expect(report.floating).toEqual([{ subject: KEY, kind: "plugin", asked: expect.stringMatching(/on its default branch/) }]);
+      expect(report).not.toHaveProperty("pluginServers");
     },
     TIMEOUT,
   );

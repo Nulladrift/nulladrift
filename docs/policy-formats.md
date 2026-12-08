@@ -1,9 +1,10 @@
 # Client policy formats
 
-`nulladrift policy export` writes MCP allowlists in each client's own format. This page records
-what each format is, where it was read, and what was not documented, so a change on a vendor's
-side can be checked against it. Everything here was read on **30 November 2026**. Recheck a
-client's page before relying on a detail marked "not documented".
+`nulladrift policy export` writes MCP allowlists, and plugin marketplace allowlists, in each
+client's own format. This page records what each format is, where it was read, and what was not
+documented, so a change on a vendor's side can be checked against it. The MCP keys were read on
+**30 November 2026**, the plugin keys on **8 December 2026**. Recheck a client's page before
+relying on a detail marked "not documented".
 
 A policy names servers by how they start (command and arguments) or where they are reached (URL).
 No client compares a tool's definition, so a server that changes a tool under the same name still
@@ -19,6 +20,11 @@ starts. `nulladrift check` in CI is what catches that.
 | `serverName` is never used | Every client that has it documents it as a label, not a security control |
 | Two servers started the same way become one entry | The client compares the command, not the name |
 | A version left to the registry is reported, not refused | `npx -y pkg` allows every future release of `pkg`. `--strict` fails on it |
+| A plugin is allowed by the marketplace it comes from, written as the repository declares it | No client keeps an allowlist of plugins. An entry that differs from the developer's declared source in `ref` or `path` would refuse the marketplace |
+| A marketplace whose `ref` is not a full commit, and a plugin source that is not a commit or an exact version, is reported, not refused | It can change with nothing in the repository changing. `--strict` fails on it |
+| A marketplace in the repository, or declared inline in the settings, is left out | An allowlist names a local marketplace by its absolute path, which differs per checkout |
+| A plugin is never force-enabled | Approving a plugin allows it; `enabledPlugins: true` would install it on every machine |
+| A server a plugin brings is allowed only with its plugin, and by the same rules as any server | Claude Code and Copilot check every server a plugin adds against the managed allowlist. One that runs a file in the plugin names `${CLAUDE_PLUGIN_ROOT}`, a different folder on every machine, so it is left out |
 
 ## Claude Code
 
@@ -45,6 +51,27 @@ Source: <https://code.claude.com/docs/en/managed-mcp>, <https://code.claude.com/
     holds for `serverUrl` and remote servers.
 - **Semantics:** an unset allowlist allows everything; `[]` allows nothing; the denylist always
   wins and merges from every scope.
+- **Plugin servers:** checked too: "Claude Code also checks every server a user, a plugin, or
+  claude.ai adds". Whether `${CLAUDE_PLUGIN_ROOT}` is substituted before the check is not
+  documented.
+
+**Plugins** (source: <https://code.claude.com/docs/en/plugins/org.md>, read 8 December 2026):
+
+- **`strictKnownMarketplaces`** (alias `allowedMarketplaces` from v2.1.232): an allowlist of
+  marketplace sources. `github` and `git` entries match `repo` or `url`, `ref` and `path`
+  exactly, "or be absent on both sides"; `url` entries by `url`; `file` and `directory` by an
+  absolute `path`. `[]` refuses every source, the official marketplace included. It "doesn't ...
+  restrict entries inside an allowed marketplace". Drop-ins combine the lists.
+- **`enabledPlugins`:** `true` force-enables, `false` "blocks at every scope and hides the
+  plugin". Nulladrift writes `false` for a refused plugin and never `true`.
+- **`disableCommandPluginSources`:** "Blocks plugins with a `command` source from installing,
+  updating, or loading".
+- **Not written:** `extraKnownMarketplaces`, `blockedMarketplaces`, `disableSideloadFlags`
+  (`--plugin-dir` gets round the allowlist without it), and `{ "source": "skills-dir" }`, without
+  which plugins kept in a skills folder stop loading under any allowlist.
+- **Server-managed settings win:** "If server-managed settings deliver even one unrelated policy
+  key, Claude Code ignores the plugin keys in an MDM policy or managed settings file". An
+  organization on server-managed settings pastes the keys there.
 
 ## GitHub Copilot (Copilot app, Copilot CLI, VS Code)
 
@@ -69,6 +96,19 @@ Source:
 - **Not generated:** VS Code's device policies `ChatAllowedMcpServers` and `ChatDeniedMcpServers`.
   Their value format is not documented. The Copilot file above is enforced in VS Code too, and
   where both are set, the enterprise-managed setting wins.
+
+**Plugins** (sources:
+<https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings>,
+<https://docs.github.com/en/copilot/how-tos/administer-copilot/manage-for-enterprise/use-managed-settings/manage-plugin-marketplaces-and-plugins>,
+read 8 December 2026):
+
+- The same `strictKnownMarketplaces` and `enabledPlugins` as Claude Code, in the same file. They
+  apply in Copilot CLI, VS Code, the Copilot app and the cloud agent on GitHub Actions, not in the
+  cloud agent's sandbox.
+- "Plugin-provided servers must satisfy those rules too": a plugin's server is checked against
+  `allowedMcpServers`.
+- **Not documented:** whether `strictKnownMarketplaces` compares `ref`, and the value format of VS
+  Code's `ChatStrictMarketplaces` device policy, which is not generated.
 
 ## Cursor (Enterprise)
 
@@ -116,12 +156,33 @@ Source: <https://learn.chatgpt.com/docs/enterprise/managed-configuration.md>.
   `prefix` or `regex` rule, or a bare `command`, is reported as allowing more than the lock
   approves. An entry Codex cannot read (a regex rule with `value`, a matcher with extra keys) is
   reported too. Other requirements in the file are not compared.
+- **Nothing approved:** written as `mcp_servers = {}` (from 0.24.0). Before, the export wrote no
+  table at all, which Codex reads as allowing every server.
+
+**Plugins** (sources: <https://learn.chatgpt.com/docs/enterprise/managed-configuration.md>, and
+Codex's source at commit `04710249`, read 8 December 2026):
+
+- **Marketplaces:** `[marketplaces] restrict_to_allowed_sources = true`, and one
+  `[marketplaces.allowed_sources.<rule>]` per approved marketplace: `source = "git"` with `url` and,
+  when the configuration names one, a `ref` that must be equal; or `source = "local"` with an
+  absolute `path`. Codex has no rule for a marketplace file fetched from a URL, and drops a
+  repository's own `.agents/plugins/marketplace.json` while sources are restricted. Rule names are
+  `nd-` and a hash of the rule.
+- **Plugin servers:** the top-level `mcp_servers` does not apply to them, but an empty top-level
+  table disables them too (`apply_plugin_mcp_server_requirements` in `core/src/config/mod.rs`).
+  Each approved plugin's servers are listed under
+  `[plugins."<name>@<marketplace>".mcp_servers.<server>.identity]`, by the server's own name. Once
+  any plugin's table has `mcp_servers`, Codex disables every server of a plugin not listed, so an
+  approved plugin with no server to name gets `mcp_servers = {}`. When only plugin servers are
+  approved, the top level lists one server that matches nothing, at an `.invalid` address, instead
+  of an empty table.
+- **No setting refuses one plugin**, so a refused plugin is named in a note.
 
 ## Not covered
 
 | Client | Why |
 |---|---|
 | Gemini CLI | Its central allowlist is a preview that covers remote servers only |
-| Devin Desktop (formerly Windsurf) | Team allowlists exist, but the format was not checked |
+| Devin Desktop (formerly Windsurf) | Team allowlists exist, but the format was not checked. Plugin policy (`forbiddenPlugins`, `requiredPlugins`, `optionalPlugins`) is a manifest edited in Devin's web app, with no file to deploy, and it fails open when the manifest can't be fetched; `policy export` names Devin plugins as left out |
 | Claude Desktop | Allowlists extensions, not MCP servers by command |
 | Zed, Continue | No central MCP control found |
