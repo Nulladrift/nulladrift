@@ -10,7 +10,18 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- **A Windsurf server written with `serverUrl` is pinned.** `~/.codeium/windsurf/mcp_config.json`,
+  read with `--user-configs`, was read in the shape Claude Code writes, which has no `serverUrl`, so
+  a remote server written as Windsurf's documentation writes it
+  (docs.devin.ai/windsurf/plugins/cascade/mcp) was not audited: `init` and `check` with
+  `--user-configs` stopped as incomplete (exit 2), and `scan` reported it as unreadable. `serverUrl`
+  is now read there exactly as `url` is, a `${env:VAR}` in it included. A `url` and a `serverUrl`
+  that differ are reported as not audited, as in Devin's files, since the page does not say which
+  one Windsurf connects to. `mcp.lock` records the address as written, placeholder and all, never
+  the value it was filled with. An entry without `serverUrl` is read as before, so a Windsurf server
+  pinned from one is pinned as it was.
 
 ## [0.23.0] - 2026-12-08
 
