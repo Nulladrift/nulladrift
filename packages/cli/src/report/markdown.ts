@@ -19,6 +19,7 @@ import { floatingDependenciesLine, floatingLine } from "./floating";
 import { hasOutsideSources, outsideSourceFiles } from "./outside";
 import { undeclaredLine } from "./undeclared";
 import { checkedLine, isPluginName } from "./subjects";
+import { codeReadLines } from "./plugin-code";
 
 const MARK: Record<Severity, string> = { high: "🔴", medium: "🟠", low: "⚪" };
 
@@ -275,7 +276,7 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
       "",
       "Never started here: the plugin's files pin that code, and a change to them fails the check as a change to the plugin. It did not affect the result.",
       "",
-      ...pluginCode.map((entry) => `- ${code(entry.server)}: ${plain(entry.reason)}`),
+      ...pluginCode.flatMap((entry) => [`- ${code(entry.server)}: ${plain(entry.reason)}`, ...codeReadLines(entry).map((line) => `  - ${plain(line)}`)]),
       "",
       "</details>",
       "",

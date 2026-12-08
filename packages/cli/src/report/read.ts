@@ -26,7 +26,18 @@ const reportSchema = z
     pluginsChecked: z.number().int().nonnegative().optional(),
     pluginGaps: z.record(text, z.array(text)).optional(),
     // Absent from a report written before a plugin's servers were read.
-    pluginCodeServers: z.array(z.object({ server: text, reason: text })).optional(),
+    pluginCodeServers: z
+      .array(
+        z.object({
+          server: text,
+          reason: text,
+          // Absent from a report written before a plugin's code was read as text.
+          read: z
+            .array(z.object({ file: text, passages: z.number().int().nonnegative(), more: z.number().int().nonnegative().optional(), loadedBy: text.optional(), note: text.optional() }))
+            .optional(),
+        }),
+      )
+      .optional(),
     // Every report check has written carries it. Optional here only so `comment`, which never read it, refuses nothing new.
     exitCode: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
     changes: z.array(

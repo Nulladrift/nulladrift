@@ -23,18 +23,15 @@ import type { DeclaredMarketplace, EnabledPlugin, PluginDiscovery } from "./sett
 import { hashTree, insidePath, MAX_PLUGIN_BYTES, MAX_PLUGIN_FILES, under, type TreeEntry } from "./tree";
 import type { LockClient } from "../lock/types";
 import { createHash } from "node:crypto";
+import { isObject, PLUGIN_CLIENTS, type PluginClient } from "./clients";
+import { readPluginCode, type CodeFile } from "./code";
+import { pluginCodeFiles } from "./servers";
+
+// Defined in `clients.ts`, so that reading server definitions needs nothing from this module; exported here as they always were.
+export { isObject, localSourcesAllowed, PLUGIN_CLIENTS, type PluginClient } from "./clients";
 
 /** Claude Code's clone timeout. */
 export const PLUGIN_FETCH_TIMEOUT_MS = 120_000;
-
-/**
- * Lets git read `file://` repositories and downloads go to `http://127.0.0.1`. For tests, which
- * must not reach the network, and nothing else: a lock that names a path on one machine is not a
- * lock anybody else can check. Set by the test suite, or by `NULLADRIFT_TEST_LOCAL_SOURCES=1`.
- */
-export function localSourcesAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env["NULLADRIFT_TEST_LOCAL_SOURCES"] === "1";
-}
 
 /**
  * Marketplaces a client knows without being told, each confirmed from the client's own docs:
@@ -59,10 +56,6 @@ const MARKETPLACE_FILES: Record<string, readonly string[]> = {
 /** Where each client looks for a plugin's own manifest, for its `version`. */
 export const MANIFEST_FILES = [".claude-plugin/plugin.json", "plugin.json", ".plugin/plugin.json", ".github/plugin/plugin.json"];
 
-/** The clients whose reading of a plugin's MCP server definitions is pinned, in the order a key names the first of them. */
-export const PLUGIN_CLIENTS = ["claude-code", "copilot", "codex", "devin"] as const;
-export type PluginClient = (typeof PLUGIN_CLIENTS)[number];
-
 /**
  * What the MCP servers a pinned plugin brings are read from: the plugin's files as this run hashed
  * them, the text kept of its JSON files, its marketplace entry, and the clients that enable it.
@@ -77,6 +70,8 @@ export interface PluginDefinitionFiles {
   textsNotKept: readonly string[];
   /** The marketplace's entry for the plugin, where it has one. */
   entry?: Readonly<Record<string, unknown>>;
+  /** The files its servers run, read as text when the pin was sealed, by path (`code.ts`). */
+  code?: Readonly<Record<string, CodeFile>>;
 }
 
 export interface PluginFailure {
@@ -128,10 +123,6 @@ export class Unpinned extends Error {
   ) {
     super(reason);
   }
-}
-
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export const str = (value: unknown): string | undefined => (typeof value === "string" && value.length > 0 ? value : undefined);
@@ -615,6 +606,8 @@ export interface Sealed {
   marketplaceEntry?: Record<string, unknown>;
   /** Every path the pin holds. */
   paths: ReadonlySet<string>;
+  /** The files its own servers run, and those they plainly load, read as text for the steering scan. */
+  code: Record<string, CodeFile>;
 }
 
 /** Hashes a fetched plugin's files and writes its pin. The same for every client from here on. */
@@ -639,6 +632,13 @@ export async function sealPlugin(parts: PinParts): Promise<Sealed> {
   const gaps = [...hashed.gaps];
   if (entry !== undefined && typeof entry["headersHelper"] === "string") gaps.push("its marketplace entry sets a headersHelper command, which is never run here");
   const version = versionOf(hashed.texts, entry ?? {}, parts.manifests);
+  /*
+   * The files a server of the plugin runs, as any client reads its definitions, read as text from
+   * the bytes just hashed: nothing is fetched again, written or run (`code.ts`). Here, because the
+   * bytes are at hand only until the pin is sealed.
+   */
+  const run = pluginCodeFiles({ clients: [], files: hashed.files, texts: hashed.texts, textsNotKept: hashed.textsNotKept, ...(entry !== undefined ? { entry } : {}) });
+  const code = run.length > 0 ? await readPluginCode(parts.fetched.entries, hashed.files, run) : {};
   const pinned: LockedPlugin = {
     kind: "plugin",
     source: parts.source,
@@ -656,6 +656,7 @@ export async function sealPlugin(parts: PinParts): Promise<Sealed> {
     textsNotKept: hashed.textsNotKept,
     ...(entry !== undefined ? { marketplaceEntry: entry } : {}),
     paths: new Set(Object.keys(sorted)),
+    code,
   };
 }
 
@@ -705,7 +706,7 @@ export function failureOf(key: string, error: unknown): PluginFailure {
 export function record(
   result: ReaderResult,
   key: string,
-  sealed: Pick<Sealed, "entry" | "signals" | "gaps"> & Partial<Pick<Sealed, "texts" | "textsNotKept" | "marketplaceEntry">>,
+  sealed: Pick<Sealed, "entry" | "signals" | "gaps"> & Partial<Pick<Sealed, "texts" | "textsNotKept" | "marketplaceEntry" | "code">>,
   clients?: readonly PluginClient[],
 ): void {
   Object.defineProperty(result.subjects, key, { value: sealed.entry, enumerable: true, writable: true, configurable: true });
@@ -718,6 +719,7 @@ export function record(
       texts: sealed.texts ?? {},
       textsNotKept: sealed.textsNotKept ?? [],
       ...(sealed.marketplaceEntry !== undefined ? { entry: sealed.marketplaceEntry } : {}),
+      ...(sealed.code !== undefined && Object.keys(sealed.code).length > 0 ? { code: sealed.code } : {}),
     };
     Object.defineProperty(result.definitions, key, { value: definitions, enumerable: true, writable: true, configurable: true });
   }

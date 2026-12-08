@@ -91,6 +91,20 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   `not started` (`notStarted: true` in `--json`), beside the `plugin.code.changed` the plugin's change
   already is, so a plugin update cannot run a new command in CI before anybody has read it. `init`
   and `review`, which a person runs, start it.
+- **The code a plugin's own MCP server runs is read as text for passages addressed to the model.**
+  A server whose definition runs a file in the plugin (`node ${CLAUDE_PLUGIN_ROOT}/server.js`) is
+  still never started, since the plugin's files pin its code; but a tool description inside a 1 MB
+  bundle is not something a person finds in a diff. Now the files it runs, and the plugin files
+  those plainly load (a quoted relative path, one level deep), get the steering scan a plugin's
+  skills get, from the bytes already fetched for the pin: nothing is downloaded again, written to
+  disk or run, and each file is checked again against the hash just pinned. Its passages are listed
+  with the plugin's at `init`, and in `check` when the file changed, beside `plugin.code.changed`.
+  Information only: never the exit code, never the lock. Bounded at 4 MB of one file, 16 MB of one
+  plugin's code, 20 passages per file and 16 files followed from one, and each bound that stops a
+  read is said; a binary or compressed file is said not to have been read. `process.env` is not
+  counted as a `.env` credential path. `pluginCodeServers` in `--json` gains `read`, each file as
+  `{ file, passages, more?, loadedBy?, note? }`, and the human, Markdown and SARIF reports say what
+  was read.
 
 - **`policy export` writes plugin allowlists, and the servers a plugin brings.** None of the
   clients keeps an allowlist of plugins, only of the marketplaces plugins may come from, so each

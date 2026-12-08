@@ -11,6 +11,7 @@ import { carriedForward, fileArtifact, floatingRequest, launchPinned, referenceO
 import { fetchedElsewhere, installedCopy, machineSettings } from "./lock/source";
 import type { Lockfile, LockedLaunch, LockedMcpServer, LockedPlugin, LockedProvenance, LockedSubject, LockedUnaudited, LockPolicy } from "./lock/types";
 import type { ConfiguredServer } from "./config/types";
+import { withCodeSignals, type PluginCodeServer } from "./plugins/code";
 import { isMcpServer, isPlugin, isPluginServerKey, LOCKFILE_VERSION, lockfileVersionFor, PLUGIN_KEY_PREFIX, pluginOfServerKey, profileKey } from "./lock/types";
 import { capturePlugins, type PluginCaptureOptions } from "./plugins/capture";
 import { planPluginServers, pluginsWithServers } from "./plugins/servers";
@@ -155,9 +156,10 @@ export interface CaptureResult {
   plugins?: PluginDiscovery;
   /**
    * Servers a plugin brings that run code from the plugin, by subject key, with why. Never started:
-   * the plugin's files pin that code. Said as information, never as an unfinished audit.
+   * the plugin's files pin that code. Said as information, never as an unfinished audit, with how
+   * that code was read as text; its passages are in `pluginSignals`.
    */
-  pluginCodeServers: Array<{ server: string; reason: string }>;
+  pluginCodeServers: PluginCodeServer[];
 }
 
 interface Established {
@@ -565,7 +567,8 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
       .sort((a, b) => a.server.localeCompare(b.server)),
     floating: floating.sort((a, b) => a.server.localeCompare(b.server)),
     floatingDependencies: floatingDependencies.sort((a, b) => a.server.localeCompare(b.server)),
-    pluginSignals: plugins?.signals ?? {},
+    // The code a plugin's own servers run is read for passages as its skills are, and listed with them.
+    pluginSignals: withCodeSignals(plugins?.signals ?? {}, pluginServers?.codeSignals ?? {}),
     pluginGaps: plugins?.gaps ?? {},
     pluginNotes: [...(plugins?.notes ?? []), ...(pluginServers?.notes ?? [])],
     ...(plugins ? { plugins: plugins.discovery } : {}),
