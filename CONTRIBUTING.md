@@ -146,13 +146,17 @@ later without every contributor agreeing, which is the point: what you contribut
 pnpm -r typecheck && pnpm -r lint && pnpm -r test && pnpm -r build
 ```
 
-That is what CI runs, in that order, plus a check that `examples/mcp.lock` still matches what the
-product writes.
+That is what CI runs, in that order, after `pnpm install --frozen-lockfile`. CI also fails on an
+em dash in `packages/*/src`, on a packed CLI bundle that still references a workspace package, and
+when `examples/mcp.lock` no longer matches what the product writes (`pnpm example:emit`, then
+`git diff --exit-code examples/mcp.lock`).
 
 ## Where decisions are written down
 
-- `docs/lockfile.md` — the lockfile format and why it is digested the way it is
-- `docs/comparison.md` — what else exists, measured, and how this differs
+- `docs/lockfile.md`: the lockfile format and why it is digested the way it is
+- `docs/comparison.md`: what else exists, measured, and how this differs
+- `docs/policy-formats.md`: each client's policy format, where it was read, and what its vendor
+  does not document
 
 Changing what counts as a change is a contract, not a refactor: `CHANGE_KINDS` in
 `packages/core/src/changes.ts` is shared with the control plane and with any SARIF consumer, so
