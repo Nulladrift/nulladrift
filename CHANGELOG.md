@@ -12,6 +12,93 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 Nothing yet.
 
+## [0.23.0] - 2026-12-08
+
+### Added
+
+- **`check --json` and the pull request comment say which servers name no exact version.** The
+  older `floating` finding (a server whose config runs whatever its registry published last, such
+  as `npx -y @modelcontextprotocol/server-memory`) was in the readable output and in SARIF, but
+  `--json` had no field for it and the pull request comment did not mention it, so a CI step built
+  on the JSON report could not see it. `--json` adds `floating` (`server`, `ecosystem`, `name`,
+  `asked`, and `exact` when this run found the release that runs) and `summary.floating`, the same
+  way as `floatingDependencies`. Every other field is as it was. `comment --report` reads them back,
+  and still accepts a report written without them. The pull request comment lists them, collapsed,
+  when it has something else to say, as it lists `floatingDependencies`. Information only: exit
+  codes are unchanged.
+- **`push` sends the plugins a project enables, which control plane 0.8.0 records.** `push` now
+  fetches plugins as `check` does and sends each pinned plugin's lock entry in a new `plugins` list
+  (`name`, `client`, `sourceFile`, `digest`, `surface`), and each plugin that could not be pinned in
+  `unreachablePlugins` with its reason, never as a server. A reason goes without an address's
+  userinfo, query or fragment, or a token in an issuer's format, and is cut to 2,000 characters;
+  the name it goes under, a key or a file, is cut to 300 with "…", and printed here in full. A
+  reading of plugins alone is sent rather than stopped as nothing to push, which now reads "No MCP
+  servers or plugins found". Control planes up to 0.7.0 drop both lists unread and still give their
+  verdict on the servers: `push` adds a note that the plugins were not recorded and need control
+  plane 0.8.0 or later, and says the same when such a control plane refuses a reading of plugins
+  alone as empty. Exit codes are unchanged. Both lists are sent, empty when a project has no plugins,
+  so the control plane can mark a project's last plugin removed; the servers' half of the reading is
+  as it was. More than 500 plugins, more than 500 that could not be pinned, or a plugin key longer than
+  300 characters is refused before anything is sent (exit 2). A plugin that could not be pinned is
+  named on a `not pinned:` line beside the verdict, and one named with a source its client does not
+  install is said as a note, as `check` says it. A plugin's change names its key and file as `check`
+  does, `plugin:formatter@acme-tools › skills/format/SKILL.md`; a server's is printed as before.
+- **`init`, `check` and `scan` read Devin's MCP config files.** Windsurf became Devin, and only
+  Windsurf's old `~/.codeium/windsurf/mcp_config.json` was read, so a project's Devin servers were
+  never found or pinned, and nothing said so. `.devin/mcp_config.json`, where Devin keeps a
+  project's servers since v3000.3, and `mcpServers` in `.devin/config.json`, where it kept them
+  before, are read by default. A project with both runs the servers of both, so both are read, and a
+  name the two define differently is a conflict, as between any two files. The gitignored
+  `.devin/mcp_config.local.json`, where `devin mcp add` writes by default, and `.devin/config.local.json`
+  are one person's, and are read with `--user-configs` as `"scope": "local"`; so are the same files
+  in Devin's user directory (`~/.config/devin`, under `XDG_CONFIG_HOME` when it is set,
+  `%APPDATA%\devin` on Windows), as `"scope": "user"`. Each is read as Devin's documentation
+  describes it: JSON with comments (a trailing comma is taken too, as the plugin reader takes it in
+  `.devin/config.json`), the address as `url` or as Cascade's `serverUrl`,
+  `"transport": "sse"` for SSE, and `${env:VAR}` filled in `command`, `args`, `env`, `url` and
+  headers, and nothing else. A `${file:/path}` is not read, so its server is not audited; nor is one
+  that sets a command and an address, or two different addresses, since the documentation does not
+  say which Devin starts. Devin's own OAuth fields are for its browser sign-in and are not read. A
+  Devin file that will not parse leaves the audit incomplete (exit 2), never "no servers found".
+  Servers are recorded in `mcp.lock` as `"client": "generic"`, as for the clients added in 0.21.0,
+  with `file` naming the Devin file. A lock written before this has none of them, so `check`
+  reports them as added until `review` accepts them. Windsurf's file is still read with
+  `--user-configs`: Devin imports its servers too.
+
+- **`check` reads the skill and instruction files committed in the repository for passages
+  addressed to the model.** These files are not pinned, since a reviewed pull request covers them;
+  `check` now runs the steering scan it runs over tool descriptions on `AGENTS.md` and `CLAUDE.md`
+  at the repository root, and on the files in `.claude/skills/`, `.agents/skills/`,
+  `.github/skills/`, `.claude/commands/`, `.claude/agents/` and `.github/agents/` that reach the
+  model (a skill's `SKILL.md` and references, not its `scripts/`), with the same signal kinds and
+  quoting. Information only: exit codes are unchanged, nothing is written to `mcp.lock`, and a
+  project where nothing is found prints nothing. The human report lists each file with what it
+  found; `--json` adds `instructionFiles` (`read`, `steering`, `notRead`, `stopped`) and
+  `summary.instructionSteering`, and `comment --report` reads them back; `check --sarif
+  --sarif-steering` reports each passage as `steering.passage.committed`, a note on the file (a
+  new rule id; not a change kind); `--code-quality` as an info issue on the file; the pull request
+  comment lists it, collapsed, when it has something else to say. A file is read only if it is a
+  regular file of at most 1 MB, a symbolic link only while it stays in the repository (one that
+  leaves is named and not read), each file once however many links reach it, and the scan stops
+  after 10,000 folder entries, 1,000 files or 16 MB and says where. Files in subfolders are not
+  read. The README's CODEOWNERS lines add `.claude/commands/`, `.claude/agents/` and
+  `.github/agents/`.
+
+### Changed
+
+- **A Codex plugin kept in the repository's own marketplace is pinned.** 0.22.0 left a local path
+  in the repository's marketplace to review; `init` and `check` now pin it as they pin a plugin in
+  a Claude Code or Copilot marketplace kept in the repository, hashing each file where it sits, so
+  a pull request that edits one is `plugin.context.changed`, `plugin.code.changed` or
+  `plugin.file.changed` by what the file does, and fails `check` until `review` accepts it. **A
+  repository whose `.codex/config.toml` enables such a plugin gets `plugin.added` for it on the
+  first `check` after upgrading, which fails until `init` or `review` pins it.** A local path that
+  is or passes through a symbolic link cannot be pinned and leaves the audit incomplete (exit 2)
+  until acknowledged; one that does not exist is still skipped with a note. The lock format is
+  unchanged: the pin is a `relative` origin with the plugin's folder, under the marketplace file
+  0.22.0 already recorded. 0.22.0 parses such a lock but does not pin these plugins, so its `check`
+  reports them as `plugin.removed`; `init` and `review` say a lock that pins one needs nulladrift
+  0.23.0 or later the first time they write it, so raise the version your CI runs as well.
 ## [0.22.0] - 2026-12-07
 
 ### Added

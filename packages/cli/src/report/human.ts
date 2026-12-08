@@ -2,6 +2,7 @@
 import { serversThatShippedNothing } from "../diff/types";
 import type { Change, Severity } from "../diff/types";
 import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls, visibleLines } from "../lib/ui";
+import { instructionPassages } from "../instructions/scan";
 import { floatingDependenciesLine, floatingLine } from "./floating";
 import type { AuditReport } from "./types";
 import { undeclaredLine } from "./undeclared";
@@ -65,6 +66,48 @@ function renderSteering(report: AuditReport): string[] {
   return lines;
 }
 
+
+/**
+ * Passages in the skill and instruction files committed here, and any of those files not read.
+ *
+ * Said on every run that finds one, since these files are not pinned and there is no approved copy
+ * to compare with; and only then, so a clean project prints nothing. Beside the verdict, never part
+ * of it: the change to the file is the pull request's to review.
+ */
+function renderInstructionFiles(report: AuditReport): string[] {
+  const scan = report.instructionFiles;
+  if (scan === undefined) return [];
+  const found = scan.steering;
+  const unread = scan.notRead;
+  if (found.length === 0 && unread.length === 0 && scan.stopped === undefined) return [];
+
+  const lines: string[] = [];
+  if (found.length > 0) {
+    const total = instructionPassages(scan);
+    lines.push(yellow(`${total} passage(s) in ${found.length} skill or instruction file(s) read as instructions to the model:`), "");
+    for (const entry of found.slice(0, 10)) {
+      lines.push(`  ${bold(visibleControls(entry.file))}`);
+      for (const signal of entry.signals.slice(0, 3)) lines.push(`      ${dim(truncate(signal.quote, 72))}`);
+      const more = Math.max(0, entry.signals.length - 3) + (entry.more ?? 0);
+      if (more > 0) lines.push(`      ${dim(`+${more} more here`)}`);
+    }
+    if (found.length > 10) lines.push(`  ${dim(`+${found.length - 10} more file(s)`)}`);
+    lines.push("");
+  }
+  if (unread.length > 0 || scan.stopped !== undefined) {
+    lines.push(yellow(found.length > 0 ? "Not read:" : "Skill or instruction file(s) not read:"));
+    for (const entry of unread.slice(0, 10)) lines.push(`  ${visibleControls(entry.file)} ${visibleLines(entry.reason, "      ")}`);
+    if (unread.length > 10) lines.push(`  ${dim(`+${unread.length - 10} more`)}`);
+    if (scan.stopped !== undefined) lines.push(`  ${visibleLines(`The scan ${scan.stopped}`, "      ")}`);
+    lines.push("");
+  }
+  lines.push(
+    dim("These files are not pinned: a reviewed pull request covers them. This did not change the"),
+    dim("verdict; a project documenting its own workflow has the same shape as an attack."),
+    "",
+  );
+  return lines;
+}
 
 /**
  * Capabilities the committed policy forbids.
@@ -217,6 +260,7 @@ export function renderHumanReport(report: AuditReport): string {
   }
 
   lines.push(...renderSteering(report));
+  lines.push(...renderInstructionFiles(report));
 
   if (report.changes.length === 0 && report.unreachable.length === 0 && (report.violations ?? []).length === 0 && partial.length === 0) {
     lines.push(green(`✓ ${checkedLine(report)} match ${report.lockPath}`));

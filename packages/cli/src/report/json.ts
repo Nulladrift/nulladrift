@@ -1,6 +1,7 @@
 /** Machine-readable output. The shape is part of the CLI's contract. */
 import { INVISIBLE_CHARACTERS } from "@nulladrift/core";
 import { VERSION } from "../lib/version";
+import { instructionPassages } from "../instructions/scan";
 import type { ExitCode } from "../lib/exit";
 import type { AuditReport } from "./types";
 
@@ -54,8 +55,12 @@ export function renderJsonReport(report: AuditReport, exitCode: ExitCode): strin
         partial: (report.partial ?? []).length,
         /** Serve lists they do not declare. Pinned and compared like the rest; never part of the verdict. */
         undeclared: (report.undeclared ?? []).length,
+        /** Name no exact version, so they run whatever their registry published last. Never part of the verdict. */
+        floating: (report.floating ?? []).length,
         /** Pinned to an exact npm or PyPI release whose dependencies resolve at launch. Never part of the verdict. */
         floatingDependencies: (report.floatingDependencies ?? []).length,
+        /** Passages in the skill and instruction files committed here, listed or not. Never part of the verdict, like `steering`. */
+        instructionSteering: instructionPassages(report.instructionFiles),
       },
       changes: report.changes.map((change) => ({
         kind: change.kind,
@@ -75,10 +80,14 @@ export function renderJsonReport(report: AuditReport, exitCode: ExitCode): strin
       unverifiedReasons: report.unverifiedReasons ?? {},
       partial: report.partial ?? [],
       undeclared: report.undeclared ?? [],
+      /** Servers whose config names no exact version: server, ecosystem, name, asked, and exact when this run found the release that runs. Never part of the verdict. */
+      floating: report.floating ?? [],
       /** Servers pinned to an exact release whose dependencies resolve at launch: server, ecosystem, name, version, dependencies. Never part of the verdict. */
       floatingDependencies: report.floatingDependencies ?? [],
       /** What each plugin's pin leaves out, by plugin. Never part of the verdict. */
       pluginGaps: report.pluginGaps ?? {},
+      /** The steering scan over the skill and instruction files committed here: read, steering, notRead, stopped. Never part of the verdict. */
+      instructionFiles: report.instructionFiles ?? { read: 0, steering: [], notRead: [] },
     },
     null,
     2,

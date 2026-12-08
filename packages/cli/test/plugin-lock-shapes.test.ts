@@ -1,8 +1,9 @@
 /**
  * Every lock shape phase 2 writes for Devin's and Codex's plugins, read by the lock parser and the
- * published JSON Schema as they shipped in 0.21.0. Neither changed in phase 2 (`lockfileVersion`,
- * `schema.ts` and `schema/mcp.lock.schema.json` are untouched), so a lock this suite accepts is one
- * the published 0.21.0 CLI parses.
+ * published JSON Schema as they shipped in 0.21.0. Neither changed in phase 2 or since, when Codex's
+ * plugins in the repository's marketplace began to be pinned (`lockfileVersion`, `schema.ts` and
+ * `schema/mcp.lock.schema.json` are untouched), so a lock this suite accepts is one the published
+ * 0.21.0 and 0.22.0 CLIs parse.
  */
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -84,9 +85,14 @@ beforeAll(async () => {
       entry("fmt", { source: "npm", package: "fmt", version: "1.0.0", registry: origin }),
       entry("ranged", { source: "npm", package: "fmt", version: "^1.0.0", registry: origin }),
       entry("gh", { source: "github", repo: "acme/gh" }),
+      entry("local", { source: "local", path: "./plugins/local" }),
     ]),
   );
-  await write(".codex/config.toml", ['[plugins."notes@team-tools"]', '[plugins."sub@team-tools"]', '[plugins."fmt@team-tools"]', '[plugins."ranged@team-tools"]', '[plugins."gh@team-tools"]', ""].join("\n"));
+  await write("plugins/local/skills/local/SKILL.md", "In the repository.\n");
+  await write(
+    ".codex/config.toml",
+    ['[plugins."notes@team-tools"]', '[plugins."sub@team-tools"]', '[plugins."fmt@team-tools"]', '[plugins."ranged@team-tools"]', '[plugins."gh@team-tools"]', '[plugins."local@team-tools"]', ""].join("\n"),
+  );
   captured = await capturePlugins({ projectRoot: root, localSources: true, timeoutMs: 20_000, env: {} });
 
   const curatedRepo = join(base, "upstream", "openai-plugins");
@@ -123,11 +129,12 @@ function lock(): Lockfile {
 }
 
 describe("the locks phase 2 writes", () => {
-  it("cover every shape: each Devin and Codex source, a required plugin, alsoIn, Codex's own marketplace, and acknowledgements", () => {
+  it("cover every shape: each Devin and Codex source, a required plugin, alsoIn, Codex's own marketplace, a plugin in the repository's, and acknowledgements", () => {
     const subjects = lock().subjects;
     expect(Object.keys(subjects).sort()).toEqual([
       "plugin:base@devin:acme/base",
       "plugin:fmt@codex:team-tools",
+      "plugin:local@codex:team-tools",
       "plugin:notes@codex:team-tools",
       "plugin:notion@codex:openai-curated",
       `plugin:plain@devin:${join(base, "upstream", "plain")}`,
@@ -139,6 +146,7 @@ describe("the locks phase 2 writes", () => {
     expect([...new Set(shapes)].sort()).toEqual([
       "codex file git-subdir+path",
       "codex file npm",
+      "codex file relative+path",
       "codex file url+path",
       "codex github+builtIn relative+path",
       "devin settings git-subdir+path",
@@ -168,15 +176,39 @@ describe("the locks phase 2 writes", () => {
 });
 
 describe("the release a lock needs", () => {
-  it("is 0.22.0 once it pins a Devin or Codex plugin, and the notice says so whenever that goes up", () => {
-    const subjects = lock().subjects;
-    const claude = { "plugin:x@m": { kind: "plugin", source: { client: "claude-code", file: ".claude/settings.json" } } };
+  const LOCAL = "plugin:local@codex:team-tools";
+  const without = (key: string) => Object.fromEntries(Object.entries(lock().subjects).filter(([name]) => name !== key));
+  // Phase 1's plugin in an in-repo marketplace has the shape of Codex's under a key with no `@codex:`, and 0.21.0 pins it.
+  const claude = {
+    "plugin:x@m": { kind: "plugin", source: { client: "claude-code", file: ".claude/settings.json" }, marketplace: { source: { source: "file", path: ".claude-plugin/marketplace.json" } }, origin: { type: "relative", path: "plugins/x" } },
+  };
+
+  it("is 0.21.0 for a Claude Code or Copilot plugin, one in an in-repo marketplace included", () => {
     expect(minimumReader({})).toBeUndefined();
     expect(minimumReader(claude)).toBe("0.21.0");
-    expect(minimumReader(subjects)).toBe("0.22.0");
     expect(newReaderNotice(undefined, claude)).toBe(VERSION_3_NOTICE);
-    expect(newReaderNotice("0.21.0", subjects)).toContain("needs nulladrift 0.22.0 or later: 0.21.0 reads the lock but not those files, so its check reports them as removed");
-    expect(newReaderNotice("0.22.0", subjects)).toBeUndefined();
     expect(newReaderNotice("0.21.0", claude)).toBeUndefined();
+  });
+
+  it("is 0.22.0 once it pins a Devin plugin, or a Codex plugin from outside the repository or from Codex's own marketplace", () => {
+    const outside = without(LOCAL);
+    expect(minimumReader(outside)).toBe("0.22.0");
+    expect(minimumReader({ ...claude, ...outside })).toBe("0.22.0");
+    expect(newReaderNotice(undefined, outside)).toContain("needs nulladrift 0.22.0 or later");
+    expect(newReaderNotice("0.21.0", outside)).toContain("needs nulladrift 0.22.0 or later: 0.21.0 reads the lock but not those files, so its check reports them as removed");
+    expect(newReaderNotice("0.22.0", outside)).toBeUndefined();
+  });
+
+  it("is 0.23.0 once it pins a Codex plugin kept in the repository's own marketplace, and the notice says so whenever that goes up", () => {
+    const subjects = lock().subjects;
+    expect(subjects[LOCAL]).toMatchObject({ marketplace: { source: { source: "file" } }, origin: { type: "relative" } });
+    expect(minimumReader({ [LOCAL]: subjects[LOCAL] })).toBe("0.23.0");
+    expect(minimumReader({ ...claude, ...subjects })).toBe("0.23.0");
+    const notice =
+      "This lock pins a Codex plugin kept in the repository's own marketplace, and needs nulladrift 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins, so its check reports them as removed. Raise the version your CI runs as well.";
+    for (const before of [undefined, "0.21.0", "0.22.0"] as const) expect(newReaderNotice(before, subjects)).toBe(notice);
+    expect(newReaderNotice("0.23.0", subjects)).toBeUndefined();
+    // A lock that needs less than it did says nothing.
+    expect(newReaderNotice("0.23.0", without(LOCAL))).toBeUndefined();
   });
 });

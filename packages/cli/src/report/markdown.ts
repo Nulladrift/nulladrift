@@ -14,7 +14,8 @@ import { visibleControls } from "../lib/ui";
 import { isPluginChange, serversThatShippedNothing } from "../diff/types";
 import type { Change, Severity } from "../diff/types";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
-import { floatingDependenciesLine } from "./floating";
+import { instructionPassages } from "../instructions/scan";
+import { floatingDependenciesLine, floatingLine } from "./floating";
 import { undeclaredLine } from "./undeclared";
 import { checkedLine, isPluginName } from "./subjects";
 
@@ -248,6 +249,21 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
    * Collapsed, like the rest beside the verdict, and only in a comment that has something else to
    * say: it is the same on every run, so on its own it would comment on every pull request.
    */
+  const floating = report.floating ?? [];
+  if (floating.length > 0) {
+    lines.push(
+      `<details><summary>${floating.length} server${floating.length === 1 ? " names" : "s name"} no exact version</summary>`,
+      "",
+      "Each asks its registry for whatever was published last, rather than for one release. It did not affect the result.",
+      "",
+      ...floating.map((entry) => `- ${code(entry.server)}: ${plain(floatingLine(entry))}`),
+      "",
+      "</details>",
+      "",
+    );
+  }
+
+  // The same rule.
   const floatingDependencies = report.floatingDependencies ?? [];
   if (floatingDependencies.length > 0) {
     lines.push(
@@ -257,6 +273,37 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
       "",
       ...floatingDependencies.map((entry) => `- ${code(entry.server)}: ${plain(floatingDependenciesLine(entry))}`),
       "",
+      "</details>",
+      "",
+    );
+  }
+
+  /*
+   * Collapsed, and only in a comment that has something else to say, like the dependencies above:
+   * these files are not pinned, so whatever the scan finds in them is found on every run, and on its
+   * own it would comment on every pull request.
+   */
+  const instructions = report.instructionFiles;
+  const found = instructions?.steering ?? [];
+  const unread = instructions?.notRead ?? [];
+  if (instructions !== undefined && (found.length > 0 || unread.length > 0 || instructions.stopped !== undefined)) {
+    const total = instructionPassages(instructions);
+    const rows = found.flatMap(({ file, signals }) => signals.map((signal) => `| ${code(file)} | ${plain(signal.quote)} |`));
+    const hidden = total - Math.min(rows.length, 20);
+    lines.push(
+      found.length > 0
+        ? `<details><summary>${total} passage${total === 1 ? "" : "s"} in skill and instruction files here read as instructions to the model</summary>`
+        : `<details><summary>${unread.length > 0 ? `${unread.length} skill or instruction file${unread.length === 1 ? " was" : "s were"} not read` : "The skill and instruction files were not all read"}</summary>`,
+      "",
+      "Skills and instructions committed in this repository are not pinned: a reviewed pull request covers",
+      "them. A project documenting its own workflow has the same shape as an attack, so this is",
+      "something to read rather than a verdict. It did not affect the result.",
+      "",
+      ...(rows.length > 0 ? ["| File | Passage |", "| --- | --- |", ...rows.slice(0, 20), ...(hidden > 0 ? [`| | ${hidden} more |`] : []), ""] : []),
+      ...unread.slice(0, 10).map((entry) => `- ${code(entry.file)} ${plain(entry.reason)}`),
+      ...(unread.length > 10 ? [`- ${unread.length - 10} more not read`] : []),
+      ...(instructions.stopped !== undefined ? [`- ${plain(`The scan ${instructions.stopped}`)}`] : []),
+      ...(unread.length > 0 || instructions.stopped !== undefined ? [""] : []),
       "</details>",
       "",
     );

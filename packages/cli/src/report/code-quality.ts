@@ -13,7 +13,7 @@
 import type { Severity } from "@nulladrift/core";
 import { visibleControls } from "../lib/ui";
 import { escapeInvisibleJson } from "./json";
-import { fingerprint, fingerprintOf, sarifUri } from "./sarif";
+import { COMMITTED_STEERING_RULE, committedFingerprint, fingerprint, fingerprintOf, sarifUri } from "./sarif";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
 
 type CodeQualitySeverity = "info" | "minor" | "major" | "critical" | "blocker";
@@ -71,6 +71,16 @@ export function renderCodeQualityReport(report: AuditReport): string {
       signals.map((signal) =>
         issue(server, "surface.steering", "info", `${server} › ${signal.field}: ${signal.quote}`, fingerprintOf(["surface.steering", server, signal.field, signal.kind])),
       ),
+    ),
+    // The same, in the skill and instruction files committed here, located on the file itself.
+    ...(report.instructionFiles?.steering ?? []).flatMap(({ file, signals }) =>
+      signals.map<Issue>((signal) => ({
+        description: visibleControls(`${file}: ${signal.quote}`, { multiline: true }),
+        check_name: COMMITTED_STEERING_RULE,
+        fingerprint: committedFingerprint(file, signal),
+        severity: "info",
+        location: { path: file, lines: { begin: 1 } },
+      })),
     ),
   ];
   // As `--json` and SARIF are written, for anything above that is not a description.

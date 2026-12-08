@@ -487,7 +487,7 @@ describe("pushing from a project with nothing to audit", () => {
       ),
     );
 
-    expect(output).toContain("No MCP servers found");
+    expect(output).toContain("No MCP servers or plugins found");
     expect(output).toContain("Looked in:");
     /*
      * The host is unroutable on purpose. Reaching it would fail with a DNS or connection error

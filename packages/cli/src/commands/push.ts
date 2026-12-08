@@ -7,16 +7,18 @@
  * cannot widen what its own build is allowed to do.
  */
 import { createHash } from "node:crypto";
+import { redactIssuerFormats } from "@nulladrift/core";
 import { captureAll } from "../audit";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, green, red, visibleControls, yellow } from "../lib/ui";
 import { describeRefusal } from "../report/push-error";
 import { floatingDependenciesNotes, floatingNotes } from "../report/floating";
 import { redactedNotes } from "../report/redacted";
+import { isPluginName } from "../report/subjects";
 import { acquireBuildToken, acquireReadingToken, BUILD_TOKEN_HEADER, READING_TOKEN_HEADER, readingAudience, readingAudienceBase } from "../lib/build-token";
 import { VERSION } from "../lib/version";
 import { readingOrigin } from "../lib/origin";
-import { lockClient, mcpServers } from "../lock/types";
+import { lockClient, mcpServers, plugins as lockedPlugins } from "../lock/types";
 import { boundReason } from "../mcp/types";
 import type { CommonOptions } from "./options";
 
@@ -56,6 +58,35 @@ interface IngestResponseBody {
     /** Why the token for this reading's contents was refused while the build's was accepted. */
     bindingRefused?: string;
   };
+  /**
+   * How many of the reading's plugins were recorded. Absent from a control plane before 0.8.0,
+   * which drops `plugins` and `unreachablePlugins` unread.
+   */
+  plugins?: { recorded: number };
+}
+
+/*
+ * A control plane's limits on a reading's plugins, checked here so that a project past them is
+ * told so by name rather than answered with a 400 for the whole reading.
+ */
+const MAX_PLUGINS = 500;
+const MAX_PLUGIN_KEY = 300;
+const MAX_PLUGIN_REASON = 2_000;
+
+/** Said for a control plane that answers as one from before plugins. */
+const PLUGINS_NOT_RECORDED = "this control plane does not record plugins yet";
+const PLUGINS_NEED = "That needs control plane 0.8.0 or later.";
+
+/**
+ * Why a plugin could not be pinned, as the reading carries it. The reason can quote an address from
+ * a settings file or a line of git's stderr, so it goes as the lock records an address: no userinfo,
+ * query or fragment, and no token in an issuer's format. Bounded to what the control plane accepts.
+ */
+function sentPluginReason(reason: string): string {
+  const addresses = reason.replace(/\/\/[^/@\s"']+@/g, "//").replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s?#"']*)[?#][^\s"']*/gi, "$1");
+  const cleaned = redactIssuerFormats(addresses, "[redacted]");
+  // Cut short of the limit when cut at all: `boundReason` says how much it left out, after the cut.
+  return cleaned.length <= MAX_PLUGIN_REASON ? cleaned : boundReason(cleaned, MAX_PLUGIN_REASON - 50);
 }
 
 /** One line about which build the control plane believes sent this, or nothing worth a line. */
@@ -177,16 +208,20 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     provenance: options.provenance,
     userConfigs: options.userConfigs,
     /*
-     * The control plane accepts MCP servers only (`kind: "mcp-server"` on ingest) until it learns to
-     * read plugins, so plugins are neither fetched nor sent: a reading with one in it is refused whole.
+     * Fetched as `check` fetches them, and sent in lists of their own beside the servers', never in
+     * `servers` or `unreachable`. Control planes up to 0.7.0 drop the two new lists unread, where a
+     * plugin in `servers` would refuse the whole reading and one in `unreachable` would be recorded
+     * as a server that could not be reached. See DESIGN-PLUGIN-PINS.md, phase 3.
      */
-    plugins: false,
+    plugins: true,
   });
   // What is sent is the locked transport, so a credential left out of the lock is left out of the reading too.
   for (const note of redactedNotes(result.lock)) process.stderr.write(`${yellow("note:")} ${note}\n`);
   // Said whatever the control plane decides: the verdict is its call, and this is advice about the config, not a finding.
   for (const note of floatingNotes(result.floating)) process.stderr.write(`${yellow("note:")} ${note}\n`);
   for (const note of floatingDependenciesNotes(result.floatingDependencies)) process.stderr.write(`${yellow("note:")} ${note}\n`);
+  // A plugin named with a source its client does not install: nothing pinned, nothing sent, and said, as `check` says it.
+  for (const note of result.pluginNotes) process.stderr.write(`${yellow("note:")} ${visibleControls(note)}\n`);
 
   /*
    * Nothing to send, caught here rather than by the control plane.
@@ -200,19 +235,21 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    * person setting things up and being told they are in the wrong directory; push is a CI gate,
    * and a gate that passes because it found nothing to check is how a project quietly stops
    * being audited at all.
+   *
+   * A plugin counts, pinned or not: a reading of plugins alone is a reading.
    */
   const pinnedServers = mcpServers(result.lock);
   const serverFailures = result.unreachable.filter((failure) => failure.subject !== "plugin");
-  if (pinnedServers.length === 0 && serverFailures.length === 0) {
-    const looked =
-      result.discovery.filesRead.length > 0
-        ? result.discovery.filesRead.join(", ")
-        : "no client config files exist for this project";
-    process.stderr.write(`No MCP servers found, so there is nothing to push.\n${dim(`Looked in: ${looked}`)}\n`);
+  const pinnedPlugins = lockedPlugins(result.lock);
+  // A plugin that could not be pinned, by its key, or a settings file read for plugins that could not be read, by its path.
+  const pluginFailures = result.unreachable.filter((failure) => failure.subject === "plugin");
+  if (pinnedServers.length === 0 && serverFailures.length === 0 && pinnedPlugins.length === 0 && pluginFailures.length === 0) {
+    const read = [...new Set([...result.discovery.filesRead, ...(result.plugins?.filesRead ?? [])])];
+    const looked = read.length > 0 ? read.join(", ") : "no client config files exist for this project";
+    process.stderr.write(`No MCP servers or plugins found, so there is nothing to push.\n${dim(`Looked in: ${looked}`)}\n`);
     return EXIT_INCOMPLETE;
   }
 
-  // MCP servers only, whatever the lock holds: see `plugins: false` above.
   const servers = pinnedServers.map(([name, entry]) => ({
     name,
     transport: entry.transport.type,
@@ -229,6 +266,41 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     promptCount: entry.prompts?.length ?? 0,
     surface: entry,
   }));
+  // Each plugin's lock entry as `mcp.lock` holds it; the control plane works out its identity from that, not from the key.
+  const plugins = pinnedPlugins.map(([name, entry]) => ({
+    name,
+    client: lockClient(entry.source.client),
+    sourceFile: entry.source.file,
+    digest: entry.digest,
+    surface: entry,
+  }));
+  /*
+   * Named by its key, which can be 300 characters already, by `<key> › <manifest>` for a Devin entry
+   * a manifest names, or by a settings file's path. A label here, not a key, so one past the control
+   * plane's limit is cut to fit rather than costing the whole reading a 400.
+   */
+  const unreachablePlugins = pluginFailures.map((failure) => ({ plugin: cutLabel(failure.server, MAX_PLUGIN_KEY), reason: sentPluginReason(failure.reason) }));
+  /*
+   * Both lists are always sent, empty when the project has no plugin. To the control plane, a
+   * reading without them is from a collector that does not read plugins, and leaves every plugin's
+   * presence as it was; so a project that removed its last plugin would never see it marked removed.
+   * Control planes up to 0.7.0 drop both lists unread, empty or not.
+   */
+  // Whether anything is in them: what a control plane that drops them unread has failed to record.
+  const pluginsSent = plugins.length > 0 || unreachablePlugins.length > 0;
+
+  const tooMany = plugins.length > MAX_PLUGINS ? `enables ${plugins.length} plugins` : unreachablePlugins.length > MAX_PLUGINS ? `has ${unreachablePlugins.length} plugins that could not be pinned` : undefined;
+  if (tooMany) {
+    process.stderr.write(`${red("push refused:")} this project ${tooMany}, and a control plane accepts at most ${MAX_PLUGINS} in one reading. Nothing was sent.\n`);
+    return EXIT_INCOMPLETE;
+  }
+  const longKey = plugins.find((plugin) => plugin.name.length > MAX_PLUGIN_KEY);
+  if (longKey) {
+    process.stderr.write(
+      `${red("push refused:")} the plugin key ${visibleControls(longKey.name.slice(0, 80))}… is ${longKey.name.length} characters, and a control plane accepts at most ${MAX_PLUGIN_KEY}. Nothing was sent.\n`,
+    );
+    return EXIT_INCOMPLETE;
+  }
 
   // A config's key, which nothing else bounds: a client takes any string, the empty one included.
   const misnamed = servers.find((server) => server.name.length === 0 || server.name.length > MAX_NAME);
@@ -287,6 +359,8 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
       server: cutLabel(failure.server, MAX_NAME),
       reason: sentReason(failure.reason.split("\n  server stderr:")[0] ?? failure.reason),
     })),
+    plugins,
+    unreachablePlugins,
   };
 
   /*
@@ -341,6 +415,17 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
   if (!response.ok) {
     const refusal = describeRefusal(response.status, await response.text());
     /*
+     * A reading of plugins alone, to a control plane that drops plugins unread, arrives empty and is
+     * refused as empty: "at least one server or one failure" would send somebody looking for a
+     * server this project never had.
+     */
+    if (response.status === 422 && refusal.code === "empty_reading" && pluginsSent && servers.length === 0 && body.unreachable.length === 0) {
+      process.stderr.write(
+        `${red("push failed:")} ${PLUGINS_NOT_RECORDED}, and this reading holds nothing but plugins, so it was refused as empty. ${PLUGINS_NEED}\n`,
+      );
+      return EXIT_INCOMPLETE;
+    }
+    /*
      * A plan limit is yellow, not red. It is an administrative fact rather than a failure, and
      * colouring it like a crash is what makes somebody chase a bug that is not there. The exit
      * code is still incomplete: the reading did not land, so this build cannot claim it looked.
@@ -366,14 +451,19 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    */
   const shown = (text: unknown) => visibleControls(String(text ?? ""));
   const heading = notEnforced && verdict.verdict !== "clean" ? `${bold(shown(verdict.verdict))}${dim(", not enforced")}` : bold(shown(verdict.verdict));
-  lines.push(`${mark} ${heading} ${dim(`· ${shown(origin.project)} · ${servers.length} server(s) · reading ${shown(verdict.readingId).slice(0, 8)}`)}`);
+  const counted = `${servers.length} server(s)${plugins.length > 0 ? ` and ${plugins.length} plugin(s)` : ""}`;
+  lines.push(`${mark} ${heading} ${dim(`· ${shown(origin.project)} · ${counted} · reading ${shown(verdict.readingId).slice(0, 8)}`)}`);
   // Where the record says this came from, so a reading with neither is noticed here and not in an audit.
   if (origin.ref || origin.commit) lines.push(`  ${dim(`at ${shown(origin.ref ?? "a detached commit")}${origin.commit ? ` @ ${shown(origin.commit).slice(0, 7)}` : ""}`)}`);
   const identity = describeIdentity(verdict.identity, build && "hint" in build ? build.hint : undefined);
   if (identity) lines.push(`  ${identity}`);
 
   for (const change of verdict.changes) {
-    lines.push(`  ${change.severity === "high" ? red("●") : change.severity === "medium" ? yellow("●") : dim("●")} ${bold(shown(change.server))}${change.member ? dim(`/${shown(change.member)}`) : ""}  ${shown(change.summary)}`);
+    // A plugin's member is a file in it, set apart from the key as `check` sets it: after `/` the two read as one path.
+    const joiner = isPluginName(String(change.server ?? "")) ? " › " : "/";
+    lines.push(
+      `  ${change.severity === "high" ? red("●") : change.severity === "medium" ? yellow("●") : dim("●")} ${bold(shown(change.server))}${change.member ? dim(`${joiner}${shown(change.member)}`) : ""}  ${shown(change.summary)}`,
+    );
   }
   for (const reason of verdict.decision.reasons) {
     const label = reason.code === "outside_plan" ? yellow("note") : notEnforced ? yellow("would block") : red("blocked");
@@ -389,12 +479,27 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    * "clean" and nothing at all said one of its servers had not been looked at. Found by pushing a
    * server that would not start.
    */
-  if (result.unreachable.length > 0) {
+  if (serverFailures.length > 0) {
     process.stderr.write(
-      `${yellow("not read:")} ${result.unreachable.map((failure) => visibleControls(failure.server)).join(", ")} could not be reached, so ${
-        result.unreachable.length === 1 ? "it was" : "they were"
+      `${yellow("not read:")} ${serverFailures.map((failure) => visibleControls(failure.server)).join(", ")} could not be reached, so ${
+        serverFailures.length === 1 ? "it was" : "they were"
       } not audited. Whether that fails the build is the control plane's policy.\n`,
     );
+  }
+  if (pluginFailures.length > 0) {
+    process.stderr.write(
+      `${yellow("not pinned:")} ${pluginFailures.map((failure) => visibleControls(failure.server)).join(", ")} could not be pinned, so ${
+        pluginFailures.length === 1 ? "it was" : "they were"
+      } not audited. Whether that fails the build is the control plane's policy.\n`,
+    );
+  }
+  /*
+   * A control plane from before plugins answers as if none were sent, because to it none were: it
+   * dropped both lists unread. Its verdict is still its verdict on the servers, and stands. Said only
+   * when the lists held something: two empty lists dropped is nothing lost.
+   */
+  if (pluginsSent && verdict.plugins === undefined) {
+    process.stderr.write(`${yellow("note:")} ${PLUGINS_NOT_RECORDED}, so the plugins in this reading were not recorded. ${PLUGINS_NEED}\n`);
   }
 
   /*

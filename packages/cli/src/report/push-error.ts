@@ -48,10 +48,13 @@ export interface Refusal {
    * somebody can act on today, and everything else is the control plane saying no.
    */
   planLimit: boolean;
+  /** The envelope's error code, when the body was one: what a caller tells one refusal from another by. */
+  code?: string;
 }
 
 export function describeRefusal(status: number, body: string): Refusal {
   const error = envelope(body);
+  const code = error ? { code: error.code } : {};
   /*
    * The control plane's words, or whatever answered in its place, on one line with every control
    * character shown rather than obeyed. They were printed as sent, so a proxy or a hostile host at
@@ -62,6 +65,7 @@ export function describeRefusal(status: number, body: string): Refusal {
 
   if (status === 402 && error?.code === "plan_limit") {
     return {
+      ...code,
       planLimit: true,
       text: [
         "this organization is at its plan limit, so the reading was not recorded",
@@ -78,6 +82,7 @@ export function describeRefusal(status: number, body: string): Refusal {
 
   if (status === 401 || status === 403) {
     return {
+      ...code,
       planLimit: false,
       text: `the control plane refused this token (${status}): ${said(error?.message ?? body.slice(0, 300))}`,
     };
@@ -85,6 +90,7 @@ export function describeRefusal(status: number, body: string): Refusal {
 
   // Anything else, including a body that is not our envelope at all.
   return {
+    ...code,
     planLimit: false,
     text: `control plane answered ${status}: ${said(error?.message ?? body.slice(0, 500))}`,
   };

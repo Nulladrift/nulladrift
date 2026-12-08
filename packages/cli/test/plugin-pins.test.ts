@@ -1,12 +1,10 @@
 /**
- * Plugins a project's settings enable, end to end through `init`, `check`, `review` and `push`,
- * with marketplaces in local git repositories. The design's "done when": a plugin pulled from a
- * marketplace changes upstream and `check` fails, naming the changed file.
+ * Plugins a project's settings enable, end to end through `init`, `check` and `review`, with
+ * marketplaces in local git repositories (`push` is in push-plugins.test.ts). The design's "done
+ * when": a plugin pulled from a marketplace changes upstream and `check` fails, naming the changed file.
  */
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +12,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { runCheck } from "../src/commands/check";
 import { runInit } from "../src/commands/init";
 import type { CommonOptions } from "../src/commands/options";
-import { runPush } from "../src/commands/push";
 import { runReview } from "../src/commands/review";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE } from "../src/lib/exit";
 import { readLockfile } from "../src/lock/io";
@@ -364,50 +361,6 @@ describe("an MCP server named like a plugin", () => {
       const init = await captured(() => runInit(options()));
       expect(init.result).toBe(EXIT_INCOMPLETE);
       expect(init.output).toContain('a server may not be named with "plugin:"');
-    },
-    TIMEOUT,
-  );
-});
-
-describe("push", () => {
-  let server: Server;
-  let origin = "";
-  const bodies: string[] = [];
-
-  beforeAll(async () => {
-    server = createServer((request, response) => {
-      let body = "";
-      request.on("data", (chunk) => (body += chunk));
-      request.on("end", () => {
-        bodies.push(body);
-        response.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ readingId: "1", verdict: "clean", exitCode: 0, changes: [], decision: { blocked: false, reasons: [] } }));
-      });
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  });
-  afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
-
-  it(
-    "sends no plugin subjects, since the control plane accepts MCP servers only",
-    async () => {
-      await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { wire: { command: process.execPath, args: [WIRE] } } }), "utf8");
-      await enable({ "formatter@acme-tools": true, "runner@acme-tools": true });
-      bodies.length = 0;
-      const saved = { actions: process.env["GITHUB_ACTIONS"], id: process.env["NULLADRIFT_ID_TOKEN"] };
-      delete process.env["GITHUB_ACTIONS"];
-      delete process.env["NULLADRIFT_ID_TOKEN"];
-      try {
-        await captured(() => runPush({ ...options(), apiUrl: origin, token: "ndft_test", project: "web" }));
-      } finally {
-        if (saved.actions !== undefined) process.env["GITHUB_ACTIONS"] = saved.actions;
-        if (saved.id !== undefined) process.env["NULLADRIFT_ID_TOKEN"] = saved.id;
-      }
-      expect(bodies).toHaveLength(1);
-      const body = JSON.parse(bodies[0]!) as { servers: Array<{ name: string; surface: { kind: string } }>; unreachable: Array<{ server: string }> };
-      expect(body.servers.map((entry) => [entry.name, entry.surface.kind])).toEqual([["wire", "mcp-server"]]);
-      expect(body.unreachable).toEqual([]);
-      expect(bodies[0]).not.toContain("plugin:");
     },
     TIMEOUT,
   );

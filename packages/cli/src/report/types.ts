@@ -1,9 +1,13 @@
 import type { CapabilityViolation, ServerSteering } from "@nulladrift/core";
 import type { Change } from "../diff/types";
+import type { InstructionScan } from "../instructions/scan";
 import type { FloatingRequest } from "../lock/provenance";
 import type { UndeclaredServer } from "./undeclared";
 
-/** A server whose configuration names a registry package with no exact version. */
+/**
+ * A server whose configuration names a registry package with no exact version. `floating` in
+ * `check --json`; the field names are a contract.
+ */
 export interface FloatingServer extends FloatingRequest {
   server: string;
 }
@@ -43,7 +47,7 @@ export interface Unreachable {
   kind: "auth" | "forbidden" | "unreachable";
   /**
    * `plugin` for a plugin that could not be pinned, or a settings file read for plugins that could
-   * not be read. Absent for a server. `push` sends servers only, until the control plane reads plugins.
+   * not be read. Absent for a server. `push` sends these in `unreachablePlugins`, not `unreachable`.
    */
   subject?: "plugin";
 }
@@ -93,6 +97,13 @@ export interface AuditReport {
    * or the way it is run changes. It says what the lock's pin does not cover, and how to cover it.
    */
   floatingDependencies?: FloatingDependencies[];
+  /**
+   * Passages addressed to the model in the skill and instruction files committed in the project:
+   * `AGENTS.md`, `CLAUDE.md`, and the project's skill, command and agent folders. These are not
+   * pinned, since a reviewed pull request covers them, so this is everything the scan finds on each
+   * run, not what is new. Never affects the exit code, and never written to the lock.
+   */
+  instructionFiles?: InstructionScan;
   /**
    * Servers read, but not in full, and why. Fails the audit (exit 2) unless `--allow-partial`,
    * since a clean comparison against part of a surface says nothing about the rest of it.

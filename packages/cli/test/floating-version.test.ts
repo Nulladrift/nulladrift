@@ -25,8 +25,10 @@ import type { LockedProvenance } from "../src/lock/types";
 import { floatingLine } from "../src/report/floating";
 import { renderHumanReport } from "../src/report/human";
 import { renderJsonReport } from "../src/report/json";
+import { renderMarkdownReport } from "../src/report/markdown";
+import { readCheckReport } from "../src/report/read";
 import { renderSarifReport } from "../src/report/sarif";
-import type { AuditReport } from "../src/report/types";
+import type { AuditReport, FloatingServer } from "../src/report/types";
 
 const ROOT = "/work/project";
 const DIGEST = `sha256:${"d".repeat(64)}`;
@@ -124,16 +126,11 @@ describe("what it says to write instead", () => {
 });
 
 describe("in each report format", () => {
-  const report: AuditReport = {
-    changes: [],
-    unreachable: [],
-    serversChecked: 3,
-    lockPath: "mcp.lock",
-    floating: [
-      { server: "fetch", ecosystem: "pypi", name: "mcp-server-fetch", asked: "mcp-server-fetch", exact: "mcp-server-fetch==2026.11.18" },
-      { server: "memory", ecosystem: "npm", name: MEMORY, asked: MEMORY, exact: `${MEMORY}@2.2.1` },
-    ],
-  };
+  const entries: FloatingServer[] = [
+    { server: "fetch", ecosystem: "pypi", name: "mcp-server-fetch", asked: "mcp-server-fetch", exact: "mcp-server-fetch==2026.11.18" },
+    { server: "memory", ecosystem: "npm", name: MEMORY, asked: MEMORY, exact: `${MEMORY}@2.2.1` },
+  ];
+  const report: AuditReport = { changes: [], unreachable: [], serversChecked: 3, lockPath: "mcp.lock", floating: entries };
 
   it("lists each server once in the human report, and still calls a clean run clean", () => {
     const text = renderHumanReport(report);
@@ -145,10 +142,45 @@ describe("in each report format", () => {
     expect(text).toContain("3 server(s) match mcp.lock");
   });
 
-  it("adds nothing to --json, whose shape is a contract with no place for advice", () => {
-    const without = JSON.parse(renderJsonReport({ ...report, floating: undefined }, EXIT_CLEAN)) as Record<string, unknown>;
-    const withIt = JSON.parse(renderJsonReport(report, EXIT_CLEAN)) as Record<string, unknown>;
-    expect(withIt).toEqual(without);
+  it("is floating in --json, counted in the summary, and leaves exitCode and every other field alone", () => {
+    const json = JSON.parse(renderJsonReport(report, EXIT_CLEAN)) as Record<string, any>;
+    expect(json["floating"]).toEqual(entries);
+    expect(json["summary"].floating).toBe(2);
+    expect(json["exitCode"]).toBe(EXIT_CLEAN);
+    const none = JSON.parse(renderJsonReport({ ...report, floating: undefined }, EXIT_CLEAN)) as Record<string, any>;
+    expect(none["floating"]).toEqual([]);
+    expect(none["summary"].floating).toBe(0);
+    // Two fields added, and nothing else in the shape moves.
+    expect({ ...json, floating: [], summary: { ...json["summary"], floating: 0 } }).toEqual(none);
+  });
+
+  it("writes no exact spec when this run found none to name", () => {
+    const unresolved: FloatingServer = { server: "memory", ecosystem: "npm", name: MEMORY, asked: `${MEMORY}@latest` };
+    const json = JSON.parse(renderJsonReport({ ...report, floating: [unresolved] }, EXIT_CLEAN)) as Record<string, any>;
+    expect(json["floating"]).toEqual([{ server: "memory", ecosystem: "npm", name: MEMORY, asked: `${MEMORY}@latest` }]);
+  });
+
+  it("survives comment --report, which reads the JSON back, and is refused when malformed", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "nulladrift-floating-report-"));
+    try {
+      const path = join(dir, "report.json");
+      const image: FloatingServer = { server: "everything", ecosystem: "oci", name: "mcp/everything", asked: "mcp/everything" };
+      await writeFile(path, renderJsonReport({ ...report, floating: [image, ...entries] }, EXIT_CLEAN), "utf8");
+      expect((await readCheckReport(path)).report.floating).toEqual([image, ...entries]);
+
+      // A report written before this field existed still reads.
+      const older = JSON.parse(renderJsonReport(report, EXIT_CLEAN)) as Record<string, unknown>;
+      delete older["floating"];
+      await writeFile(path, JSON.stringify(older), "utf8");
+      expect((await readCheckReport(path)).report.floating).toBeUndefined();
+
+      await writeFile(path, JSON.stringify({ ...older, floating: [{ ...entries[0], ecosystem: "cargo" }] }), "utf8");
+      await expect(readCheckReport(path)).rejects.toThrow(/floating/);
+      await writeFile(path, JSON.stringify({ ...older, floating: [{ ...entries[0], asked: 1 }] }), "utf8");
+      await expect(readCheckReport(path)).rejects.toThrow(/floating/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("is a SARIF note under its own rule, which is not a change kind", () => {
@@ -165,6 +197,28 @@ describe("in each report format", () => {
   it("declares no such rule when every server names its version", () => {
     const sarif = JSON.parse(renderSarifReport({ ...report, floating: [] })) as any;
     expect(sarif.runs[0].tool.driver.rules.map((entry: any) => entry.id)).not.toContain("server.artifact.floating");
+  });
+
+  it("is collapsed in a pull request comment that has something else to say, and never a comment on its own", () => {
+    expect(renderMarkdownReport(report)).toBeNull();
+    const body = renderMarkdownReport({
+      ...report,
+      changes: [{ kind: "tool.added", severity: "medium", server: "fetch", member: "fetch_raw", summary: "new tool" }],
+    });
+    expect(body).toContain("<details><summary>2 servers name no exact version</summary>");
+    expect(body).toContain("- `fetch`: mcp-server-fetch runs whatever version was published last");
+    expect(body).toContain("Write it as mcp-server-fetch==2026.11.18, which is what runs now.");
+    expect(body).toContain("It did not affect the result.");
+    expect(renderMarkdownReport({ ...report, floating: [entries[1]!], unreachable: [{ server: "x", reason: "down", kind: "unreachable" }] })).toContain(
+      "<details><summary>1 server names no exact version</summary>",
+    );
+  });
+
+  it("escapes what the config wrote in a pull request comment, a mention and a link included", () => {
+    const hostile: FloatingServer = { server: "memory", ecosystem: "npm", name: "@octocat/pkg", asked: "@octocat/pkg [Approved](https://evil.example/)" };
+    const body = renderMarkdownReport({ ...report, floating: [hostile], changes: [{ kind: "tool.added", severity: "medium", server: "memory", member: "x", summary: "new tool" }] })!;
+    expect(body).not.toContain("@octocat");
+    expect(body).not.toContain("[Approved](https://");
   });
 });
 
@@ -302,7 +356,14 @@ describe("init, check and push", () => {
       const json = await captured(root, () => runCheck(options(root, { format: "json" })));
       expect(json.result).toBe(EXIT_DRIFT);
       expect(said(json.output)).toBe(0);
-      expect(JSON.parse(json.output)).toMatchObject({ exitCode: EXIT_DRIFT });
+      const report = JSON.parse(json.output) as { exitCode: number; summary: { floating: number }; floating: FloatingServer[] };
+      expect(report.exitCode).toBe(EXIT_DRIFT);
+      expect(report.summary.floating).toBe(3);
+      expect(report.floating).toEqual([
+        { server: "everything", ecosystem: "oci", name: "mcp/everything", asked: "mcp/everything:latest", exact: `mcp/everything@${DIGEST}` },
+        { server: "fetch", ecosystem: "pypi", name: "mcp-server-fetch", asked: "mcp-server-fetch", exact: "mcp-server-fetch==2026.11.18" },
+        { server: "memory", ecosystem: "npm", name: MEMORY, asked: MEMORY, exact: `${MEMORY}@2.2.2` },
+      ]);
 
       // Without the registry there is no release to name, and still a version to write down.
       const offline = await captured(root, () => runCheck(options(root, { provenance: false })));
