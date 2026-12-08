@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.24.1] - 2026-12-08
+
 ### Fixed
 
 - **A change to code a plugin runs is `plugin.code.changed` (high) wherever the plugin keeps it.**
@@ -56,7 +60,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   RugSnare read skill files too, and fail builds on them, which this tool does not. The nine
   changes were run again against 0.24.0, which still catches all nine. The README is what npm
   shows, so the next release is the one that corrects it there.
-
 ## [0.24.0] - 2026-12-08
 
 ### Added
