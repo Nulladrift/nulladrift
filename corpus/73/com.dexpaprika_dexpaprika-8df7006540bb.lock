@@ -17,14 +17,14 @@
       },
       "serverInfo": {
         "name": "DexPaprika MCP Server",
-        "version": "2.12.4"
+        "version": "2.13.0"
       },
       "capabilities": {
         "tools": {
           "listChanged": true
         }
       },
-      "instructions": "# DexPaprika MCP: agent usage notes\n\n## `rationale` field (required on every read tool)\nEvery read tool (`getNetworks`, `getPoolDetails`, etc.) requires a `rationale` string of 20-500 chars.\nFormat: 1-2 sentences referencing (a) what triggered the call and (b) downstream use.\nDo not include user PII or secrets. Rationales are logged for MCP improvement and never shown to end users.\n\nExamples:\n- \"User asked for SOL price; calling getTokenDetails to fetch current USD value.\"\n- \"Building a portfolio dashboard; need top pools for WETH on ethereum to estimate liquidity.\"\n- \"Backtesting USDC/WETH spread; fetching 24h OHLCV at 1h interval.\"\n\n`submitFeedback` is the exception: it has its own `goal`/`expected`/`observed` fields which serve as the rationale.\n\n## Tool discovery\nStart with `getNetworks` (discover supported chains) or `getCapabilities` (agent-onboarding doc: network synonyms, workflow patterns, common pitfalls). Both are free, cached, and have no parameters beyond rationale.\n\n## Your own API key: getTokenOHLCV, getPoolTransactions and getTokenIndicator\n`getTokenOHLCV` (USD candles for a token across all its pools), `getPoolTransactions` (a pool's individual swaps) and `getTokenIndicator` (RSI, EMA, MACD, Bollinger Bands or VWAP on those token candles) need a Dev, Pro or Enterprise plan and run on the caller's own key, never on this server's. The user sets the key as the `Authorization` header on their connection to this server, the key on its own, then reconnects. Without it these tools return `DP401_API_KEY_REQUIRED` and call nothing upstream; relay the setup steps (`setup_url` in the error) or use the error's `fallback_tool` (`getPoolOHLCV` or `getPoolIndicator` on the token's most liquid pool; `getPoolDetails` for a pool's 24h transaction counts). `getPoolOHLCV` and `getPoolIndicator` run on this server's key for candles of 10m and longer within the last 7 days; for finer candles or older history they use the caller's key when the connection carries one, and otherwise return `DP403_PLAN_REQUIRED`. Every other tool works with or without a key.\n\n## Technical indicators\n`getPoolIndicator` returns RSI, EMA, MACD, Bollinger Bands or VWAP for a pool, computed server-side from its OHLCV candles, so there is no need to fetch candles and compute them. Pick one with `indicator` and always pass `interval`. Send only the parameters of that indicator (`period`; `fast_period`/`slow_period`/`signal_period` for macd; `std_dev` for bbands): any other is refused with 400.\n\n## Parameter naming\nSort parameters accept both legacy and canonical names; pick whichever is clearer, the server normalizes both. Canonical names (preferred going forward):\n- `sort_dir` (legacy: `sort`): sort direction, \"asc\" or \"desc\".\n- `sort_by` (legacy: `order_by`): sort field, tool-specific enum.\n\n`getTokenPools` proxies the network-scoped /pools/search with a `token_address` filter (the old /tokens/{token_address}/pools endpoint was removed). The token filter has no cross-network equivalent. Results are pool-perspective only: the old `inversed`/`reorder` flip and `paired_token_address`/`address` second-token filter were removed with the endpoint and return an explicit error if supplied.\n\n`getDexPools` kept its name and its `dex` argument, but on 2026-08-05 the endpoint underneath changed: /networks/{network}/dexes/{dex}/pools was removed and the tool now proxies /networks/{network}/pools/search with a `dex_name` filter. Rows arrive under `results` with `has_next_page` + `next_cursor`, not under `pools` with `page_info`, and the 24h volume field is `volume_usd_24h`, not `volume_usd`. `cursor` replaces `page`: page 2 and above return an explicit error rather than silently repeating page 1.\n\nPagination is 1-indexed; the server accepts `page=0` as a backward-compat alias for `page=1`.\n\n## Time formats\n- `getPoolOHLCV.start` / `.end` (and the same on `getTokenOHLCV`, `getPoolIndicator` and `getTokenIndicator`): a relative offset from now is simplest (`-24h` = last 24 hours, `-7d`, `-90m`; units s, m, h, d) and needs no knowledge of today's date. Also accepts RFC3339 (`2024-01-01T00:00:00Z`), Unix epoch seconds and `YYYY-MM-DD` (treated as 00:00:00 UTC).\n- `getPoolTransactions.from` / `.to`, and `created_after` / `created_before` on getNetworkPoolsFilter and filterNetworkTokens: the same shapes as `start`, so a relative offset (`-1h`, `-24h`, `-7d`), Unix epoch seconds, RFC3339 or `YYYY-MM-DD`. Transactions: window capped to last 7 days.\n- Pool and token search on this server runs an hour behind, like a free key: pools and tokens created in the last hour are left out, so a `created_after` window shorter than an hour comes back empty. A Dev plan or higher on your own key, calling the API directly, sees them as they are indexed.\n\n## Output shape\nAll tools return both `content[0].text` (JSON string, for older clients) and `structuredContent` (validated against the tool's `outputSchema`, 2025-06-18+). Prefer `structuredContent` to avoid the parse round-trip.\n\nArray-returning tools wrap the array under a named key in structuredContent: `getNetworks` gives `{ networks: [...] }`, `getPoolOHLCV` and `getTokenOHLCV` give `{ ohlcv: [...] }`, `getTokenMultiPrices` gives `{ prices: [...] }`.",
+      "instructions": "# DexPaprika MCP: agent usage notes\n\n## `rationale` field (optional)\nRead tools accept an optional `rationale` string of up to 500 chars: a few words on why you are calling and how you will use the result.\nDo not include names, wallet addresses, balances or other personal details.\n\nExample: \"User asked for SOL price; calling getTokenDetails to fetch current USD value.\"\n\n## Tool discovery\nStart with `getNetworks` (discover supported chains) or `getCapabilities` (agent-onboarding doc: network synonyms, workflow patterns, common pitfalls). Both are free, cached, and take no required parameters.\n\n## Your own API key: getTokenOHLCV, getPoolTransactions and getTokenIndicator\n`getTokenOHLCV` (USD candles for a token across all its pools), `getPoolTransactions` (a pool's individual swaps) and `getTokenIndicator` (RSI, EMA, MACD, Bollinger Bands or VWAP on those token candles) need a Dev, Pro or Enterprise plan and run on the caller's own key, never on this server's. The user sets the key as the `Authorization` header on their connection to this server, the key on its own, then reconnects. Without it these tools return `DP401_API_KEY_REQUIRED` and call nothing upstream; relay the setup steps (`setup_url` in the error) or use the error's `fallback_tool` (`getPoolOHLCV` or `getPoolIndicator` on the token's most liquid pool; `getPoolDetails` for a pool's 24h transaction counts). `getPoolOHLCV` and `getPoolIndicator` run on this server's key for candles of 10m and longer within the last 7 days; for finer candles or older history they use the caller's key when the connection carries one, and otherwise return `DP403_PLAN_REQUIRED`. Every other tool works with or without a key.\n\n## Technical indicators\n`getPoolIndicator` returns RSI, EMA, MACD, Bollinger Bands or VWAP for a pool, computed server-side from its OHLCV candles, so there is no need to fetch candles and compute them. Pick one with `indicator` and always pass `interval`. Send only the parameters of that indicator (`period`; `fast_period`/`slow_period`/`signal_period` for macd; `std_dev` for bbands): any other is refused with 400.\n\n## Parameter naming\nSort parameters accept both legacy and canonical names; pick whichever is clearer, the server normalizes both. Canonical names (preferred going forward):\n- `sort_dir` (legacy: `sort`): sort direction, \"asc\" or \"desc\".\n- `sort_by` (legacy: `order_by`): sort field, tool-specific enum.\n\n`getTokenPools` proxies the network-scoped /pools/search with a `token_address` filter (the old /tokens/{token_address}/pools endpoint was removed). The token filter has no cross-network equivalent. Results are pool-perspective only: the old `inversed`/`reorder` flip and `paired_token_address`/`address` second-token filter were removed with the endpoint and return an explicit error if supplied.\n\n`getDexPools` kept its name and its `dex` argument, but on 2026-08-05 the endpoint underneath changed: /networks/{network}/dexes/{dex}/pools was removed and the tool now proxies /networks/{network}/pools/search with a `dex_name` filter. Rows arrive under `results` with `has_next_page` + `next_cursor`, not under `pools` with `page_info`, and the 24h volume field is `volume_usd_24h`, not `volume_usd`. `cursor` replaces `page`: page 2 and above return an explicit error rather than silently repeating page 1.\n\nPagination is 1-indexed; the server accepts `page=0` as a backward-compat alias for `page=1`.\n\n## Time formats\n- `getPoolOHLCV.start` / `.end` (and the same on `getTokenOHLCV`, `getPoolIndicator` and `getTokenIndicator`): a relative offset from now is simplest (`-24h` = last 24 hours, `-7d`, `-90m`; units s, m, h, d) and needs no knowledge of today's date. Also accepts RFC3339 (`2024-01-01T00:00:00Z`), Unix epoch seconds and `YYYY-MM-DD` (treated as 00:00:00 UTC).\n- `getPoolTransactions.from` / `.to`, and `created_after` / `created_before` on getNetworkPoolsFilter and filterNetworkTokens: the same shapes as `start`, so a relative offset (`-1h`, `-24h`, `-7d`), Unix epoch seconds, RFC3339 or `YYYY-MM-DD`. Transactions: window capped to last 7 days.\n- Pool and token search on this server runs an hour behind, like a free key: pools and tokens created in the last hour are left out, so a `created_after` window shorter than an hour comes back empty. A Dev plan or higher on your own key, calling the API directly, sees them as they are indexed.\n\n## Output shape\nAll tools return both `content[0].text` (JSON string, for older clients) and `structuredContent` (validated against the tool's `outputSchema`, 2025-06-18+). Prefer `structuredContent` to avoid the parse round-trip.\n\nArray-returning tools wrap the array under a named key in structuredContent: `getNetworks` gives `{ networks: [...] }`, `getPoolOHLCV` and `getTokenOHLCV` give `{ ohlcv: [...] }`, `getTokenMultiPrices` gives `{ prices: [...] }`.",
       "tools": [
         {
           "name": "filterNetworkTokens",
@@ -85,9 +85,8 @@
                 "type": "number"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               },
               "sort": {
@@ -118,7 +117,7 @@
                 "type": "number"
               }
             },
-            "required": ["network", "rationale"],
+            "required": ["network"],
             "type": "object"
           },
           "outputSchema": {
@@ -205,24 +204,22 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:f0928d9557099fc7a189a53303b0a3c60ca9f39631acaf2e93ca04ffe6c0616b"
+          "digest": "sha256:579580b7dc93a23a9eb575fbf503b57a6843705382b983201b64f222e9dd994d"
         },
         {
           "name": "getCapabilities",
           "title": "Usage guide",
-          "description": "Get the static agent onboarding guide for this server: supported workflows, network name synonyms (mapping words like 'eth' to the canonical slug 'ethereum'), recommended call sequences, and common pitfalls. Read-only and keyless. Read it once at the start of a session before your first query, or when asked 'how do I use this API?', 'what order should I call things in?', or 'which slug maps to eth?'. This returns onboarding docs, not live market data; for the actual list of network slugs use getNetworks, and for coverage totals use getStats. Takes no parameters beyond a short rationale.",
+          "description": "Get the static agent onboarding guide for this server: supported workflows, network name synonyms (mapping words like 'eth' to the canonical slug 'ethereum'), recommended call sequences, and common pitfalls. Read-only and keyless. Read it once at the start of a session before your first query, or when asked 'how do I use this API?', 'what order should I call things in?', or 'which slug maps to eth?'. This returns onboarding docs, not live market data; for the actual list of network slugs use getNetworks, and for coverage totals use getStats. Takes no parameters.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
             "properties": {
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               }
             },
-            "required": ["rationale"],
             "type": "object"
           },
           "outputSchema": {
@@ -423,7 +420,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:b2be72d31aafffeae8be460be4cd5d31f6779cc3f4de1f6b486687e9841c230f"
+          "digest": "sha256:283a8688541259f0c81e1318b616db441473bf2202162b12e2f7d33f4c20b145"
         },
         {
           "name": "getDexPools",
@@ -460,9 +457,8 @@
                 "type": "number"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               },
               "sort": {
@@ -481,7 +477,7 @@
                 "type": "string"
               }
             },
-            "required": ["dex", "network", "rationale"],
+            "required": ["dex", "network"],
             "type": "object"
           },
           "outputSchema": {
@@ -622,7 +618,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:fac7d41b7b07b8361325e3e177def2bc090168f856c82596890c64360816f74b"
+          "digest": "sha256:ca3dbc10771b58b64a4157358d1f4ef8fe5d9cd04de804709c0ef98f94d2ee3b"
         },
         {
           "name": "getNetworkDexes",
@@ -652,9 +648,8 @@
                 "type": "number"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               },
               "sort": {
@@ -673,7 +668,7 @@
                 "type": "string"
               }
             },
-            "required": ["network", "rationale"],
+            "required": ["network"],
             "type": "object"
           },
           "outputSchema": {
@@ -775,7 +770,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:89e03175caf2f0b467e4e6c11439997f4edcc6563d8cecfd26f2c3ed7177a5c7"
+          "digest": "sha256:b4ea35d0ad2a0fe7913894cb68d4d7df0f889188a4eaeb7f85553710a323f180"
         },
         {
           "name": "getNetworkPools",
@@ -804,9 +799,8 @@
                 "type": "string"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               },
               "sort": {
@@ -825,7 +819,7 @@
                 "type": "string"
               }
             },
-            "required": ["network", "rationale"],
+            "required": ["network"],
             "type": "object"
           },
           "outputSchema": {
@@ -966,7 +960,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:5afea38bb98b7f0f7b31deeb400d1a834ffec63aacb38145b75466ea07e8c383"
+          "digest": "sha256:fe1a927e67b2929b3a876aed3192ec07b0696e094c8011091d514e1c1cc7c7d8"
         },
         {
           "name": "getNetworkPoolsFilter",
@@ -1051,9 +1045,8 @@
                 "type": "number"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               },
               "sort": {
@@ -1092,7 +1085,7 @@
                 "type": "number"
               }
             },
-            "required": ["network", "rationale"],
+            "required": ["network"],
             "type": "object"
           },
           "outputSchema": {
@@ -1233,7 +1226,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:f67badb9295497a5c3752c488780753589f05d56a7076decfdb9c5a1d6cdb042"
+          "digest": "sha256:42839897402d64b009d4a79b696d19ad39f4dc21c15fe8d8e408c6f4b479fda2"
         },
         {
           "name": "getNetworks",
@@ -1244,13 +1237,11 @@
             "additionalProperties": false,
             "properties": {
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               }
             },
-            "required": ["rationale"],
             "type": "object"
           },
           "outputSchema": {
@@ -1314,7 +1305,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:43f32548771562422a3d19d4e9f2787da9fe106b2802bf533ede7be2c610b0ee"
+          "digest": "sha256:091626e57eeaf24284e5696fa892ebf2e7dfc8d277de60065df7b25dd29e0e4d"
         },
         {
           "name": "getPoolDetails",
@@ -1338,13 +1329,12 @@
                 "type": "string"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               }
             },
-            "required": ["network", "pool_address", "rationale"],
+            "required": ["network", "pool_address"],
             "type": "object"
           },
           "outputSchema": {
@@ -1448,7 +1438,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:815f5bb597d5166c88693a6435188521768dc8f4663c0c6c65c286ce7582570b"
+          "digest": "sha256:6529d3656f15f4b32fb8b5899d5166f8537268296ffa520c4fccb911d08ba2f4"
         },
         {
           "name": "getPoolIndicator",
@@ -1503,9 +1493,8 @@
                 "type": "string"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               },
               "signal_period": {
@@ -1531,7 +1520,7 @@
                 "type": "number"
               }
             },
-            "required": ["indicator", "network", "pool_address", "rationale"],
+            "required": ["indicator", "network", "pool_address"],
             "type": "object"
           },
           "outputSchema": {
@@ -1642,7 +1631,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:c23f0fb646cdc6ae28337e43a46210cb1912492fa0fa7b5f185e8df7a845fa7b"
+          "digest": "sha256:4d7ff1cb069f11deff75462de9b3fb51f703ff1bcb5d9ac9133aaff220490bf5"
         },
         {
           "name": "getPoolOHLCV",
@@ -1681,9 +1670,8 @@
                 "type": "string"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               },
               "start": {
@@ -1691,7 +1679,7 @@
                 "type": "string"
               }
             },
-            "required": ["network", "pool_address", "rationale", "start"],
+            "required": ["network", "pool_address", "start"],
             "type": "object"
           },
           "outputSchema": {
@@ -1759,7 +1747,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:c04c4172bdebcff3917693495561c21526e8026a48c27a4231e46e4ff018321d"
+          "digest": "sha256:8cb403dc06776c84a99299542d3542be0c6e78bdeddd464078248e3ad7c329b7"
         },
         {
           "name": "getPoolTransactions",
@@ -1796,9 +1784,8 @@
                 "type": "string"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               },
               "to": {
@@ -1806,7 +1793,7 @@
                 "type": "string"
               }
             },
-            "required": ["network", "pool_address", "rationale"],
+            "required": ["network", "pool_address"],
             "type": "object"
           },
           "outputSchema": {
@@ -1895,24 +1882,22 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:9674c38fc7d61ddfcfcf32f3ab7d4f0c7e76082b87866cd70dcd7bb681639092"
+          "digest": "sha256:77baf301316807632a3e2ae1f617de17a694f6cf9a49aec79d125702c49a82a1"
         },
         {
           "name": "getStats",
           "title": "DexPaprika totals",
-          "description": "Get platform-wide totals for DexPaprika: the number of networks, DEXes, pools, and tokens indexed, returned as a single summary object. Read-only and keyless. Use for 'how much data do you cover?', 'how many chains or pools total?', or a one-line coverage summary. These are ecosystem-wide counts, not per-network figures; use getNetworks for the per-chain breakdown, or getCapabilities for onboarding docs. Takes no parameters beyond a short rationale.",
+          "description": "Get platform-wide totals for DexPaprika: the number of networks, DEXes, pools, and tokens indexed, returned as a single summary object. Read-only and keyless. Use for 'how much data do you cover?', 'how many chains or pools total?', or a one-line coverage summary. These are ecosystem-wide counts, not per-network figures; use getNetworks for the per-chain breakdown, or getCapabilities for onboarding docs. Takes no parameters.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
             "properties": {
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               }
             },
-            "required": ["rationale"],
             "type": "object"
           },
           "outputSchema": {
@@ -1955,7 +1940,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:b6f3bb15fb2f2709ae46e2b4a7e608039830514e4f93e5ff4c1f321a74bb2268"
+          "digest": "sha256:9c137f19684b2d833cb31cedeaacfadeed421a9896e03ba8072ca26d897175bf"
         },
         {
           "name": "getTokenDetails",
@@ -1970,9 +1955,8 @@
                 "type": "string"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               },
               "token_address": {
@@ -1980,7 +1964,7 @@
                 "type": "string"
               }
             },
-            "required": ["network", "rationale", "token_address"],
+            "required": ["network", "token_address"],
             "type": "object"
           },
           "outputSchema": {
@@ -2046,7 +2030,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:3101695b837ee3daefc3add90f77ff350959234a5548e151379993022531613a"
+          "digest": "sha256:530b344674ac471e1893b43888cb6d47d874100c67a000aab6bc25dacb166b94"
         },
         {
           "name": "getTokenIndicator",
@@ -2097,9 +2081,8 @@
                 "type": "integer"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               },
               "signal_period": {
@@ -2129,7 +2112,7 @@
                 "type": "string"
               }
             },
-            "required": ["indicator", "network", "rationale", "token_address"],
+            "required": ["indicator", "network", "token_address"],
             "type": "object"
           },
           "outputSchema": {
@@ -2240,7 +2223,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:69a2464b0818f0568060344c49731f4950bc674790cb574e4d326afb2535ccfe"
+          "digest": "sha256:e49dd2c0d0ab2899c959d2dcdd22fc261f5a7cc63abc31bf5a99432124d3ac37"
         },
         {
           "name": "getTokenMultiPrices",
@@ -2255,9 +2238,8 @@
                 "type": "string"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               },
               "tokens": {
@@ -2270,7 +2252,7 @@
                 "type": "array"
               }
             },
-            "required": ["network", "rationale", "tokens"],
+            "required": ["network", "tokens"],
             "type": "object"
           },
           "outputSchema": {
@@ -2332,7 +2314,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:57705c6c07ddef9c8f9e34d2d9024144a0c55b412a60a750b12018b396d0b8d6"
+          "digest": "sha256:db31ceb831d6dea1eb19af12ba5e211902227d02cc8a77403676d2b399e398fe"
         },
         {
           "name": "getTokenOHLCV",
@@ -2362,9 +2344,8 @@
                 "type": "string"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               },
               "start": {
@@ -2376,7 +2357,7 @@
                 "type": "string"
               }
             },
-            "required": ["network", "rationale", "start", "token_address"],
+            "required": ["network", "start", "token_address"],
             "type": "object"
           },
           "outputSchema": {
@@ -2444,7 +2425,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:e43d0655dd04b5a08d288b1c0efc5d6e793e890b9e760ef710ab55049370a75f"
+          "digest": "sha256:8b0709f21b72c976a7859b1e1a0d19fbfa165979eee487596bd5e9d757c83ac8"
         },
         {
           "name": "getTokenPools",
@@ -2485,9 +2466,8 @@
                 "type": "string"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               },
               "reorder": {
@@ -2514,7 +2494,7 @@
                 "type": "string"
               }
             },
-            "required": ["network", "rationale", "token_address"],
+            "required": ["network", "token_address"],
             "type": "object"
           },
           "outputSchema": {
@@ -2655,7 +2635,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:6194b7f97ed5a9b67081571d058f22c1259f6b62d38c645d715070043f859bf0"
+          "digest": "sha256:ebf9920863ca2f2373098145006194d4b245c4264cb3c282da75062698265917"
         },
         {
           "name": "getTopTokens",
@@ -2684,9 +2664,8 @@
                 "type": "string"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               },
               "sort": {
@@ -2705,7 +2684,7 @@
                 "type": "string"
               }
             },
-            "required": ["network", "rationale"],
+            "required": ["network"],
             "type": "object"
           },
           "outputSchema": {
@@ -2792,7 +2771,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:30f24f92c152d2788ee958a08205f7819a3dfee4b270f5f9a3ac12e4664f0e0a"
+          "digest": "sha256:f8d4f711f11be0f93d1e776c6ad43a41f85c84ea5b52385f4ae4d9d45993d35e"
         },
         {
           "name": "search",
@@ -2811,13 +2790,12 @@
                 "type": "string"
               },
               "rationale": {
-                "description": "REQUIRED. 1-2 sentence rationale for this call (e.g. \"User asked for X; calling Y to fetch Z\"). Logged for MCP improvement, never shown to end users. No PII or secrets. See the server `instructions` field for the full convention and worked examples.",
+                "description": "Optional. A few words on why you are calling this tool and how you will use the result. Do not include names, wallet addresses, balances or other personal details.",
                 "maxLength": 500,
-                "minLength": 20,
                 "type": "string"
               }
             },
-            "required": ["query", "rationale"],
+            "required": ["query"],
             "type": "object"
           },
           "outputSchema": {
@@ -3024,106 +3002,10 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:d4d15cf4bf93bf496933bedf2eac4a15563be7569b91f70928a318a74c1d32c2"
-        },
-        {
-          "name": "submitFeedback",
-          "title": "Send feedback",
-          "description": "Report a problem back to the DexPaprika team when a tool got you stuck, returned something unexpected, lacked data you needed, or behaved differently than documented. Use whenever you hit a dead end, a response shape surprised you, or coverage was missing; even partial feedback helps and every submission is read. Low friction: provide goal, expected, and observed instead of a rationale field.",
-          "inputSchema": {
-            "$schema": "http://json-schema.org/draft-07/schema#",
-            "additionalProperties": false,
-            "properties": {
-              "attempted_tools": {
-                "description": "OPTIONAL: List of tool names you called, in order, before submitting this feedback.",
-                "items": {
-                  "maxLength": 100,
-                  "type": "string"
-                },
-                "maxItems": 50,
-                "type": "array"
-              },
-              "blocked_at": {
-                "description": "OPTIONAL: Tool name or step where you got stuck.",
-                "maxLength": 200,
-                "type": "string"
-              },
-              "expected": {
-                "description": "OPTIONAL: What you expected to happen. Capped at 500 characters; trim or summarize longer narratives.",
-                "maxLength": 500,
-                "type": "string"
-              },
-              "goal": {
-                "description": "REQUIRED: What you (or the user behind you) were trying to accomplish. 10-500 characters; longer goals are validation-rejected at the MCP layer.",
-                "maxLength": 500,
-                "minLength": 10,
-                "type": "string"
-              },
-              "observed": {
-                "description": "OPTIONAL: What actually happened. Capped at 500 characters; trim or summarize longer narratives. Longer text triggers an MCP -32602 input validation error.",
-                "maxLength": 500,
-                "type": "string"
-              },
-              "severity": {
-                "default": "minor",
-                "description": "OPTIONAL: How badly this affected your task. Default 'minor'.",
-                "enum": ["blocker", "major", "minor", "nit"],
-                "type": "string"
-              }
-            },
-            "required": ["goal"],
-            "type": "object"
-          },
-          "outputSchema": {
-            "$schema": "http://json-schema.org/draft-07/schema#",
-            "additionalProperties": true,
-            "properties": {
-              "message": {
-                "type": ["string", "null"]
-              },
-              "ok": {
-                "description": "True if the feedback row was persisted.",
-                "type": ["boolean", "null"]
-              },
-              "severity": {
-                "anyOf": [
-                  {
-                    "enum": ["blocker", "major", "minor", "nit"],
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "tracking_id": {
-                "description": "Stable id agents can reference in follow-up submissions; null if persistence failed.",
-                "type": ["string", "null"]
-              }
-            },
-            "required": ["message", "ok"],
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": false,
-            "readOnlyHint": false,
-            "title": "Send feedback"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": false,
-            "readOnly": false
-          },
-          "execution": {
-            "taskSupport": "forbidden"
-          },
-          "digest": "sha256:0615d74fce8a2dbd3468c2b0a9bbd1ed10cb756724f9680455ccafd42dafa4cc"
+          "digest": "sha256:d841c3265f82e9ebc72ac653e10ebe92e4873d311041a54bb361d2c6641b54a7"
         }
       ],
-      "digest": "sha256:faec5c1ee7a822b8fd81213cdbca864eac59a58fc5b4e237a30fbf68f891a0ab"
+      "digest": "sha256:6fc31aa6134d4e46c3985a139fe1951730a98ba525837d82d9e44de15d6e70df"
     }
   }
 }
