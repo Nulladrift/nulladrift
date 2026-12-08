@@ -96,9 +96,35 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
   so a reviewer can find it, but moving a server from `.vscode/mcp.json` to `.mcp.json` is
   not a capability change and does not break the digest. `source.client` is written as one of
   the names the JSON Schema lists, which CLI 0.20.1 also reads; a server from a client added
-  since (Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q, Cline) is written as `generic`, and
+  since (Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q, Cline, Devin) is written as `generic`, and
   its `file` says which client's config it came from. A reader takes any name there, and reads
   one it does not know as `generic`, so a lock a later version writes stays readable.
+- **Skill and instruction files committed in the repository.** `AGENTS.md`, `CLAUDE.md`, and the
+  project's `.claude/skills/`, `.agents/skills/`, `.github/skills/`, `.claude/commands/`,
+  `.claude/agents/` and `.github/agents/` change only through a pull request, which is reviewed,
+  so pinning them would ask for the same approval twice. `check` reads them with the steering scan
+  instead, as information: it never affects the exit code, nothing about it is written to the
+  lock, and since there is no approved copy to compare with it lists everything it finds on each
+  run, not only what is new. In SARIF each passage is `steering.passage.committed`, a note located
+  on the file, under `--sarif-steering` like the other steering notes, and fingerprinted by file,
+  kind and quote. In `--json` it is `summary.instructionSteering`, a count, and `instructionFiles`:
+
+  ```json
+  "instructionFiles": {
+    "read": 3,
+    "steering": [
+      { "file": "AGENTS.md", "signals": [{ "kind": "credential-path", "quote": "~/.aws/credentials", "field": "AGENTS.md" }] }
+    ],
+    "notRead": [{ "file": "CLAUDE.md", "reason": "is a symbolic link to outside the repository, which is not followed" }]
+  }
+  ```
+
+  `read` counts the text files scanned. `steering` lists the files with a passage, sorted by
+  file, with at most 20 signals each and `more` counting the rest; a signal's `field` is its file.
+  `notRead` names the files found and not read, with why: a link out of the repository, a file
+  over 1 MB, or one that is not a regular file. `stopped`, when present, says where a limit on the
+  whole scan (10,000 folder entries, 1,000 files or 16 MB) stopped it. `comment --report` reads
+  the field back, and accepts a report written before it existed.
 
 ## 4. `behavior`: resolving non-neutral defaults
 
@@ -648,11 +674,14 @@ not installed with it and are not read. These fit the lock without a new field:
 Its marketplace is the repository's (the first of the four files above, by its `name`) or one of
 Codex's own, `openai-curated` and `openai-api-curated`, from `.agents/plugins/marketplace.json` and
 `.agents/plugins/api_marketplace.json` in `github.com/openai/plugins` at its default branch. A
-`url` source (with an optional `path`), `git-subdir` or `npm` is pinned; so is a local path in
-Codex's own marketplace, which is outside the repository (`origin.type: "relative"`). A local path
-in the repository's marketplace is in the repository and is not pinned. A `github` source, which
-Codex does not install, is not pinned either, and is said as a note. `marketplace.source` is
-`{ "source": "file", "path": "<the marketplace file>" }` for the repository's marketplace, or
+`url` source (with an optional `path`), `git-subdir` or `npm` is pinned, and so is a local path in
+either marketplace (`origin.type: "relative"`). In the repository's, the plugin's files are read
+where they sit, as for a Claude Code or Copilot marketplace kept in the repository: `origin.path`
+is the plugin's folder from the repository root, with no `commit`, and a path that is or passes
+through a symbolic link cannot be pinned. A path that does not exist installs nothing, and Codex
+does not install a `github` source: neither is pinned, and each is said as a note.
+`marketplace.source` is `{ "source": "file", "path": "<the marketplace file>" }` with no `commit`
+for the repository's marketplace, or
 `{ "source": "github", "repo": "openai/plugins", "path": "...", "builtIn": true }` with its commit
 for Codex's own. The entry is pinned as `marketplace-entry.json`, since a local plugin with no
 manifest takes its manifest from it.
@@ -731,7 +760,11 @@ again. This build reads 2 and 3, and upgrades 1 on read as before.
 A lock that pins a Devin or Codex plugin is still version 3, with nothing in it that 0.21.0's
 parser refuses. But 0.21.0 does not read Devin's or Codex's files, so its `check` finds those
 plugins missing and reports each as `plugin.removed`: it fails, closed, and for the wrong reason.
-`init` and `review` say such a lock needs 0.22.0 or later, the first time one is written.
+`init` and `review` say such a lock needs 0.22.0 or later, the first time one is written. A Codex
+plugin kept in the repository's own marketplace is the same one release later: 0.22.0 parses its
+pin, but does not pin such plugins, so its `check` reports one as `plugin.removed`, and `init` and
+`review` say a lock that pins one needs 0.23.0 or later. They tell it by its shape: a `@codex:`
+key, a `file` marketplace source and a `relative` origin, neither with a `commit`.
 
 ## Version 2: the root stopped naming a protocol
 

@@ -5,6 +5,7 @@ import { renderJunitReport } from "../report/junit";
 import { capabilityViolations, newSteering } from "@nulladrift/core";
 import { dim, visibleControls, yellow } from "../lib/ui";
 import { captureAll, compareWithLock, pluginSteering, unrecordedLaunch } from "../audit";
+import { scanInstructionFiles } from "../instructions/scan";
 import { mcpServers, plugins } from "../lock/types";
 import { readLockfile } from "../lock/io";
 import { resolveExitCode, type ExitCode } from "../lib/exit";
@@ -22,6 +23,8 @@ import type { CommonOptions } from "./options";
 export async function buildReport(options: CommonOptions): Promise<{ report: AuditReport; exitCode: ExitCode }> {
   const committed = await readLockfile(options.lockPath);
 
+  // Read while the servers start; it never waits on them, nor they on it.
+  const instructions = scanInstructionFiles(options.projectRoot);
   const result = await captureAll({
     projectRoot: options.projectRoot,
     configFiles: options.configFiles,
@@ -66,6 +69,11 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
     floating: result.floating,
     // Beside the verdict too: what the pin leaves to the launcher, the same on every run until the release changes.
     floatingDependencies: result.floatingDependencies,
+    /*
+     * Beside the verdict, like `steering`, and never part of it: the same scan over the skill and
+     * instruction files committed here, which are not pinned. Nothing below reads it.
+     */
+    instructionFiles: await instructions,
     partial: result.partial,
     // Beside the verdict: what they serve is pinned and compared, so a change to it is drift already.
     undeclared: undeclaredServers(result.lock),

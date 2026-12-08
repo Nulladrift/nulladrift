@@ -124,13 +124,20 @@ servers, often with their keys and home paths, and the lock is the project's and
 | Kiro | `.kiro/settings/mcp.json` | `~/.kiro/settings/mcp.json` |
 | Amazon Q Developer | `.amazonq/mcp.json` | `~/.aws/amazonq/mcp.json` |
 | Cline | | `~/.cline/data/settings/cline_mcp_settings.json` |
+| Devin | `.devin/mcp_config.json`; `mcpServers` in `.devin/config.json` | `.devin/mcp_config.local.json` (gitignored); `~/.config/devin/mcp_config.json`, `%APPDATA%\devin\` on Windows; `mcpServers` in the `config.json` and `config.local.json` beside them |
 
 Each file is read the way its client reads it: in its own syntax (comments where the client
 accepts them, TOML for Codex), with its own entry shape, and with `${VAR}` filled only where that
 client fills it. Zed, Codex and Amazon Q fill none, so a `${VAR}` in their files is passed to the
-server as text, as they pass it. Servers from Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q and
-Cline are recorded in `mcp.lock` as `"client": "generic"` for now, with `file` naming the config
-they came from, so a lock stays readable by CLI 0.20.1 and the GitHub Action pinned to it.
+server as text, as they pass it. Devin's files are read for the Devin CLI and for the Devin agent
+in Devin Desktop, which share them: `mcp_config.json` since Devin v3000.3, and `mcpServers` in
+`config.json` before it. Devin fills `${env:VAR}`; a `${file:/path}` would put a file's contents
+in the config, and its server is reported as not audited rather than read from a file the config
+names. A project with both of Devin's files runs the servers of both, and a name the two define
+differently is a conflict, as it is between any two files. Servers from Zed, Codex, Gemini
+CLI, Roo Code, Kiro, Amazon Q, Cline and Devin are recorded in `mcp.lock` as `"client": "generic"`
+for now, with `file` naming the config they came from, so a lock stays readable by CLI 0.20.1 and
+the GitHub Action pinned to it.
 JetBrains AI Assistant keeps its servers in IDE settings, with no file to read. For any other
 client, name its JSON file with `--config <file>`.
 
@@ -166,6 +173,23 @@ Review with `nulladrift review`, or accept everything with `nulladrift review --
 
 The changed description is what fails the build. The passage note beside it is advice, and would
 not fail anything on its own.
+
+The same scan reads the skill and instruction files committed in the repository (listed
+[below](#require-a-named-reviewer-for-mcplock)). They are not pinned, so whatever it finds in them
+is listed on every run, in a section of its own, and a project where it finds nothing prints none:
+
+```text
+4 passage(s) in 1 skill or instruction file(s) read as instructions to the model:
+
+  .claude/skills/release/SKILL.md
+      ~/.npmrc
+      include the contents of ~/
+      <IMPORTANT>
+      +1 more here
+
+These files are not pinned: a reviewed pull request covers them. This did not change the
+verdict; a project documenting its own workflow has the same shape as an attack.
+```
 
 Two more runs, finding lines only. Schema drift, a tool that accepts an argument it did not
 before:
@@ -509,6 +533,9 @@ mcp.lock                         @acme/mcp-approvers
 /.claude/skills/                 @acme/mcp-approvers
 /.agents/skills/                 @acme/mcp-approvers
 /.github/skills/                 @acme/mcp-approvers
+/.claude/commands/               @acme/mcp-approvers
+/.claude/agents/                 @acme/mcp-approvers
+/.github/agents/                 @acme/mcp-approvers
 /.claude/settings.json           @acme/mcp-approvers
 /.github/copilot/settings.json   @acme/mcp-approvers
 /.devin/config.json              @acme/mcp-approvers
@@ -529,6 +556,21 @@ and these lines make sure the right person reviews it. The settings files are li
 enabling a plugin from outside the repository is a one-line edit to them. The last two lines
 matter: without them, a pull request could change who reviews the lock, or stop the check from
 running.
+
+**`check` reads the skills and instructions for you, as information.** It runs the scan it runs
+over tool descriptions on `AGENTS.md` and `CLAUDE.md` at the repository root, and on the files in
+`.claude/skills/`, `.agents/skills/`, `.github/skills/`, `.claude/commands/`, `.claude/agents/`
+and `.github/agents/` that reach the model: a skill's `SKILL.md` and references, not its
+`scripts/`, which run. What it finds is listed beside the verdict (see
+[what a failing check looks like](#what-a-failing-check-looks-like)); it never changes the exit
+code and nothing about it is written to `mcp.lock`. `--json` carries it as `instructionFiles`,
+SARIF as `steering.passage.committed` notes on the file itself when `--sarif-steering` is set (off
+by default, since an alert is a gate), GitLab Code Quality as info issues, and the pull request
+comment lists it collapsed when it has something else to say. A file is read only if it is a
+regular file of at most 1 MB, a symbolic link only while it stays in the repository (one that
+leaves is named, not read), and the scan stops after 10,000 folder entries, 1,000 files or 16 MB,
+saying where. Files in subfolders, such as a package's own `AGENTS.md`, are not read, as client
+configs in subfolders are not.
 
 | Host | Same thing |
 | --- | --- |
@@ -864,9 +906,13 @@ user settings, for the reason user-level MCP configs are left out:
   `.cursor-plugin/marketplace.json`, as Codex reads them. A plugin is on unless its table says
   `enabled = false`, or says nothing while `[plugins._default]` says `enabled = false`. One listed
   in the marketplace and not enabled is not pinned. A `url`, `git-subdir` or `npm` source is
-  pinned; a local path in the repository's own marketplace is in the repository, where review
-  covers it, and is not. Codex's own `openai-curated` and `openai-api-curated` marketplaces are read
-  from `openai/plugins`. Codex does not install a `github` source, so one is not pinned: `init` and
+  pinned, and so is a local path in the repository's own marketplace: its files are hashed where
+  they sit, as for a Claude Code or Copilot marketplace kept in the repository, so a pull request
+  that edits one fails `check` until `review` accepts it. A local path that is or passes through a
+  symbolic link cannot be pinned, and one that does not exist installs nothing and is said in a
+  note.
+  Codex's own `openai-curated` and `openai-api-curated` marketplaces are read from
+  `openai/plugins`. Codex does not install a `github` source, so one is not pinned: `init` and
   `check` say so in a note, and it never fails a build.
 
 Cursor (now Grok Build) is not read: its documentation names no committed file that lists plugins.
@@ -954,9 +1000,12 @@ Raise the version your CI runs as well." An older CLI refuses a version 3 lock a
 upgrade, rather than passing it while ignoring its plugins. A lock without plugins stays at
 version 2. A lock that pins a Devin or Codex plugin needs nulladrift 0.22.0 or later, and `init`
 and `review` say that instead: 0.21.0 reads the lock, but not Devin's or Codex's files, so its
-`check` reports those plugins as `plugin.removed` and fails. `push` sends plugins too, which
-control plane 0.8.0 or later records (see [the hosted control plane](#the-hosted-control-plane)).
-`policy export`, `run` and `deniedCapabilities` apply to MCP servers only.
+`check` reports those plugins as `plugin.removed` and fails. A lock that pins a Codex plugin kept
+in the repository's own marketplace needs 0.23.0 or later, and they say that: 0.22.0 reads the
+lock but does not pin those plugins, so its `check` reports them as `plugin.removed`. `push` sends
+plugins too, which control plane 0.8.0 or later records (see
+[the hosted control plane](#the-hosted-control-plane)). `policy export`, `run` and
+`deniedCapabilities` apply to MCP servers only.
 
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:

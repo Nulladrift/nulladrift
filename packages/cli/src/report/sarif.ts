@@ -42,6 +42,12 @@ const DENIED_RULE = "policy.capability.denied";
  */
 const STEERING_RULE = "steering.passage.arrived";
 /*
+ * The same scan over the skill and instruction files committed in the repository, which are not
+ * pinned. A note, under the same `--sarif-steering` flag and for the same reason, located on the
+ * file itself rather than on mcp.lock. Not a change kind: nothing is compared, so nothing moved.
+ */
+export const COMMITTED_STEERING_RULE = "steering.passage.committed";
+/*
  * A note, beside the verdict and not part of it: the server answered and its declarations were
  * compared, but what it runs could not be established. A code-scanning view that showed nothing
  * here read as "the code behind it did not change", which nobody had checked.
@@ -112,6 +118,14 @@ export function fingerprintOf(parts: readonly string[]): string {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
 }
 
+/**
+ * A passage in a committed file, by its file, kind and words: the same passage on the next run is
+ * the same alert, and a second one in the same file is another.
+ */
+export function committedFingerprint(file: string, signal: { kind: string; quote: string }): string {
+  return fingerprintOf([COMMITTED_STEERING_RULE, file, signal.kind, signal.quote]);
+}
+
 /** What a change says moved, for its fingerprint; anything that cannot be put in canonical form counts as nothing. */
 function contentOf(value: unknown): string {
   try {
@@ -152,6 +166,7 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
   const used = [...new Set(report.changes.map((change) => change.kind))].sort();
   const violations = report.violations ?? [];
   const steering = options.steering ? (report.steering ?? []) : [];
+  const committed = options.steering ? (report.instructionFiles?.steering ?? []) : [];
   const unverified = report.unverified ?? [];
   const partial = report.partial ?? [];
   const unread = report.unreachable;
@@ -193,6 +208,15 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
           name: "SteeringPassageArrived",
           shortDescription: { text: "Text that began addressing the model" },
           fullDescription: { text: "A passage a model is shown started reading as an instruction since this lock was approved. A signal to read, not a verdict: legitimate servers trip the same shape. It does not affect the exit code." },
+          defaultConfiguration: { level: "note" as const },
+        }]
+      : []),
+    ...(committed.length > 0
+      ? [{
+          id: COMMITTED_STEERING_RULE,
+          name: "SteeringPassageCommitted",
+          shortDescription: { text: "A skill or instruction file with text addressing the model" },
+          fullDescription: { text: "A skill, command, agent prompt, AGENTS.md or CLAUDE.md committed in the repository has a passage that reads as an instruction to the model. These files are not pinned: a reviewed pull request covers them. A signal to read, not a verdict: a project documenting its own workflow has the same shape. It does not affect the exit code." },
           defaultConfiguration: { level: "note" as const },
         }]
       : []),
@@ -300,6 +324,16 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
               message: { text: `${server} \u203a ${signal.field}: ${signal.quote}` },
               locations: at(signal.field, `${server}/${signal.field}`),
               partialFingerprints: { "mcpAuditChange/v1": fingerprintOf([STEERING_RULE, server, signal.field, signal.kind]) },
+            })),
+          ),
+          ...committed.flatMap(({ file, signals }) =>
+            signals.map<SarifResult>((signal) => ({
+              ruleId: COMMITTED_STEERING_RULE,
+              level: "note",
+              message: { text: `${file}: ${signal.quote}` },
+              // A URI, so a file named with a space or a `#` still names that file.
+              locations: [{ physicalLocation: { artifactLocation: { uri: file.split("/").map(encodeURIComponent).join("/"), uriBaseId: "%SRCROOT%" } } }],
+              partialFingerprints: { "mcpAuditChange/v1": committedFingerprint(file, signal) },
             })),
           ),
           ...partial.map<SarifResult>((entry) => ({

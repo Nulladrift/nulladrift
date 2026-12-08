@@ -395,6 +395,12 @@ export async function writeLockfile(path: string, lock: Lockfile): Promise<void>
   }
 }
 
+/** A release `init` and `review` can say a lock needs, oldest first. */
+export type ReaderRelease = "0.21.0" | "0.22.0" | "0.23.0";
+
+const RELEASE_RANK: Readonly<Record<ReaderRelease, number>> = { "0.21.0": 1, "0.22.0": 2, "0.23.0": 3 };
+const rankOf = (release: ReaderRelease | undefined): number => (release === undefined ? 0 : RELEASE_RANK[release]);
+
 /**
  * Clients whose files only 0.22.0 and later read. CLI 0.21.0 parses a lock that pins their plugins
  * (any `source.client` is a string to it), but reads none of their files, so its `check` reports
@@ -403,23 +409,43 @@ export async function writeLockfile(path: string, lock: Lockfile): Promise<void>
  */
 const CLIENTS_READ_FROM_0_22 = new Set(["devin", "codex"]);
 
+/**
+ * A pin of a Codex plugin kept in the repository's own marketplace, which only 0.23.0 and later pin:
+ * a `@codex:` key, a `file` marketplace with no commit, and a `relative` origin with no commit.
+ * 0.22.0 parses it but skipped such plugins, so its `check` reports one as `plugin.removed`. Codex's
+ * own marketplaces are `github` sources, and its other sources in the repository's are not
+ * `relative`, so neither matches; nor does phase 1's in-repo marketplace, whose key has no `@codex:`.
+ */
+function codexInRepository(key: string, subject: Record<string, unknown>): boolean {
+  const { source, marketplace, origin } = subject;
+  if (!key.includes("@codex:") || !isPlainObject(source) || source["client"] !== "codex") return false;
+  if (!isPlainObject(marketplace) || !isPlainObject(marketplace["source"]) || marketplace["source"]["source"] !== "file" || marketplace["commit"] !== undefined) return false;
+  return isPlainObject(origin) && origin["type"] === "relative" && origin["commit"] === undefined;
+}
+
 /** The first release whose `check` reads every subject in a lock, or nothing when any reader of version 2 does. */
-export function minimumReader(subjects: Readonly<Record<string, unknown>>): "0.21.0" | "0.22.0" | undefined {
-  let needed: "0.21.0" | "0.22.0" | undefined;
-  for (const subject of Object.values(subjects)) {
+export function minimumReader(subjects: Readonly<Record<string, unknown>>): ReaderRelease | undefined {
+  let needed: ReaderRelease | undefined;
+  for (const [key, subject] of Object.entries(subjects)) {
     if (!isPlainObject(subject) || subject["kind"] !== "plugin") continue;
+    if (codexInRepository(key, subject)) return "0.23.0";
     const source = subject["source"];
-    if (isPlainObject(source) && typeof source["client"] === "string" && CLIENTS_READ_FROM_0_22.has(source["client"])) return "0.22.0";
-    needed = "0.21.0";
+    const release = isPlainObject(source) && typeof source["client"] === "string" && CLIENTS_READ_FROM_0_22.has(source["client"]) ? "0.22.0" : "0.21.0";
+    if (rankOf(release) > rankOf(needed)) needed = release;
   }
   return needed;
 }
 
 /** What `init` and `review` say when a lock first needs a newer CLI than the one CI may be pinned to. */
-export function readerNotice(version: "0.21.0" | "0.22.0"): string {
-  return version === "0.21.0"
-    ? "This lock pins plugins and needs nulladrift 0.21.0 or later. Raise the version your CI runs as well."
-    : "This lock pins plugins that Devin's or Codex's files name, and needs nulladrift 0.22.0 or later: 0.21.0 reads the lock but not those files, so its check reports them as removed. Raise the version your CI runs as well.";
+export function readerNotice(version: ReaderRelease): string {
+  switch (version) {
+    case "0.21.0":
+      return "This lock pins plugins and needs nulladrift 0.21.0 or later. Raise the version your CI runs as well.";
+    case "0.22.0":
+      return "This lock pins plugins that Devin's or Codex's files name, and needs nulladrift 0.22.0 or later: 0.21.0 reads the lock but not those files, so its check reports them as removed. Raise the version your CI runs as well.";
+    case "0.23.0":
+      return "This lock pins a Codex plugin kept in the repository's own marketplace, and needs nulladrift 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins, so its check reports them as removed. Raise the version your CI runs as well.";
+  }
 }
 
 /**
@@ -440,7 +466,7 @@ export async function writtenVersion(path: string): Promise<number | undefined> 
 }
 
 /** The release the lock at `path` needs as it is now (`minimumReader`), or nothing when it needs none or there is none. */
-export async function writtenReader(path: string): Promise<"0.21.0" | "0.22.0" | undefined> {
+export async function writtenReader(path: string): Promise<ReaderRelease | undefined> {
   try {
     const parsed = JSON.parse(await readFile(path, "utf8")) as { subjects?: unknown };
     return isPlainObject(parsed.subjects) ? minimumReader(parsed.subjects) : undefined;
@@ -456,10 +482,9 @@ export function firstVersion3(before: number | undefined, subjects: Parameters<t
 
 /**
  * The notice to give when a lock with these subjects is written over one that needed `before`: when
- * the release it needs goes up, from none to 0.21.0 or to 0.22.0, or from 0.21.0 to 0.22.0.
+ * the release it needs goes up, from none to any release or from one release to a later one.
  */
-export function newReaderNotice(before: "0.21.0" | "0.22.0" | undefined, subjects: Readonly<Record<string, unknown>>): string | undefined {
+export function newReaderNotice(before: ReaderRelease | undefined, subjects: Readonly<Record<string, unknown>>): string | undefined {
   const after = minimumReader(subjects);
-  const rank = (version: string | undefined) => (version === "0.22.0" ? 2 : version === "0.21.0" ? 1 : 0);
-  return after !== undefined && rank(after) > rank(before) ? readerNotice(after) : undefined;
+  return after !== undefined && rankOf(after) > rankOf(before) ? readerNotice(after) : undefined;
 }

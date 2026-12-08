@@ -472,7 +472,8 @@ export async function fetchSource(source: unknown, marketplace: Marketplace, fet
     const expected = dir === "." ? files.root : resolve(files.root, dir);
     const real = await realpath(expected).catch(() => undefined);
     if (real === undefined) throw new Unpinned(`has the source ${JSON.stringify(source)}, which is not in the repository`);
-    if (real !== expected) throw new Unpinned(`has the source ${JSON.stringify(source)}, which is or passes through a symbolic link; Claude Code does not read such a source either`);
+    // Codex's in-repo local plugins come through here too, so the reason names no client.
+    if (real !== expected) throw new Unpinned(`has the source ${JSON.stringify(source)}, which is or passes through a symbolic link, so it cannot be pinned`);
     if ((await fetches.inRepository(real)) === undefined) throw new Unpinned(`has the source ${JSON.stringify(source)}, which is outside the repository, so it cannot be pinned`);
     const stat = await lstat(real).catch(() => undefined);
     if (stat === undefined || !stat.isDirectory()) throw new Unpinned(`has the source ${JSON.stringify(source)}, which is not a directory`);

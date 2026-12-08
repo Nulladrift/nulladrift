@@ -16,6 +16,7 @@ import type { AuditReport } from "./types";
 const MAX_REPORT_BYTES = 16 * 1024 * 1024;
 
 const text = z.string().max(100_000);
+const signal = z.object({ kind: z.enum(STEERING_KINDS), quote: text, field: text });
 const reportSchema = z
   .object({
     schema: z.literal(1),
@@ -38,7 +39,7 @@ const reportSchema = z
       }),
     ),
     unreachable: z.array(z.object({ server: text, reason: text, kind: z.enum(["auth", "forbidden", "unreachable"]), subject: z.literal("plugin").optional() })),
-    steering: z.array(z.object({ server: text, signals: z.array(z.object({ kind: z.enum(STEERING_KINDS), quote: text, field: text })) })),
+    steering: z.array(z.object({ server: text, signals: z.array(signal) })),
     violations: z.array(z.object({ server: text, tool: text, kind: z.enum(CAPABILITY_KINDS), severity: z.enum(CAPABILITY_SEVERITIES), evidence: text })),
     unverified: z.array(text),
     partial: z.array(z.object({ server: text, reasons: z.array(text) })),
@@ -50,6 +51,15 @@ const reportSchema = z
     // Absent from a report written before it was reported.
     floatingDependencies: z
       .array(z.object({ server: text, ecosystem: z.enum(["npm", "pypi"]), name: text, version: text, dependencies: z.number().int().positive() }))
+      .optional(),
+    // Absent from a report written before the skill and instruction files were scanned.
+    instructionFiles: z
+      .object({
+        read: z.number().int().nonnegative(),
+        steering: z.array(z.object({ file: text, signals: z.array(signal), more: z.number().int().positive().optional() })),
+        notRead: z.array(z.object({ file: text, reason: text })),
+        stopped: text.optional(),
+      })
       .optional(),
   })
   // The rest of what `check --json` writes (tool, summary, unverifiedReasons) is not rendered.
@@ -71,6 +81,7 @@ export async function readCheckReport(path: string): Promise<{ report: AuditRepo
     undeclared: parsed.undeclared,
     ...(parsed.floating !== undefined ? { floating: parsed.floating } : {}),
     ...(parsed.floatingDependencies !== undefined ? { floatingDependencies: parsed.floatingDependencies } : {}),
+    ...(parsed.instructionFiles !== undefined ? { instructionFiles: parsed.instructionFiles } : {}),
     serversChecked: parsed.serversChecked,
     ...(parsed.pluginsChecked !== undefined ? { pluginsChecked: parsed.pluginsChecked } : {}),
     ...(parsed.pluginGaps !== undefined ? { pluginGaps: parsed.pluginGaps } : {}),
