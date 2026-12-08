@@ -86,15 +86,42 @@ export function clineMcpSettingsPath(env: Env = process.env, home: string = home
   return join(env["CLINE_DIR"] || join(home, ".cline"), "data", "settings", "cline_mcp_settings.json");
 }
 
+/**
+ * Devin's user directory: `%APPDATA%\devin` on Windows, and elsewhere `devin` under
+ * `XDG_CONFIG_HOME` when it is set, else `~/.config/devin` (docs.devin.ai/windsurf/plugins/cascade/mcp,
+ * docs.devin.ai/cli/reference/configuration/global-vs-local).
+ */
+export function devinConfigDir(os: NodeJS.Platform = platform(), env: Env = process.env, home: string = homedir()): string {
+  if (os === "win32") return join(env["APPDATA"] ?? join(home, "AppData", "Roaming"), "devin");
+  return join(env["XDG_CONFIG_HOME"] || join(home, ".config"), "devin");
+}
+
+/** Read only with `--user-configs`: one person's servers, whether in their home directory or in a gitignored file in the project. */
+function isPersonal(file: ConfigFile): boolean {
+  return file.scope === "user" || file.scope === "local";
+}
+
 /*
  * Where each client keeps its MCP servers, as its own source or documentation says. JetBrains AI
  * Assistant is not here: it keeps its servers in IDE settings, with no file its documentation names.
+ *
+ * Devin (docs.devin.ai/cli/extensibility/mcp/configuration and .../reference/configuration/
+ * config-file) keeps them in `mcp_config.json` since v3000.3, and before that under `mcpServers`
+ * in `config.json`, beside it in each place: the project's `.devin/`, committed; the same folder's
+ * `.local.json` files, gitignored, which `devin mcp add` writes by default; and its user directory.
+ * A project with both files runs the servers of both: Devin from v3000.3 moves `mcpServers` out of
+ * `config.json` into `mcp_config.json` when it starts, and a version before it reads only
+ * `config.json`. Which definition that move keeps for a name in both is not documented, so a name
+ * the two define differently is a conflict like any other, and one defined alike is read once.
+ * Devin Desktop's agent is Devin's and reads the same files. Windsurf's own file stays below:
+ * Devin Desktop's editor still discovers servers from it, and Devin imports them.
  */
 export function candidateConfigFiles(projectRoot: string): ConfigFile[] {
   const home = homedir();
   const copilotHome = process.env["COPILOT_HOME"] ?? join(home, ".copilot");
   // Gemini CLI reads its user settings from `GEMINI_CLI_HOME` in place of the home directory.
   const geminiHome = process.env["GEMINI_CLI_HOME"] || home;
+  const devinHome = devinConfigDir();
 
   return [
     { client: "claude-code", path: join(projectRoot, ".mcp.json"), scope: "project" },
@@ -106,6 +133,10 @@ export function candidateConfigFiles(projectRoot: string): ConfigFile[] {
     { client: "roo-code", path: join(projectRoot, ".roo", "mcp.json"), scope: "project" },
     { client: "kiro", path: join(projectRoot, ".kiro", "settings", "mcp.json"), scope: "project" },
     { client: "amazon-q", path: join(projectRoot, ".amazonq", "mcp.json"), scope: "project" },
+    { client: "devin", path: join(projectRoot, ".devin", "mcp_config.json"), scope: "project" },
+    { client: "devin", path: join(projectRoot, ".devin", "config.json"), scope: "project" },
+    { client: "devin", path: join(projectRoot, ".devin", "mcp_config.local.json"), scope: "local" },
+    { client: "devin", path: join(projectRoot, ".devin", "config.local.json"), scope: "local" },
     { client: "claude-code", path: join(home, ".claude.json"), scope: "user" },
     { client: "cursor", path: join(home, ".cursor", "mcp.json"), scope: "user" },
     { client: "claude-desktop", path: claudeDesktopPath(), scope: "user" },
@@ -118,6 +149,8 @@ export function candidateConfigFiles(projectRoot: string): ConfigFile[] {
     { client: "kiro", path: join(kiroHome(), "settings", "mcp.json"), scope: "user" },
     { client: "amazon-q", path: join(home, ".aws", "amazonq", "mcp.json"), scope: "user" },
     { client: "cline", path: clineMcpSettingsPath(), scope: "user" },
+    { client: "devin", path: join(devinHome, "mcp_config.json"), scope: "user" },
+    { client: "devin", path: join(devinHome, "config.json"), scope: "user" },
   ];
 }
 
@@ -149,9 +182,10 @@ export interface Discovery {
    */
   searched: string[];
   /**
-   * User-level config files that exist and were left out, because `--user-configs` was not given.
-   * They hold one person's servers, often with their keys and home paths, and the lock is a file
-   * the whole team commits; so they are read only when asked for, and said to be there when not.
+   * User-level config files, and gitignored ones in the project, that exist and were left out,
+   * because `--user-configs` was not given. They hold one person's servers, often with their keys
+   * and home paths, and the lock is a file the whole team commits; so they are read only when
+   * asked for, and said to be there when not.
    */
   userConfigsSkipped: string[];
   /** Names defined more than once, identically each time; the first definition was used. */
@@ -176,13 +210,16 @@ type ReadResult = { present: false } | { present: true; ok: true; value: unknown
  * The config files whose own client reads them as JSON with comments and trailing commas. VS Code
  * reads `mcp.json` as `jsonc` with trailing commas allowed (its source says so); Cursor and Copilot
  * CLI accept both in their current releases, and Zed reads its settings with `serde_json_lenient`,
- * which allows both. Gemini CLI strips comments and then calls JSON.parse, so it takes a comment
- * and refuses a trailing comma. Claude Code, Claude Desktop, Roo Code, Cline and Amazon Q's IDE
- * plugins parse with JSON.parse and refuse both, and nothing published says what Windsurf or Kiro
- * does, so for those a comment is reported, as their client would fail on it. A file named with
- * --config could be anyone's: it is read leniently only when it is in VS Code's format.
+ * which allows both. Devin documents comments in its config files and says nothing of trailing
+ * commas; both are taken, as the plugin reader takes them in `.devin/config.json`, so that the two
+ * readers of that file never disagree about whether it can be read. Gemini CLI strips comments
+ * and then calls JSON.parse, so it takes a comment and refuses a trailing comma. Claude Code,
+ * Claude Desktop, Roo Code, Cline and Amazon Q's IDE plugins parse with JSON.parse and refuse
+ * both, and nothing published says what Windsurf or Kiro does, so for those a comment is
+ * reported, as their client would fail on it. A file named with --config could be anyone's: it is
+ * read leniently only when it is in VS Code's format.
  */
-const JSONC_CLIENTS = new Set<ClientKind>(["vscode", "cursor", "copilot", "zed"]);
+const JSONC_CLIENTS = new Set<ClientKind>(["vscode", "cursor", "copilot", "zed", "devin"]);
 const COMMENT_CLIENTS = new Set<ClientKind>(["gemini-cli"]);
 /** Codex's `config.toml`. */
 const TOML_CLIENTS = new Set<ClientKind>(["codex"]);
@@ -295,13 +332,14 @@ export async function discoverServers(
    * Cursor, Windsurf, Copilot, and every other client's own) describe one person's servers:
    * pinning them wrote their arguments, home paths and key names into the project's committed
    * lock and into every reading pushed, and a teammate or a CI runner without those files saw
-   * them as removed.
+   * them as removed. A gitignored file in the project (Devin's `.devin/mcp_config.local.json`)
+   * is one person's too, and is read on the same terms.
    */
   const candidates = candidateConfigFiles(projectRoot);
-  const userFiles = candidates.filter((file) => file.scope === "user");
+  const userFiles = candidates.filter(isPersonal);
   const files: ConfigFile[] = [
     ...extraFiles.map((path): ConfigFile => ({ client: "generic", path: resolve(projectRoot, path) })),
-    ...candidates.filter((file) => options.userConfigs === true || file.scope !== "user"),
+    ...candidates.filter((file) => options.userConfigs === true || !isPersonal(file)),
   ];
 
   const byName = new Map<string, { server: ConfiguredServer; from: string }>();
