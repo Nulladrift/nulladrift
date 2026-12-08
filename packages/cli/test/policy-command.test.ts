@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { reseal } from "@nulladrift/core";
 import { runPolicy, type PolicyOptions } from "../src/commands/policy";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE } from "../src/lib/exit";
+import { buildLockedServer } from "../src/lock/build";
 import { writeLockfile } from "../src/lock/io";
 import type { LockedMarketplaceSource, LockedPlugin, LockedSubject } from "../src/lock/types";
 import { configured, http, lockWith, stdio, surface } from "./helpers";
@@ -460,6 +461,23 @@ describe("policy export with plugins", () => {
     expect(run.stdout).toMatch(/Allowed, with what a plugin installs left to a branch or a registry:\s+plugin:formatter@acme-tools: marketplace github acme\/tools at main, which can change/);
     expect((await claudeFile()).strictKnownMarketplaces).toEqual([{ source: "github", repo: "acme/tools", ref: "main" }]);
     expect((await captured(() => runPolicy(options({ strict: true })))).result).toBe(EXIT_DRIFT);
+  });
+
+  it("under --wrap, leaves out a plugin's stdio server, which the plugin starts itself, and does not also call it floating", async () => {
+    const server = `${KEY} › helper`;
+    const helper = buildLockedServer(
+      { name: server, source: { client: "claude-code", file: `${KEY} › .mcp.json`, scope: "project", plugin: KEY }, transport: stdio("npx", ["-y", "@acme/helper-mcp"]) },
+      surface(),
+    );
+    await writePluginLock({ [KEY]: pinnedPlugin({ source: "github", repo: "acme/tools", ref: COMMIT }), [server]: helper });
+    const plain = JSON.parse((await captured(() => runPolicy(options({ client: "claude-code", json: true })))).stdout) as { floating: Array<{ subject: string; kind: string }> };
+    expect(plain.floating).toEqual([{ subject: server, kind: "plugin-server", asked: "@acme/helper-mcp" }]);
+    const wrapped = JSON.parse((await captured(() => runPolicy(options({ client: "claude-code", json: true, wrap: { command: ["npx", "-y", "nulladrift@0.24.0"], lock: "/etc/nulladrift/mcp.lock" } })))).stdout) as {
+      floating: unknown[];
+      skipped: Array<{ subject: string; reason: string }>;
+    };
+    expect(wrapped.floating).toEqual([]);
+    expect(wrapped.skipped).toEqual([{ subject: server, kind: "plugin-server", reason: expect.stringMatching(/cannot be changed to start through nulladrift run/) }]);
   });
 
   it("fails policy check on a deployed Claude Code file that lets plugins come from any marketplace", async () => {

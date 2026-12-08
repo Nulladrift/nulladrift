@@ -65,7 +65,6 @@ export interface PolicyOptions {
   wrap?: Wrapper;
 }
 
-
 function clientsFrom(value: string | undefined, action: "export" | "check"): PolicyClient[] | string {
   if (value === undefined || value === "all") {
     return action === "export" ? [...POLICY_CLIENTS] : `--client is required for check: one of ${POLICY_CLIENTS.join(", ")}`;
@@ -248,9 +247,11 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
     return EXIT_INCOMPLETE;
   }
   const unwrapped = policyInputFromLock(lock);
-  // Read before wrapping: wrapped, every command starts with nulladrift's own, which is not the server's.
-  const floating = floatingServers(lock, unwrapped, options.projectRoot);
   const input = options.wrap === undefined ? unwrapped : wrapPolicyInput(unwrapped, options.wrap);
+  // Read before wrapping: wrapped, every command starts with nulladrift's own, which is not the server's.
+  // Only for what the policy still allows: wrapping leaves out a plugin's stdio server, which is said once, as left out.
+  const allowed = new Set(input.allow.map((entry) => entry.name));
+  const floating = floatingServers(lock, unwrapped, options.projectRoot).filter((note) => allowed.has(note.subject));
   const output = generatePolicies(input, clients);
   const digest = policyDigest(input);
 
