@@ -1,6 +1,7 @@
 import type { CapabilityViolation, ServerSteering } from "@nulladrift/core";
 import type { Change } from "../diff/types";
 import type { InstructionScan } from "../instructions/scan";
+import type { OutsideSources } from "../outside/scan";
 import type { FloatingRequest } from "../lock/provenance";
 import type { UndeclaredServer } from "./undeclared";
 
@@ -109,6 +110,13 @@ export interface AuditReport {
    * run, not what is new. Never affects the exit code, and never written to the lock.
    */
   instructionFiles?: InstructionScan;
+  /**
+   * Content from outside the repository that the project's committed files name and the lock does
+   * not pin: Zed's dev container extensions, Gemini CLI's remote subagents, and a `skills-lock.json`
+   * (a lockfile of its own, counted and left alone). Never affects the exit code, and never written
+   * to the lock.
+   */
+  outsideSources?: OutsideSources;
   /**
    * Servers read, but not in full, and why. Fails the audit (exit 2) unless `--allow-partial`,
    * since a clean comparison against part of a surface says nothing about the rest of it.
