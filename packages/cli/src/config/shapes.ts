@@ -176,6 +176,34 @@ const amazonQ: Shaper = (value) => {
   return { invalid: "it has neither `command` nor `url`" };
 };
 
+/**
+ * Devin: `mcpServers`, with the fields its documentation lists. A `command` is a stdio server and
+ * a `url` a remote one, Streamable HTTP unless `transport` is `sse`
+ * (docs.devin.ai/cli/extensibility/mcp/configuration); Cascade, Windsurf's agent, reads the same
+ * user file and takes the address as `serverUrl` too (docs.devin.ai/windsurf/plugins/cascade/mcp).
+ * `type` and `cwd` are not among the fields. Neither page says which of a command and an address
+ * set together runs, or which of two different addresses, so neither is guessed. The OAuth fields
+ * (`oauthClientId`, `oauthClientSecret`, `oauthResource`, `oauthScopes`) are for Devin's own sign-in
+ * in a browser with a registered client, which is not the flow `oauth.clientSecret` starts here,
+ * and are not read. `disabled` is not read either: a disabled server is one command from running,
+ * and is pinned like the rest, as in every other client's file.
+ */
+const devin: Shaper = (value) => {
+  const transport = value["transport"];
+  if (transport !== undefined && transport !== "http" && transport !== "sse") return { invalid: "Devin reads `transport` as http or sse" };
+  const { url, serverUrl } = value;
+  if (url !== undefined && serverUrl !== undefined && url !== serverUrl) {
+    return { unsupported: "it sets `url` and `serverUrl` to different addresses, and Devin's documentation does not say which one it connects to" };
+  }
+  const address = url ?? serverUrl;
+  if (value["command"] !== undefined && address !== undefined) {
+    return { unsupported: "it sets both `command` and an address, and Devin's documentation does not say which one it starts" };
+  }
+  if (value["command"] !== undefined) return { entry: stdio(value) };
+  if (address !== undefined) return { entry: remote(transport === "sse" ? "sse" : "http", address, value["headers"]) };
+  return { invalid: "it has neither `command` nor `url`" };
+};
+
 const SHAPERS: Partial<Record<ClientKind, Shaper>> = {
   zed,
   codex,
@@ -184,6 +212,7 @@ const SHAPERS: Partial<Record<ClientKind, Shaper>> = {
   kiro,
   "amazon-q": amazonQ,
   cline,
+  devin,
 };
 
 /** One entry of `client`'s server map, in the shared shape. */
