@@ -615,6 +615,8 @@ other there until it can hold both.
 - **`tools[].execution`**: how a tool may be run; `taskSupport` is `forbidden`, `optional` or
   `required`. A tool that starts requiring to be run as a task behaves differently for every
   client, so a change is reported, as `tool.changed`.
+- **`policy.pluginUserConfig`**: which environment variable fills each `${user_config.KEY}` in a
+  plugin's server definitions, by plugin key; names only (§16).
 - **`policy.allowUnreachable`**: the lock's default for `--allow-unreachable`. Unless it is
   `true`, a server that cannot be reached leaves the audit incomplete, and `check` exits 2.
   `policy.allowPartial` makes the same choice about a surface read in part (section 11).
@@ -743,6 +745,146 @@ command is asked about again.
 each plugin that could not be pinned, with its reason, in `unreachablePlugins`. Control plane 0.8.0
 or later records them; an older one drops both lists and `push` says so.
 
+## 16. The MCP servers a plugin brings
+
+Hashing a plugin pins how its servers are reached, not what they offer: a remote server can change
+its tools behind the same URL, and `npx -y some-server@latest` is the same line in the plugin while
+the package behind it changes. So the servers a pinned plugin brings are started and pinned as
+`mcp-server` subjects, and compared by the same diff as a configured server: every change kind
+in §6 applies, and the steering scan reads their descriptions. The design is
+`DESIGN-PLUGIN-SERVERS.md`; this section is what reaches the lock.
+
+**Where the definitions are read.** From the plugin's files as fetched for its pin (§15), with
+nothing new downloaded. Each client that enables the plugin has its own reading:
+
+| Client | Read | A name defined twice |
+| --- | --- | --- |
+| Claude Code | `.mcp.json`, then `.claude-plugin/plugin.json`'s `mcpServers`: an inline map, a path to a JSON file, an MCPB bundle, or a list of these | the later wins |
+| Copilot CLI | the first of `.plugin/plugin.json`, `plugin.json`, `.github/plugin/plugin.json`, `.claude-plugin/plugin.json`, its `mcpServers`, then `.mcp.json`, then `.github/mcp.json`; the marketplace entry's `mcpServers` when the plugin ships none | the first wins |
+| Codex | the `mcpServers` of `.codex-plugin/plugin.json`, `.claude-plugin/plugin.json` or `.cursor-plugin/plugin.json` (the marketplace entry when there is no manifest), instead of `.mcp.json` | the later wins |
+| Devin | `.mcp.json` (unless the manifest's `paths` are `exclusive`), then the `mcpServers` of `.devin-plugin/plugin.json` or `.claude-plugin/plugin.json` | the first wins |
+
+An Agent Plugins plugin (a root `plugin.json` naming the spec's `$schema`, or any root `plugin.json`
+for Devin) keeps its servers in a root `mcp.json`, for Copilot, Codex and Devin. A file holds the
+map under `mcpServers`, or is the map. Where a client's documentation leaves something open, the
+reading that audits more is taken: Copilot's three sources are all read rather than the first that
+exists, the first definition of a name kept, as VS Code's parser keeps the manifest's over the
+file's. Placeholders are filled as the client fills them: `${VAR}`, `${VAR:-default}` and
+`${CLAUDE_PROJECT_DIR}` (the project) for Claude Code, Copilot and Devin, with the same refusal of
+this run's own credentials (`NULLADRIFT_*`, `ACTIONS_*`, `CI_JOB_TOKEN`, ...) as any config; nothing
+for Codex, which passes values as written.
+
+**What is started.** A remote server, and a stdio server whose definition names nothing in the
+plugin. A definition that names `${CLAUDE_PLUGIN_ROOT}`, `${PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` or
+`${PLUGIN_DATA}` (or a client's other spelling of them, braces or not), runs in a relative `cwd`
+(the plugin's root to Codex), or runs or loads a file the plugin holds is the plugin's own code. It
+is never started: its files are pinned already, and starting it would mean writing the plugin to
+disk and running it. It is not in the lock, and `check` says it as information
+(`pluginCodeServers` in `--json`, the SARIF note `plugin.server.code`), never as an unfinished
+audit. So is an MCPB bundle in the plugin. One named by URL is downloaded by the client when the
+plugin loads; it is not fetched here, and is reported as not audited, with nothing to agree to. A
+server whose `url` is empty, which Claude Code shows as not configured, is not started and is said
+in a note.
+
+**Where it may be reached.** A plugin's server is at an address a third party chose, so it is held
+to the rules a plugin's own download is (`plugins/http.ts`): no `localhost`, no loopback, unspecified
+or link-local address, no cloud metadata address or name (`169.254.169.254`, `100.100.100.200`,
+`fd00:ec2::254`, `metadata.google.internal`), in any spelling, IPv4-mapped IPv6 included. The host is
+checked as written, once its placeholders are filled, before anything starts; a name is checked again
+in the connection's own lookup, which connects only to the addresses it lets through, so a name
+cannot resolve to an allowed address for the check and a forbidden one for the connection. OAuth
+requests made for such a server go the same way. A server refused either way is not connected to,
+and is not audited: `<host> is a loopback, link-local or metadata address, which is not connected
+to`. Like a plugin whose source is at such an address, it can be agreed to in `unaudited`, by its
+transport, so a changed address is asked about again; it is still reported as not audited on every
+run, and still fails `check` unless `--allow-unreachable` is given. A server a config defines is not
+held to this: its address is the project's choice. Tests reach a stand-in on 127.0.0.1 with
+`NULLADRIFT_TEST_LOCAL_SOURCES=1`, which allows loopback and nothing else.
+
+**What `check` starts.** Only a server the lock pins, read from plugin files that hash exactly as the
+lock's pin of the plugin does: every file the client's reading looked at, present or absent. Any
+other is read, not started, and reported as not audited with `notStarted: true` and the files that
+changed. A plugin update that changes a server's definition is therefore `plugin.code.changed`
+plus a server `check` did not start (exit 2), and a new command never runs in CI before a person has
+read it. `init` and `review` start it. A server the lock does not pin at all (the first `check` after
+upgrading to this release, in a project that enables such a plugin) is the same: `server.added`
+and not started, until `review` pins it.
+
+**The subject.**
+
+```json
+"plugin:linear@codex:openai-curated › linear": {
+  "kind": "mcp-server",
+  "source": {
+    "client": "codex",
+    "file": "plugin:linear@codex:openai-curated › .mcp.json",
+    "scope": "project",
+    "plugin": "plugin:linear@codex:openai-curated"
+  },
+  "transport": { "type": "http", "url": "https://mcp.linear.app/mcp" },
+  ...
+}
+```
+
+- **The key** is the plugin's key, ` › `, and the server's name. When the clients that enable one
+  plugin read a server differently (a plugin in `.claude/settings.json` is read by Claude Code and by
+  Copilot, and some plugins give each client its own definitions), each reading is
+  its own subject, keyed with the first client that reads it so, in the order Claude Code, Copilot,
+  Codex, Devin: `… › linear (claude-code)` and `… › linear (copilot)`. Readings are the same when
+  the lock would record the same transport and the same command, arguments, environment, address,
+  headers and OAuth settings would be used; identical readings are one subject with no suffix. A
+  server's name is printable ASCII with no space, at most 128 characters, so the suffix cannot be
+  part of one; another name is reported as not audited, keyed by the file that defines it. No plugin
+  key holds ` › ` and no configured server may start with `plugin:`, so the key alone says what it is.
+- **`source.plugin`** is the plugin's key. `source.file` is the file in the plugin that defines the
+  server, written as a report names a file in a plugin; `source.client` the client's own name
+  (`claude-code`, `copilot`, `codex`, `devin`), since only a reader of version 4 sees it. All of
+  `source` is outside the digest, as for any server.
+- **The rest** is a server's entry (§1 to §12), `provenance` and `launch` included. The transport
+  keeps placeholders as written, `${user_config.KEY}` among them, and names of headers and
+  variables, never their values.
+
+**Sign-in, tokens and settings.** As for a configured server, and otherwise not audited (exit 2)
+unless agreed to in `unaudited`, keyed as the subject would be. `nulladrift login` and `logout` take
+the server's key (`nulladrift login 'plugin:linear@acme-tools › linear'`) and store a token for its
+address, which is what `check` looks one up by. A `${VAR}` is filled from the environment, as CI
+sets it. A credential profile (§13) is named by the server's key too,
+`"credentials": { "plugin:linear@acme-tools › linear": { "admin": { "LINEAR_TOKEN": "LINEAR_ADMIN_TOKEN" } } }`,
+pinned as `plugin:linear@acme-tools › linear#admin`, and read only when the server it reads again
+is started. A Claude Code plugin's install-time settings, `${user_config.KEY}`, are filled from the
+environment variable `policy.pluginUserConfig` names for that plugin:
+
+```json
+"policy": {
+  "pluginUserConfig": {
+    "plugin:alloydb@claude-plugins-official": { "project_id": "ALLOYDB_PROJECT", "api_key": "ALLOYDB_KEY" }
+  }
+}
+```
+
+Names only, checked as credential profiles' are (§13): a value pasted in, or a name shaped like a
+credential, is refused when the lock is read. Neither a variable that happens to be called
+`user_config.KEY` nor the default the plugin's manifest offers is used. A setting with no variable
+named, or one whose variable is not set, leaves the server not audited, and the reason names it.
+
+**Left out of `push` and `policy export`.** The control plane works out a server's identity from
+its transport alone, so a plugin's server would join its catalogue as an ordinary one; and a
+client's allowlist names a server by command or URL alone, so writing one there would allow it
+whether or not its plugin is enabled. Neither carries them until a server can be linked to its
+plugin there. `policy export` lists the ones it left out. `scan` does not count them as approving a
+server a config defines.
+
+## Version 4: a lock that holds a plugin's server
+
+A lock is written as `lockfileVersion: 4` when it holds a server a plugin brings: a subject with
+`source.plugin`, or an agreement in `unaudited` keyed under a plugin. Otherwise it is 3 or 2, and
+written byte for byte as 0.23.0 wrote it. CLIs 0.21.0 to 0.23.0 would read such a server as one a
+config defines, find no config that defines it, report `server.removed`, delete it on
+`review --accept-all`, and put it in `policy export`'s allowlists. They refuse version 4 with "mcp.lock
+is lockfileVersion 4; this build understands 2 and 3. Upgrade nulladrift rather than letting it
+guess." `init` and `review` say a lock needs 0.24.0 or later the first time they write one. This
+build reads 2, 3 and 4.
+
 ## Version 3: a lock that pins a plugin
 
 A lock is written as `lockfileVersion: 3` when it pins at least one plugin, and as 2 otherwise.
@@ -755,7 +897,7 @@ reads version 2.
 
 The version is decided by what the lock holds, when it is written, not by the caller. `init` and
 `review` say so the first time they write version 3, and removing the last plugin writes version 2
-again. This build reads 2 and 3, and upgrades 1 on read as before.
+again. This build reads 2, 3 and 4 (§16), and upgrades 1 on read as before.
 
 A lock that pins a Devin or Codex plugin is still version 3, with nothing in it that 0.21.0's
 parser refuses. But 0.21.0 does not read Devin's or Codex's files, so its `check` finds those

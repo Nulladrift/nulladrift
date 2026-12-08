@@ -8,7 +8,7 @@
 import { CAPABILITY_KINDS, redactArgs } from "@nulladrift/core";
 import { z } from "zod";
 import type { JsonValue } from "./types";
-import { LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGINS } from "./types";
+import { LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGIN_SERVERS, LOCKFILE_VERSION_WITH_PLUGINS } from "./types";
 
 /**
  * JSON exactly as JSON.parse produced it, checked without being rebuilt.
@@ -155,6 +155,8 @@ const server = z.object({
     client: z.string(),
     file: z.string(),
     scope: z.enum(["project", "user", "local"]).optional(),
+    // Listed here or lost: stripped on read, a plugin's server would be taken for one a config defines.
+    plugin: z.string().startsWith("plugin:", "expected the key of the plugin that brings this server").optional(),
   }),
   transport,
   provenance: provenance.optional(),
@@ -279,7 +281,7 @@ export const lockfileSchema = z.object({
    * An unknown version is refused rather than read optimistically: a format we do not understand
    * is exactly the case where guessing produces a confident wrong answer about what changed.
    */
-  lockfileVersion: z.union([z.literal(LOCKFILE_VERSION), z.literal(LOCKFILE_VERSION_WITH_PLUGINS)]),
+  lockfileVersion: z.union([z.literal(LOCKFILE_VERSION), z.literal(LOCKFILE_VERSION_WITH_PLUGINS), z.literal(LOCKFILE_VERSION_WITH_PLUGIN_SERVERS)]),
   generatedBy: z.string().optional(),
   policy: z
     .object({
@@ -305,6 +307,21 @@ export const lockfileSchema = z.object({
               .record(variableName("a variable name"), variableName("the name of an environment variable, never its value"))
               .refine((mapping) => Object.keys(mapping).length > 0, "a profile maps at least one variable"),
           ),
+        )
+        .optional(),
+      /*
+       * Names only, like `credentials`: which environment variable fills each `${user_config.KEY}`
+       * in a plugin's server definitions. A value pasted in by mistake is refused, not committed.
+       */
+      pluginUserConfig: z
+        .record(
+          z.string().startsWith("plugin:", "a plugin is named by its key in mcp.lock, such as plugin:formatter@acme-tools"),
+          z
+            .record(
+              z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/, "a setting is named as its plugin's userConfig names it: letters, digits, '_', '.' or '-'"),
+              variableName("the name of an environment variable, never its value"),
+            )
+            .refine((mapping) => Object.keys(mapping).length > 0, "a plugin's entry maps at least one setting"),
         )
         .optional(),
     })

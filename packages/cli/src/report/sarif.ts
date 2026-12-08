@@ -81,6 +81,12 @@ const FLOATING_DEPENDENCIES_RULE = "server.dependencies.floating";
  * anyway. Not a change kind; nothing moved.
  */
 const UNDECLARED_RULE = "server.capability.undeclared";
+/*
+ * A note, beside the verdict and not part of it: a server a plugin brings that runs code from the
+ * plugin, which the plugin's files pin. Never started, so nothing about its surface is known; a
+ * change to its code is a change to the plugin, reported as one. Not a change kind; nothing moved.
+ */
+const PLUGIN_CODE_RULE = "plugin.server.code";
 
 const RULE_HELP: Partial<Record<ChangeKind, string>> = {
   "tool.capability.gained":
@@ -173,6 +179,7 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
   const floating = report.floating ?? [];
   const floatingDependencies = report.floatingDependencies ?? [];
   const undeclared = report.undeclared ?? [];
+  const pluginCode = report.pluginCodeServers ?? [];
 
   /*
    * One shape for all three sources. Without it the three `map`s infer three different literal
@@ -265,6 +272,15 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
           defaultConfiguration: { level: "note" as const },
         }]
       : []),
+    ...(pluginCode.length > 0
+      ? [{
+          id: PLUGIN_CODE_RULE,
+          name: "PluginServerRunsPluginCode",
+          shortDescription: { text: "A plugin's MCP server that runs code from the plugin" },
+          fullDescription: { text: "A server a plugin brings whose definition names the plugin's own files (${CLAUDE_PLUGIN_ROOT}, a relative working directory, a script in the plugin). It is never started by the audit: the plugin's files pin that code, and a change to them is a change to the plugin. It does not affect the exit code." },
+          defaultConfiguration: { level: "note" as const },
+        }]
+      : []),
     ...(floatingDependencies.length > 0
       ? [{
           id: FLOATING_DEPENDENCIES_RULE,
@@ -346,7 +362,7 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
           ...unread.map<SarifResult>((failure) => ({
             ruleId: UNREAD_RULE,
             level: "warning",
-            message: { text: `${failure.server}: could not be read (${AUDIT_FAILURE_LABEL[failure.kind]}). ${failure.reason}` },
+            message: { text: `${failure.server}: could not be read (${failure.notStarted ? "not started" : AUDIT_FAILURE_LABEL[failure.kind]}). ${failure.reason}` },
             locations: at(failure.server, failure.server),
             partialFingerprints: { "mcpAuditChange/v1": `${failure.server}/unread` },
           })),
@@ -370,6 +386,13 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
             message: { text: `${entry.server}: ${floatingLine(entry)}` },
             locations: at(entry.server, entry.server),
             partialFingerprints: { "mcpAuditChange/v1": `${entry.server}/floating` },
+          })),
+          ...pluginCode.map<SarifResult>((entry) => ({
+            ruleId: PLUGIN_CODE_RULE,
+            level: "note",
+            message: { text: `${entry.server}: ${entry.reason}` },
+            locations: at(entry.server, entry.server),
+            partialFingerprints: { "mcpAuditChange/v1": `${entry.server}/plugin-code` },
           })),
           ...floatingDependencies.map<SarifResult>((entry) => ({
             ruleId: FLOATING_DEPENDENCIES_RULE,

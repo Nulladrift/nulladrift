@@ -86,6 +86,8 @@ export function renderJsonReport(report: AuditReport, exitCode: ExitCode): strin
       floatingDependencies: report.floatingDependencies ?? [],
       /** What each plugin's pin leaves out, by plugin. Never part of the verdict. */
       pluginGaps: report.pluginGaps ?? {},
+      /** Servers a plugin brings that run code from the plugin, which its files pin: server, reason. Never started, and never part of the verdict. */
+      pluginCodeServers: report.pluginCodeServers ?? [],
       /** The steering scan over the skill and instruction files committed here: read, steering, notRead, stopped. Never part of the verdict. */
       instructionFiles: report.instructionFiles ?? { read: 0, steering: [], notRead: [] },
     },

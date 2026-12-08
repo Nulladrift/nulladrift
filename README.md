@@ -81,6 +81,11 @@ can read the environment of the step that started it, so give that step only wha
 the servers themselves ([SECURITY.md](SECURITY.md)). A secret your workflow sets for a server is
 filled as written.
 
+`check` also starts the MCP servers that the plugins your settings enable bring, and pins their
+tools, but only a definition `mcp.lock` already approved: one a plugin update changed is reported
+and not started until somebody runs `review`, and one that runs the plugin's own code is never
+started (see [Plugins from outside the repository](#plugins-from-outside-the-repository)).
+
 When it fails, see what moved and decide:
 
 ```bash
@@ -997,6 +1002,65 @@ the same: name an exact version in the marketplace entry. A plugin enabled in se
 lock does not pin is `plugin.added`, so the first `check` after upgrading fails in a repository
 that already enables plugins, until `review` pins them.
 
+**The MCP servers a plugin brings.** Hashing a plugin pins *how* its servers are reached: the
+URL, or the launch line. It does not pin what they offer. A remote server can change its tools
+while its URL stays the same, and `npx -y some-server@latest` is the same line in the plugin while
+the package behind it changes. So `init`, `check` and `review` also start the servers a pinned
+plugin brings and pin their tools, as they do for the servers your configs define: same
+environment, timeouts, OAuth and credential refusals, same change kinds, and the same steering
+scan of their descriptions.
+
+- **Read from the plugin's files, as each client reads them.** Nothing new is downloaded. Claude
+  Code: `.mcp.json` and the `mcpServers` of `.claude-plugin/plugin.json`. Copilot CLI: its manifest's
+  `mcpServers`, `.mcp.json` and `.github/mcp.json`, else the marketplace entry. Codex: the
+  manifest's `mcpServers` instead of `.mcp.json`. Devin: `.mcp.json`, then its manifest's
+  `mcpServers`. An Agent Plugins plugin's root `mcp.json` for Copilot, Codex and Devin.
+- **Started: a remote server, or a stdio server that names nothing in the plugin** (`npx`, `uvx`,
+  `docker`, a binary on `PATH`). One that names `${CLAUDE_PLUGIN_ROOT}`, `${PLUGIN_ROOT}`,
+  `${CLAUDE_PLUGIN_DATA}`, `${PLUGIN_DATA}`, a relative `cwd` or a file in the plugin runs the
+  plugin's own code, which its files already pin. It is never started (that would mean writing the
+  plugin to disk and running it in CI), and is said as information, never as an unfinished audit.
+- **Not at a loopback, link-local or metadata address.** A plugin's server is at an address a third
+  party chose, so it is held to the rules a plugin's own download is: `localhost`, `127.0.0.1`,
+  `169.254.169.254`, `metadata.google.internal`, `[::ffff:a9fe:a9fe]` and the like are refused as
+  written, and a name is refused when the connection's own lookup resolves it to one, so a name
+  cannot resolve one way for the check and another for the connection. Such a server is not
+  connected to, and is not audited (exit 2) until it is agreed to in `unaudited` by how it is
+  reached. A server your own config defines is not held to this: you chose its address.
+- **`check` starts one only as a person approved it**: pinned in `mcp.lock`, from plugin files that
+  hash exactly as the lock's pin of the plugin does. A plugin update that changes a server's
+  definition is `plugin.code.changed`, and the server is reported as `not started` (exit 2), so a
+  new command never runs in CI, with CI's secrets, before anybody has read it. `init` and `review`,
+  which a person runs, start it.
+- **Keyed under the plugin**: `plugin:linear@codex:openai-curated › linear`, with `source.plugin`
+  naming the plugin. Drift reads as it does for any server:
+
+  ```
+    high   plugin:linear@acme-tools › linear › search_issues  tool.description.changed
+  ```
+
+  When the clients that enable a plugin read one server differently, each reading is pinned on its
+  own, keyed with the first client that reads it so: `… › linear (copilot)`.
+- **A server that needs a sign-in, a token or a setting** is handled as a configured server is:
+  `nulladrift login '<key>'`, CI variables or credential profiles named by its key, and otherwise
+  not audited (exit 2) unless agreed to in `unaudited`. A Claude Code plugin's install-time
+  settings, `${user_config.KEY}`, come from an environment variable the lock names, names only:
+
+  ```json
+  "policy": { "pluginUserConfig": { "plugin:alloydb@claude-plugins-official": { "project_id": "ALLOYDB_PROJECT" } } }
+  ```
+
+  The lock keeps the placeholder, never the value. A setting it names no variable for leaves the
+  server unaudited, and the report says which.
+- **Not sent by `push`, and not written by `policy export`.** The control plane would take one for
+  an ordinary server, and a client's allowlist names a server by command or URL alone, which would
+  allow it whether or not its plugin is enabled. `policy export` says which it left out.
+
+**Version 4.** A lock that holds a server a plugin brings is written as `lockfileVersion: 4`, and
+`init` and `review` say it needs nulladrift 0.24.0 or later. CLIs 0.21.0 to 0.23.0 would read such
+a server as one a config defines, find no config that does and report it removed; they refuse
+version 4 with "Upgrade nulladrift" instead. A lock without one stays at 3 or 2, byte for byte.
+
 **Version 3.** A lock that pins a plugin is written as `lockfileVersion: 3`, and `init` and
 `review` say so the first time: "This lock pins plugins and needs nulladrift 0.21.0 or later.
 Raise the version your CI runs as well." An older CLI refuses a version 3 lock and says to
@@ -1008,7 +1072,8 @@ in the repository's own marketplace needs 0.23.0 or later, and they say that: 0.
 lock but does not pin those plugins, so its `check` reports them as `plugin.removed`. `push` sends
 plugins too, which control plane 0.8.0 or later records (see
 [the hosted control plane](#the-hosted-control-plane)). `policy export`, `run` and
-`deniedCapabilities` apply to MCP servers only.
+`deniedCapabilities` apply to MCP servers only; `deniedCapabilities` covers the servers a plugin
+brings, and `policy export` leaves those out.
 
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:

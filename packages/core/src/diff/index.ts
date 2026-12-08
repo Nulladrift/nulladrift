@@ -852,6 +852,8 @@ function arrived(name: string, entry: LockedSubject): Change {
 
 function departed(name: string, entry: LockedSubject): Change {
   if (isPlugin(entry)) return pluginRemoved(name, entry);
+  // A plugin's server leaves with its plugin, or when the plugin stops bringing it as one that is started.
+  if (entry.source?.plugin !== undefined) return change("server.removed", name, "its plugin no longer brings this server as one that is started; see the plugin's own changes", { before: entry });
   return change("server.removed", name, "server is no longer configured", { before: entry });
 }
 

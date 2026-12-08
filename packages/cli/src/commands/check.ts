@@ -81,6 +81,8 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
     pluginsChecked: plugins(result.lock).length,
     // What each plugin's pin leaves out: beside the verdict, like `unverified`.
     pluginGaps: result.pluginGaps,
+    // A plugin's servers that run its own code, which its files pin: information, never the verdict.
+    pluginCodeServers: result.pluginCodeServers,
     servers: [...new Set([...Object.keys(result.lock.subjects), ...result.unreachable.map((failure) => failure.server)])],
     lockPath: options.lockPath,
     projectRoot: options.projectRoot,

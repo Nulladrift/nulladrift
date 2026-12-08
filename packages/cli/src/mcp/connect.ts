@@ -17,6 +17,8 @@ import { visibleControls } from "../lib/ui";
 import { redactArgs } from "../lock/credentials";
 import { boundReason, MAX_REASON_CHARS, UnreachableServerError } from "./types";
 import { describeNetworkFailure } from "./network";
+import { addressGuardedFetch, ForbiddenAddressError } from "../plugins/http";
+import { localSourcesAllowed } from "../plugins/resolve";
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -154,10 +156,20 @@ function guardMessages(transport: Transport, guard: SurfaceGuard): void {
   });
 }
 
+/** A refusal of the address itself, anywhere in the chain of causes the SDK wraps it in. */
+function forbiddenIn(error: unknown): ForbiddenAddressError | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 8 && current !== null && typeof current === "object"; depth += 1) {
+    if (current instanceof ForbiddenAddressError) return current;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
 /** `fetch`, with what each response may add to the guard's count checked as it streams in. */
-function guardedFetch(guard: SurfaceGuard): typeof fetch {
+function guardedFetch(guard: SurfaceGuard, base: typeof fetch = fetch): typeof fetch {
   return (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-    const response = await fetch(input, init);
+    const response = await base(input, init);
     if (!response.body) return response;
     const reader = response.body.getReader();
     const body = new ReadableStream<Uint8Array>({
@@ -415,7 +427,13 @@ export async function connect(
   };
   const guard = new SurfaceGuard(stop);
   try {
-    transport = buildTransport(server, captureStderr, { ...options, fetch: guardedFetch(guard) });
+    /*
+     * A plugin's server is at an address a third party chose, and is held to the rules a plugin's
+     * own download is: no loopback, link-local or metadata host, as written or as resolved by the
+     * connection itself. A configured server's address is the project's choice, and is not.
+     */
+    const base = server.source.plugin !== undefined ? addressGuardedFetch({ allowLoopback: localSourcesAllowed() }) : fetch;
+    transport = buildTransport(server, captureStderr, { ...options, fetch: guardedFetch(guard, base) });
   } catch (error) {
     throw new UnreachableServerError(server.name, `could not prepare transport: ${(error as Error).message}`, error);
   }
@@ -461,6 +479,9 @@ export async function connect(
     if (options.signal?.aborted) stop();
     await close();
     if (guard.refusal !== undefined) throw new UnreachableServerError(server.name, guard.refusal, error);
+    // Said as the plugin's own address is said when it is refused as written, not as a failed probe.
+    const forbidden = forbiddenIn(error);
+    if (forbidden !== undefined) throw new UnreachableServerError(server.name, `${forbidden.message}: the plugin chose it, not the project`, error);
     const detail = stderrBuffer.trim();
     // The network's own reason, when there is one: "fetch failed" alone does not say what to fix.
     const network = describeNetworkFailure(error);

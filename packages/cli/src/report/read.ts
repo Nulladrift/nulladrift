@@ -25,6 +25,8 @@ const reportSchema = z
     // Absent from a report written before plugins were read.
     pluginsChecked: z.number().int().nonnegative().optional(),
     pluginGaps: z.record(text, z.array(text)).optional(),
+    // Absent from a report written before a plugin's servers were read.
+    pluginCodeServers: z.array(z.object({ server: text, reason: text })).optional(),
     // Every report check has written carries it. Optional here only so `comment`, which never read it, refuses nothing new.
     exitCode: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
     changes: z.array(
@@ -38,7 +40,9 @@ const reportSchema = z
         after: z.unknown().optional(),
       }),
     ),
-    unreachable: z.array(z.object({ server: text, reason: text, kind: z.enum(["auth", "forbidden", "unreachable"]), subject: z.literal("plugin").optional() })),
+    unreachable: z.array(
+      z.object({ server: text, reason: text, kind: z.enum(["auth", "forbidden", "unreachable"]), subject: z.literal("plugin").optional(), notStarted: z.literal(true).optional() }),
+    ),
     steering: z.array(z.object({ server: text, signals: z.array(signal) })),
     violations: z.array(z.object({ server: text, tool: text, kind: z.enum(CAPABILITY_KINDS), severity: z.enum(CAPABILITY_SEVERITIES), evidence: text })),
     unverified: z.array(text),
@@ -85,6 +89,7 @@ export async function readCheckReport(path: string): Promise<{ report: AuditRepo
     serversChecked: parsed.serversChecked,
     ...(parsed.pluginsChecked !== undefined ? { pluginsChecked: parsed.pluginsChecked } : {}),
     ...(parsed.pluginGaps !== undefined ? { pluginGaps: parsed.pluginGaps } : {}),
+    ...(parsed.pluginCodeServers !== undefined ? { pluginCodeServers: parsed.pluginCodeServers } : {}),
     lockPath: parsed.lockfile,
   } as AuditReport;
   return { report, exitCode: parsed.exitCode };

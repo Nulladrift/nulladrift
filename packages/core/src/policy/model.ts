@@ -12,7 +12,7 @@
 import { REDACTED } from "../lock/credentials";
 import { stableKey } from "../lock/canonical";
 import type { Lockfile, LockedTransport } from "../lock/types";
-import { mcpServers } from "../lock/types";
+import { isPluginServerKey, mcpServers } from "../lock/types";
 
 export const POLICY_CLIENTS = ["claude-code", "copilot", "cursor", "codex"] as const;
 export type PolicyClient = (typeof POLICY_CLIENTS)[number];
@@ -142,11 +142,12 @@ export function policyInputFromLock(lock: Lockfile, deny: Array<{ name: string; 
   const approved: PolicySource[] = [
     // A credential profile is the same server read with another credential; its configured entry already names it.
     // MCP servers only: a plugin is not started from a client's MCP config, so no MCP allowlist can name it.
+    // Nor the servers a plugin brings: see `pluginServersLeftOut`.
     ...mcpServers(lock)
-      .filter(([, subject]) => subject.credential === undefined)
+      .filter(([, subject]) => subject.credential === undefined && subject.source?.plugin === undefined)
       .map(([name, subject]) => ({ name, transport: subject.transport })),
     ...Object.entries(lock.unaudited ?? {})
-      .filter(([, agreed]) => agreed.plugin === undefined)
+      .filter(([name, agreed]) => agreed.plugin === undefined && !isPluginServerKey(name))
       .map(([name, agreed]) => ({ name, transport: agreed.transport })),
   ];
   const input = policyInput(approved, deny);
@@ -156,6 +157,24 @@ export function policyInputFromLock(lock: Lockfile, deny: Array<{ name: string; 
       note.reason === "it was approved without a record of how it is reached" ? { ...note, reason: "the lock agreed to leave it unaudited without recording how it is reached" } : note,
     ),
   };
+}
+
+/**
+ * The servers a plugin brings that the lock pins or agrees to leave unaudited, which no policy names.
+ *
+ * Approving a plugin is not yet the same as approving its servers in a client's allowlist: written
+ * there, a plugin's server would be allowed whether or not the plugin is, and a client matches it
+ * by command or URL alone, with nothing to say which plugin it came with. Linking the two is a
+ * later phase, as it is in the control plane. `policy export` says which it left out.
+ */
+export function pluginServersLeftOut(lock: Lockfile): string[] {
+  const names = new Set<string>([
+    ...mcpServers(lock)
+      .filter(([, subject]) => subject.source?.plugin !== undefined)
+      .map(([name]) => name),
+    ...Object.keys(lock.unaudited ?? {}).filter((name) => isPluginServerKey(name)),
+  ]);
+  return [...names].sort();
 }
 
 /** What a client compares for an entry, as a key: two servers started the same way are one entry. */

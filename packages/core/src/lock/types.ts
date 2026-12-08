@@ -29,12 +29,38 @@ export const LOCKFILE_VERSION = 2;
  */
 export const LOCKFILE_VERSION_WITH_PLUGINS = 3;
 
-/** Every version this build reads. A version 1 file is upgraded on read, which is not the same thing. */
-export const READABLE_LOCKFILE_VERSIONS = [LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGINS] as const;
+/**
+ * Version 4: the lock holds an MCP server a plugin brings (`source.plugin`), or an agreement to leave
+ * one unaudited.
+ *
+ * Written only then. CLIs 0.21.0 to 0.23.0 read such a server as one a config defines, find no
+ * config that does, report it as `server.removed`, delete it on `review --accept-all`, and put it in
+ * `policy export`'s allowlists. Writing 4 makes them refuse the lock instead, with the message they
+ * already print for a version they do not read: "Upgrade nulladrift rather than letting it guess".
+ * A lock without plugin servers stays at 3 or 2, byte for byte as before.
+ */
+export const LOCKFILE_VERSION_WITH_PLUGIN_SERVERS = 4;
 
-/** The version a lock with these subjects is written as: 3 when it pins a plugin, 2 otherwise. */
-export function lockfileVersionFor(subjects: Readonly<Record<string, { kind: string }>>): number {
-  return Object.values(subjects).some((subject) => subject.kind === "plugin") ? LOCKFILE_VERSION_WITH_PLUGINS : LOCKFILE_VERSION;
+/** Every version this build reads. A version 1 file is upgraded on read, which is not the same thing. */
+export const READABLE_LOCKFILE_VERSIONS = [LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGINS, LOCKFILE_VERSION_WITH_PLUGIN_SERVERS] as const;
+
+/**
+ * The version a lock with these subjects and agreements is written as: 4 when it holds a server a
+ * plugin brings, 3 when it pins a plugin, 2 otherwise.
+ */
+export function lockfileVersionFor(subjects: Readonly<Record<string, { kind: string; source?: unknown }>>, unaudited?: Readonly<Record<string, unknown>>): number {
+  const values = Object.values(subjects);
+  const pluginServer =
+    values.some((subject) => subject.kind === "mcp-server" && pluginOfSource(subject.source) !== undefined) || Object.keys(unaudited ?? {}).some((key) => isPluginServerKey(key));
+  if (pluginServer) return LOCKFILE_VERSION_WITH_PLUGIN_SERVERS;
+  return values.some((subject) => subject.kind === "plugin") ? LOCKFILE_VERSION_WITH_PLUGINS : LOCKFILE_VERSION;
+}
+
+/** `source.plugin` of a subject read from anywhere, or nothing when it has none. */
+function pluginOfSource(source: unknown): string | undefined {
+  if (typeof source !== "object" || source === null) return undefined;
+  const plugin = (source as { plugin?: unknown }).plugin;
+  return typeof plugin === "string" ? plugin : undefined;
 }
 
 import type { CapabilityKind } from "../risk/capability";
@@ -114,6 +140,16 @@ export interface LockPolicy {
    * lock is committed. Each profile is pinned as the subject `server#profile`.
    */
   credentials?: Record<string, Record<string, Record<string, string>>>;
+  /**
+   * Where a plugin's install-time settings come from, for the servers it brings.
+   *
+   * `plugin key -> { KEY: FROM }`: every `${user_config.KEY}` in that plugin's server definitions
+   * is filled from the environment variable `FROM`. Claude Code asks for these settings when a
+   * plugin is installed (`userConfig` in its manifest) and keeps them on the machine; nothing here
+   * can ask, so the lock names where each comes from. Names only, never a value, checked as the
+   * credential profiles' are. A setting no entry names leaves its server unaudited.
+   */
+  pluginUserConfig?: Record<string, Record<string, string>>;
 }
 
 /** The subject key a credential profile is pinned under. */
@@ -167,6 +203,13 @@ export interface LockedSource {
   /** Repo-relative where possible, else with the home directory written as `~`. Never an absolute machine path. */
   file: string;
   scope?: "project" | "user" | "local";
+  /**
+   * For an MCP server a plugin brings: the plugin's subject key. `file` is then the file in the
+   * plugin that defines it, written as a report names a file in a plugin (`<plugin key> › .mcp.json`),
+   * and `client` the client whose reading of the plugin this is, by its own name. Outside the
+   * digest, like the rest of `source`. A lock holding one is version 4.
+   */
+  plugin?: string;
 }
 
 export interface LockedStdioTransport {
@@ -528,6 +571,38 @@ export function pluginKey(plugin: string, marketplace: string): string {
 
 /** No MCP server may be named with this prefix; `init` and `check` refuse one that is. */
 export const PLUGIN_KEY_PREFIX = "plugin:";
+
+/**
+ * Between a plugin's key and the name of a server it brings, as a report names a file in a plugin.
+ * No plugin key can hold it (each reader's keys are printable ASCII), and no configured server can
+ * start with `plugin:`, so a key with both is a plugin's server and nothing else.
+ */
+export const PLUGIN_SERVER_SEPARATOR = " \u203a ";
+
+/**
+ * The subject key of a server a plugin brings: `<plugin key> › <server>`. When the clients that
+ * enable the plugin read that server differently, each reading is pinned on its own, and the key
+ * names the first client that reads it so: `<plugin key> › <server> (copilot)`. A server's name is
+ * printable ASCII with no space, so the suffix cannot be part of one.
+ */
+export function pluginServerKey(plugin: string, server: string, client?: string): string {
+  return `${plugin}${PLUGIN_SERVER_SEPARATOR}${server}${client === undefined ? "" : ` (${client})`}`;
+}
+
+/** Whether a subject key, or the key of an agreement in `unaudited`, is a server a plugin brings. */
+export function isPluginServerKey(key: string): boolean {
+  return key.startsWith(PLUGIN_KEY_PREFIX) && key.includes(PLUGIN_SERVER_SEPARATOR);
+}
+
+/** The plugin key in a plugin server's key, or nothing when the key is not one. */
+export function pluginOfServerKey(key: string): string | undefined {
+  return isPluginServerKey(key) ? key.slice(0, key.indexOf(PLUGIN_SERVER_SEPARATOR)) : undefined;
+}
+
+/** Whether a subject is an MCP server a plugin brings, rather than one a config defines. */
+export function isPluginServer(subject: LockedSubject | undefined): subject is LockedMcpServer {
+  return isMcpServer(subject) && typeof subject.source?.plugin === "string";
+}
 
 /**
  * Whether a subject is an MCP server. Anything that is not a plugin is: every subject was a server
