@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020";
 import addFormats from "ajv-formats";
-import { pluginServersLeftOut, policyInputFromLock, reseal } from "@nulladrift/core";
+import { policyInputFromLock, reseal } from "@nulladrift/core";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildLockedServer } from "../src/lock/build";
 import { minimumReader, newReaderNotice, parseLockfile, serializeLockfile } from "../src/lock/io";
@@ -142,14 +142,20 @@ describe("a plugin's server's key", () => {
 });
 
 describe("policy export", () => {
-  it("leaves a plugin's servers out, pinned or agreed to be left unaudited, and names them", () => {
+  it("allows a plugin's servers with their plugin, pinned or agreed to be left unaudited", () => {
     const lock = withPluginServer();
     lock.unaudited = { ...lock.unaudited, [pluginServerKey(PLUGIN, "other")]: { transport: { type: "http", url: "https://other.example/mcp" } } };
     const input = policyInputFromLock(lock);
+    expect(input.allow.map((entry) => entry.name)).toEqual(["docs", "fs", "gone", pluginServerKey(PLUGIN, "linear"), pluginServerKey(PLUGIN, "other")]);
+    expect(input.allow.find((entry) => entry.name === SERVER)).toEqual({ name: SERVER, url: "https://mcp.linear.app/mcp", plugin: PLUGIN });
+    expect(input.plugins.map((entry) => entry.key)).toEqual([PLUGIN, "plugin:runner@acme-tools"]);
+  });
+
+  it("leaves a plugin's servers out once the lock no longer pins the plugin, and says why", () => {
+    const lock = withPluginServer();
+    delete lock.subjects[PLUGIN];
+    const input = policyInputFromLock(lock);
     expect(input.allow.map((entry) => entry.name)).toEqual(["docs", "fs", "gone"]);
-    expect(JSON.stringify(input)).not.toContain("linear.app");
-    expect(JSON.stringify(input)).not.toContain("other.example");
-    expect(pluginServersLeftOut(lock)).toEqual([pluginServerKey(PLUGIN, "linear"), pluginServerKey(PLUGIN, "other")]);
-    expect(pluginServersLeftOut(before().v3)).toEqual([]);
+    expect(input.skipped).toContainEqual({ subject: SERVER, kind: "plugin-server", reason: expect.stringMatching(/its plugin plugin:formatter@acme-tools is not approved/) });
   });
 });

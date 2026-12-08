@@ -607,8 +607,9 @@ turn red when `check` fails, which is the job's own status to show.
 
 A failing `check` stops an unapproved server being merged. It does not stop a developer starting
 one locally. Claude Code, GitHub Copilot (including VS Code), Cursor and Codex each enforce an MCP
-allowlist when an administrator deploys one, so `policy export` writes the servers `mcp.lock`
-approves in their formats:
+allowlist when an administrator deploys one, and Claude Code, Copilot and Codex a plugin
+marketplace allowlist, so `policy export` writes the servers and plugins `mcp.lock` approves in
+their formats:
 
 ```sh
 npx nulladrift policy export                # all clients, into ./nulladrift-policy
@@ -628,11 +629,32 @@ The client enforces the policy; nothing of Nulladrift runs alongside your agents
 and a remote server by its URL. No client compares a tool's definition, so a server that changes a
 tool under the same name still starts, and `check` in CI remains what catches that.
 
+**Plugins are allowed by marketplace.** None of these clients keeps a list of plugins, only of the
+marketplaces plugins may come from, so each approved plugin adds its marketplace's source, written
+as the repository declares it: `strictKnownMarketplaces` for Claude Code and Copilot, and
+`[marketplaces]` rules for Codex. With no plugin approved, the list is empty and every marketplace
+is refused, the official ones included. Approving one plugin lets a developer install any other
+from the same marketplace by hand; its MCP servers are still refused unless approved. No file ever
+force-enables a plugin. Claude Code's file also sets `disableCommandPluginSources`, which refuses a
+plugin whose marketplace entry is a command that runs every session and can't be pinned. Devin's
+plugin policy lives in its web app, so Devin plugins are named as left out.
+
+**The servers a plugin brings** are allowed with their plugin, by command or URL, as any server is:
+Claude Code and Copilot check every server a plugin adds against the managed allowlist. Codex lists
+them under the plugin's own `[plugins."<plugin>".mcp_servers]`. A client's allowlist can't say which
+plugin a server came with, so the same command or URL configured by hand is allowed too.
+
 **What gets left out of a policy:**
 - A server whose command holds a credential the lock redacted, or a variable, can't be named
-  exactly, so it is left out with the reason. Pass the credential through `env` instead.
+  exactly, so it is left out with the reason. Pass the credential through `env` instead. This
+  leaves out a plugin's server that runs a file in the plugin (`${CLAUDE_PLUGIN_ROOT}`), whose
+  folder differs on every machine, so clients refuse it.
+- A marketplace kept in the repository can be named only by an absolute path, which differs per
+  checkout, so it is left out; add a `pathPattern` for where your checkouts live.
 - A command that leaves the version to the registry (`npx -y pkg`) is reported, because it allows
-  every future release; `--strict` fails on it.
+  every future release, and so is a marketplace that follows a branch, or a plugin source that isn't
+  a commit or an exact version. `--strict` fails on either. Declare a marketplace with a full commit
+  as its `ref` to pin it.
 
 To keep a deployed copy honest, run `policy check --client <client> --deployed <file>` in the
 repository where your policies live. It fails when the deployed file allows anything `mcp.lock`
@@ -722,6 +744,8 @@ npx nulladrift policy export --wrap --wrap-lock /etc/nulladrift/mcp.lock
 ```
 
 Each stdio server is then allowed only in its wrapped form, so a client refuses the bare command.
+A plugin decides how its own stdio server starts, which can't go through the wrapper, so a wrapped
+policy refuses it and says so; a plugin's remote server keeps its URL.
 Deploy the lock to the `--wrap-lock` path on every machine, beside the policy. `--wrapper "<command>"`
 changes how nulladrift itself is started, for example where it is installed globally (the default is
 `npx -y --prefix=/ nulladrift@<version>`). `policy export` refuses to write through a symbolic
@@ -1052,9 +1076,9 @@ scan of their descriptions.
 
   The lock keeps the placeholder, never the value. A setting it names no variable for leaves the
   server unaudited, and the report says which.
-- **Not sent by `push`, and not written by `policy export`.** The control plane would take one for
-  an ordinary server, and a client's allowlist names a server by command or URL alone, which would
-  allow it whether or not its plugin is enabled. `policy export` says which it left out.
+- **Not sent by `push`.** The control plane would take one for an ordinary server. `policy export`
+  writes it, with its plugin, into the client allowlists (see
+  [Enforce approvals on developer machines](#enforce-approvals-on-developer-machines)).
 
 **Version 4.** A lock that holds a server a plugin brings is written as `lockfileVersion: 4`, and
 `init` and `review` say it needs nulladrift 0.24.0 or later. CLIs 0.21.0 to 0.23.0 would read such
@@ -1071,9 +1095,9 @@ and `review` say that instead: 0.21.0 reads the lock, but not Devin's or Codex's
 in the repository's own marketplace needs 0.23.0 or later, and they say that: 0.22.0 reads the
 lock but does not pin those plugins, so its `check` reports them as `plugin.removed`. `push` sends
 plugins too, which control plane 0.8.0 or later records (see
-[the hosted control plane](#the-hosted-control-plane)). `policy export`, `run` and
+[the hosted control plane](#the-hosted-control-plane)). `run` and
 `deniedCapabilities` apply to MCP servers only; `deniedCapabilities` covers the servers a plugin
-brings, and `policy export` leaves those out.
+brings. `policy export` writes plugins by the marketplace each comes from.
 
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:

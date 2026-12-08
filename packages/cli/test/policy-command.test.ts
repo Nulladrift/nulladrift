@@ -12,9 +12,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { reseal } from "@nulladrift/core";
 import { runPolicy, type PolicyOptions } from "../src/commands/policy";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE } from "../src/lib/exit";
 import { writeLockfile } from "../src/lock/io";
+import type { LockedMarketplaceSource, LockedPlugin, LockedSubject } from "../src/lock/types";
 import { configured, http, lockWith, stdio, surface } from "./helpers";
 
 let root: string;
@@ -221,9 +223,9 @@ describe("policy check for Codex", () => {
   it("reports a file with no allowlist, one Codex cannot read, and one that is not TOML", async () => {
     await writeLock(approved);
     await deploy('allowed_approval_policies = ["never"]\n');
-    expect((await check()).stdout).toMatch(/Weakens the policy:\s+`mcp_servers` is not set, so Codex allows every MCP server/);
+    expect((await check()).stdout).toMatch(/Weakens the policy:\s+`mcp_servers` is not set, so Codex allows every MCP server\s+`marketplaces.restrict_to_allowed_sources` is not true/);
 
-    await deploy('[mcp_servers.docs.identity]\nurl = { match = "regex", value = ".*" }\n');
+    await deploy('[marketplaces]\nrestrict_to_allowed_sources = true\n\n[mcp_servers.docs.identity]\nurl = { match = "regex", value = ".*" }\n');
     const unreadable = JSON.parse((await check(true)).stdout) as { problems: string[] };
     expect(unreadable.problems).toEqual(["docs: not an entry Codex can read (a regex rule takes `expression` and nothing else)"]);
 
@@ -346,8 +348,8 @@ describe("policy --wrap", () => {
   it("still names the server's own package when its version floats, not nulladrift's", async () => {
     await writeLock({ memory: stdio("npx", ["-y", "@modelcontextprotocol/server-memory"]) });
     const run = await captured(() => runPolicy(options({ client: "claude-code", wrap, json: true })));
-    const floating = JSON.parse(run.stdout).floating as Array<{ server: string; asked: string }>;
-    expect(floating.map((note) => note.server)).toEqual(["memory"]);
+    const floating = JSON.parse(run.stdout).floating as Array<{ subject: string; asked: string }>;
+    expect(floating.map((note) => note.subject)).toEqual(["memory"]);
     expect(JSON.stringify(floating)).not.toMatch(/nulladrift@/);
   });
 
@@ -410,5 +412,91 @@ describe.skipIf(process.platform === "win32")("policy export and links a checkou
     const first = await filesUnder(join(root, "nulladrift-policy"));
     expect((await captured(() => runPolicy(options({})))).result).toBe(EXIT_CLEAN);
     expect(await filesUnder(join(root, "nulladrift-policy"))).toEqual(first);
+  });
+});
+
+describe("policy export with plugins", () => {
+  const COMMIT = "9c1e".padEnd(40, "0");
+  const KEY = "plugin:formatter@acme-tools";
+
+  function pinnedPlugin(marketplace: LockedMarketplaceSource): LockedPlugin {
+    return reseal({
+      kind: "plugin",
+      source: { client: "claude-code", file: ".claude/settings.json", scope: "project" },
+      marketplace: { source: marketplace, commit: COMMIT },
+      origin: { type: "relative", path: "plugins/formatter", commit: COMMIT },
+      files: { "marketplace-entry.json": `sha256:${"1".repeat(64)}` },
+      digest: "",
+    } as LockedPlugin) as LockedPlugin;
+  }
+
+  async function writePluginLock(plugins: Record<string, LockedSubject>): Promise<void> {
+    const base = lockWith({ pinned: { config: configured("pinned", stdio("npx", ["-y", "pinned-server@1.2.3"])), surface: surface() } });
+    await writeLockfile(join(root, "mcp.lock"), { ...base, subjects: { ...base.subjects, ...plugins } });
+  }
+
+  const claudeFile = async () =>
+    JSON.parse(await readFile(join(root, "nulladrift-policy", "claude-code", "managed-settings.d", "50-nulladrift.json"), "utf8")) as { strictKnownMarketplaces: unknown[]; disableCommandPluginSources: boolean };
+
+  it("allows the marketplace a pinned plugin comes from, as declared, and passes --strict when it is declared at a commit", async () => {
+    await writePluginLock({ [KEY]: pinnedPlugin({ source: "github", repo: "acme/tools", ref: COMMIT }) });
+    const run = await captured(() => runPolicy(options({ strict: true })));
+    expect(run.result).toBe(EXIT_CLEAN);
+    expect(run.stdout).toContain("Policy for 1 approved server(s) and 1 approved plugin(s)");
+    expect(await claudeFile()).toMatchObject({ strictKnownMarketplaces: [{ source: "github", repo: "acme/tools", ref: COMMIT }], disableCommandPluginSources: true });
+    const readme = await readFile(join(root, "nulladrift-policy", "README.md"), "utf8");
+    expect(readme).toContain("`strictKnownMarketplaces` lists the marketplace each approved plugin comes from");
+    expect(readme).toContain("paste these keys there instead");
+  });
+
+  it("names a marketplace on a branch and one in the repository, and fails --strict on both", async () => {
+    await writePluginLock({
+      [KEY]: pinnedPlugin({ source: "github", repo: "acme/tools", ref: "main" }),
+      "plugin:local@in-repo": pinnedPlugin({ source: "directory", path: "./plugins" }),
+    });
+    const run = await captured(() => runPolicy(options({})));
+    expect(run.result).toBe(EXIT_CLEAN);
+    expect(run.stdout).toMatch(/Left out of every policy[\s\S]*plugin:local@in-repo: its marketplace is a folder in the repository/);
+    expect(run.stdout).toMatch(/Allowed, with what a plugin installs left to a branch or a registry:\s+plugin:formatter@acme-tools: marketplace github acme\/tools at main, which can change/);
+    expect((await claudeFile()).strictKnownMarketplaces).toEqual([{ source: "github", repo: "acme/tools", ref: "main" }]);
+    expect((await captured(() => runPolicy(options({ strict: true })))).result).toBe(EXIT_DRIFT);
+  });
+
+  it("fails policy check on a deployed Claude Code file that lets plugins come from any marketplace", async () => {
+    await writePluginLock({ [KEY]: pinnedPlugin({ source: "github", repo: "acme/tools", ref: COMMIT }) });
+    await captured(() => runPolicy(options({ client: "claude-code" })));
+    const deployed = (await claudeFile()) as unknown as Record<string, unknown>;
+    delete deployed["strictKnownMarketplaces"];
+    await writeFile(join(root, "deployed.json"), JSON.stringify(deployed));
+    const run = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "deployed.json" })));
+    expect(run.result).toBe(EXIT_DRIFT);
+    expect(run.stdout).toMatch(/Weakens the policy:\s+`strictKnownMarketplaces` is not set, so plugins may come from any marketplace/);
+  });
+});
+
+/*
+ * Fixed in this release: with nothing approved, 0.23.0 wrote a Codex file with no `mcp_servers`
+ * table, which Codex reads as allowing every server, while `policy export` said every file refused
+ * every server. The old file is kept here as written, to show `policy check` calling it what it is.
+ */
+describe("Codex with nothing approved", () => {
+  const BEFORE = "# MCP servers approved in Nulladrift. Merge into requirements.toml; servers not listed here are disabled.\n";
+
+  it("is exported as an empty allowlist that refuses every server, where 0.23.0's file allowed every one", async () => {
+    await writeLockfile(join(root, "mcp.lock"), lockWith({}));
+    const run = await captured(() => runPolicy(options({ client: "codex" })));
+    expect(run.result).toBe(EXIT_CLEAN);
+    expect(run.stdout).toContain("Nothing is approved, so every file here refuses every MCP server");
+    const written = await readFile(join(root, "nulladrift-policy", "codex", "requirements.toml"), "utf8");
+    expect(written).not.toBe(BEFORE);
+    expect(written).toContain("\nmcp_servers = {}\n");
+
+    const check = () => captured(() => runPolicy(options({ action: "check", client: "codex", deployed: "requirements.toml" })));
+    await writeFile(join(root, "requirements.toml"), written, "utf8");
+    expect((await check()).result).toBe(EXIT_CLEAN);
+    await writeFile(join(root, "requirements.toml"), BEFORE, "utf8");
+    const old = await check();
+    expect(old.result).toBe(EXIT_DRIFT);
+    expect(old.stdout).toMatch(/Weakens the policy:\s+`mcp_servers` is not set, so Codex allows every MCP server/);
   });
 });

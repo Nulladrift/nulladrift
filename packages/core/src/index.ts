@@ -42,9 +42,22 @@ export { surfaceText } from "./risk/surface-text";
 export type { SurfaceText } from "./risk/surface-text";
 export { servedUndeclared } from "./risk/undeclared";
 export type { UndeclaredList } from "./risk/undeclared";
-export { distinctEntries, matchKey, pluginServersLeftOut, POLICY_CLIENTS, policyInput, policyInputFromLock } from "./policy/model";
-export type { PolicyClient, PolicyEntry, PolicyInput, PolicyNote, PolicySource } from "./policy/model";
-export { compareCodexRequirements, comparePolicy, generatePolicies, hasDrift, policyDigest } from "./policy/formats";
-export { wrappedCommand, wrapperProblem, wrapPolicyInput } from "./policy/wrap";
+export { distinctEntries, entriesFor, marketplaceEntry, matchKey, pluginFormat, pluginId, pluginServerName, POLICY_CLIENTS, policyInput, policyInputFromLock } from "./policy/model";
+export type {
+  MarketplaceEntry,
+  PluginFormat,
+  PluginPolicyEntry,
+  PluginPolicySource,
+  PluginPolicySources,
+  PolicyClient,
+  PolicyEntry,
+  PolicyFloat,
+  PolicyInput,
+  PolicyNote,
+  PolicySource,
+  PolicySubjectKind,
+} from "./policy/model";
+export { CODEX_REFUSE_UNLISTED, compareCodexRequirements, comparePolicy, generatePolicies, hasDrift, policyDigest } from "./policy/formats";
+export { PLUGIN_SERVER_UNWRAPPABLE, wrappedCommand, wrapperProblem, wrapPolicyInput } from "./policy/wrap";
 export type { Wrapper } from "./policy/wrap";
 export type { PolicyDrift, PolicyFile, PolicyOutput } from "./policy/formats";

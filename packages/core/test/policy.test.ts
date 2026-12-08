@@ -45,14 +45,14 @@ describe("which approved servers a policy can name", () => {
       }),
     );
     expect(input.allow).toEqual([]);
-    expect(input.skipped.map((note) => note.server)).toEqual(["bare", "braces"]);
+    expect(input.skipped.map((note) => note.subject)).toEqual(["bare", "braces"]);
   });
 
   it("includes servers the lock agreed to leave unaudited, when it recorded how they are reached", () => {
     const withAgreements = { ...approved(), unaudited: { "laptop-only": { transport: { type: "stdio" as const, command: "uvx", args: ["notes-mcp==1.2.0"] } }, unknown: {} } };
     const input = policyInputFromLock(withAgreements);
     expect(input.allow.map((entry) => entry.name)).toEqual(["filesystem", "laptop-only", "payments"]);
-    expect(input.skipped).toEqual([{ server: "unknown", reason: expect.stringMatching(/without recording how it is reached/) }]);
+    expect(input.skipped).toEqual([{ subject: "unknown", kind: "server", reason: expect.stringMatching(/without recording how it is reached/) }]);
   });
 
   it("checks for variables in linear time", () => {
@@ -83,7 +83,10 @@ describe("the generated files", () => {
       "serverUrl": "https://mcp.example-payments.com/mcp"
     }
   ],
-  "deniedMcpServers": []
+  "deniedMcpServers": [],
+  "strictKnownMarketplaces": [],
+  "enabledPlugins": {},
+  "disableCommandPluginSources": true
 }
 `,
     );
@@ -94,24 +97,29 @@ describe("the generated files", () => {
     expect(copilot).toEqual({
       allowedMcpServers: [{ serverCommand: ["npx", "-y", "@modelcontextprotocol/server-filesystem@2026.1.14", "./src"] }, { serverUrl: "https://mcp.example-payments.com/mcp" }],
       deniedMcpServers: [],
+      strictKnownMarketplaces: [],
+      enabledPlugins: {},
     });
   });
 
   it("writes Cursor's list exactly, with no leading wildcard that would turn it into a suffix match", () => {
     expect(file(files, "cursor/dashboard-allowlist.txt")).toBe("npx -y @modelcontextprotocol/server-filesystem@2026.1.14 ./src\nhttps://mcp.example-payments.com/mcp\n");
     expect(JSON.parse(file(files, "cursor/permissions.json"))).toEqual({ mcpAllowlist: ["npx -y @modelcontextprotocol/server-filesystem@2026.1.14 ./src:*"] });
-    expect(notes).toEqual([{ server: "payments", client: "cursor", partial: true, reason: expect.stringMatching(/dashboard list only/) }]);
+    expect(notes).toEqual([{ subject: "payments", kind: "server", client: "cursor", partial: true, reason: expect.stringMatching(/dashboard list only/) }]);
   });
 
   it("writes Codex requirements with every argument an exact rule, one line per inline table", () => {
     expect(file(files, "codex/requirements.toml")).toBe(
-      `# MCP servers approved in Nulladrift. Merge into requirements.toml; servers not listed here are disabled.
+      `# MCP servers and plugin marketplaces approved in Nulladrift. Merge into requirements.toml; anything not listed here is disabled.
 
 [mcp_servers."filesystem".identity]
 command = { executable = "npx", args = [{ match = "exact", value = "-y" }, { match = "exact", value = "@modelcontextprotocol/server-filesystem@2026.1.14" }, { match = "exact", value = "./src" }] }
 
 [mcp_servers."payments".identity]
 url = "https://mcp.example-payments.com/mcp"
+
+[marketplaces]
+restrict_to_allowed_sources = true
 `,
     );
   });
@@ -163,7 +171,7 @@ describe("servers a client's format cannot name exactly", () => {
     const { files, notes } = generatePolicies(input, ["cursor"]);
     expect(file(files, "cursor/dashboard-allowlist.txt")).toBe("docker run -i ghcr.io/acme/mcp:1.2.0\n");
     expect(JSON.parse(file(files, "cursor/permissions.json"))).toEqual({ mcpAllowlist: [] });
-    expect(notes.map((note) => [note.server, note.client])).toEqual([
+    expect(notes.map((note) => [note.subject, note.client])).toEqual([
       ["spaced", "cursor"],
       ["starred", "cursor"],
       ["tagged", "cursor"],
@@ -173,7 +181,7 @@ describe("servers a client's format cannot name exactly", () => {
   it("leaves a URL containing `*` out of every format that reads it as a wildcard", () => {
     const input = policyInputFromLock(lock({ wild: server({ transport: { type: "http", url: "https://mcp.example.com/*" } }) }));
     const { files, notes } = generatePolicies(input, ["claude-code", "copilot"]);
-    expect(JSON.parse(file(files, "copilot/managed-settings.json"))).toEqual({ allowedMcpServers: [], deniedMcpServers: [] });
+    expect(JSON.parse(file(files, "copilot/managed-settings.json"))).toEqual({ allowedMcpServers: [], deniedMcpServers: [], strictKnownMarketplaces: [], enabledPlugins: {} });
     expect(notes.map((note) => note.client)).toEqual(["claude-code", "copilot"]);
   });
 
@@ -211,7 +219,12 @@ describe("comparing a deployed policy with the approved state", () => {
   it("reports a Claude Code policy that users can widen, or that allows everything", () => {
     const loose = { ...(JSON.parse(claude) as object), allowManagedMcpServersOnly: false };
     expect(comparePolicy("claude-code", claude, JSON.stringify(loose)).problems).toEqual([expect.stringMatching(/can widen/)]);
-    expect(comparePolicy("claude-code", claude, "{}").problems).toEqual([expect.stringMatching(/every server is allowed/), expect.stringMatching(/can widen/)]);
+    expect(comparePolicy("claude-code", claude, "{}").problems).toEqual([
+      expect.stringMatching(/every server is allowed/),
+      expect.stringMatching(/can widen/),
+      expect.stringMatching(/`strictKnownMarketplaces` is not set/),
+      expect.stringMatching(/`disableCommandPluginSources` is not `true`/),
+    ]);
   });
 
   it("reports a file no client could read", () => {
@@ -226,6 +239,8 @@ describe("comparing a deployed policy with the approved state", () => {
     expect(comparePolicy("claude-code", claude, JSON.stringify(notList)).problems).toEqual([
       expect.stringMatching(/`allowedMcpServers` is not a list/),
       expect.stringMatching(/`deniedMcpServers` is not a list/),
+      expect.stringMatching(/`strictKnownMarketplaces` is not set/),
+      expect.stringMatching(/`disableCommandPluginSources` is not `true`/),
     ]);
     const cursor = file(nothing, "cursor/permissions.json");
     expect(comparePolicy("cursor", cursor, "{}").problems).toEqual([expect.stringMatching(/`mcpAllowlist` is not set/)]);
@@ -318,7 +333,7 @@ describe("policy input from a list, as the control plane builds it", () => {
     const { files, notes } = generatePolicies(input, ["codex", "claude-code"]);
     const toml = file(files, "codex/requirements.toml");
     expect(toml.match(/\[mcp_servers\."github"\.identity\]/g)).toHaveLength(1);
-    expect(notes).toEqual([{ server: "github", client: "codex", reason: expect.stringMatching(/one per name/) }]);
+    expect(notes).toEqual([{ subject: "github", kind: "server", client: "codex", reason: expect.stringMatching(/one per name/) }]);
     const settings = JSON.parse(file(files, "claude-code/managed-settings.d/50-nulladrift.json")) as { allowedMcpServers: unknown[] };
     expect(settings.allowedMcpServers).toHaveLength(2);
   });
@@ -326,6 +341,6 @@ describe("policy input from a list, as the control plane builds it", () => {
   it("drops a refusal it cannot write exactly, and skips an approval with no transport", () => {
     const input = policyInput([{ name: "unknown", transport: undefined }], [{ name: "secret", transport: { type: "stdio", command: "srv", args: ["--key", "REDACTED"] } }]);
     expect(input.deny).toEqual([]);
-    expect(input.skipped).toEqual([{ server: "unknown", reason: expect.stringMatching(/without a record of how it is reached/) }]);
+    expect(input.skipped).toEqual([{ subject: "unknown", kind: "server", reason: expect.stringMatching(/without a record of how it is reached/) }]);
   });
 });

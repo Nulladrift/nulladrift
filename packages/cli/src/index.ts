@@ -37,7 +37,7 @@ ${bold("Usage")}
   nulladrift push                 send the surface to a control plane, which decides the verdict
   nulladrift login <server>       authorize a remote server once, in a browser
   nulladrift logout <server>      delete the stored credentials for a server
-  nulladrift policy export        write each MCP client's allowlist of the servers mcp.lock approves
+  nulladrift policy export        write each MCP client's allowlist of the servers and plugins mcp.lock approves
   nulladrift policy check         compare a deployed allowlist with what mcp.lock approves
   nulladrift scan                 check this machine's MCP configs, user files included, against mcp.lock
   nulladrift comment --report <file>
@@ -74,7 +74,7 @@ ${bold("Options")}
   --client <name>        claude-code, copilot, cursor or codex (policy; export defaults to all)
   --out <dir>            where policy export writes (default: ./nulladrift-policy)
   --deployed <file>      the deployed policy file to compare (policy check; with --api, against the control plane's approvals)
-  --strict               fail when an approved server cannot be named exactly or floats (policy export)
+  --strict               fail when an approved server or plugin cannot be named exactly or floats (policy export)
   --wrap                 allow each stdio server only when started through nulladrift run (policy)
   --wrap-lock <path>     the absolute path of mcp.lock on every machine the policy reaches (policy --wrap)
   --wrapper <command>    how nulladrift is started there (policy --wrap; default: npx -y --prefix=/ nulladrift@<this version>)
