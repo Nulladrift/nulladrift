@@ -23,20 +23,24 @@
  *   `.agents/plugins/api_marketplace.json` in it (names in core-plugins/src/lib.rs).
  *
  * What is pinned, and what is not:
- * - A plugin the project's config enables whose files come from outside the repository: a git or
- *   npm source, or a path inside a marketplace that is itself outside it. A plugin listed but not
- *   enabled is not pinned: nothing loads it.
- * - A local path in the repository's own marketplace is in the repository, where review covers it,
- *   as for the project's other committed files. One that reaches outside through a link is not
- *   covered, and cannot be pinned.
+ * - Every plugin the project's config enables: a git or npm source, a local path in a marketplace
+ *   outside the repository, and a local path in the repository's own marketplace. A plugin listed
+ *   but not enabled is not pinned: nothing loads it.
+ * - A local path in the repository's own marketplace is pinned as phase 1 pins a plugin in an
+ *   in-repo marketplace, by the same walk (`fetchSource`), so the lock lists every plugin that loads
+ *   and a pull request that edits one goes through `review`. One that is or passes through a
+ *   symbolic link, and so one that reaches outside the repository, cannot be pinned. One that does
+ *   not exist is skipped, as Codex skips it, and said as a note.
  * - A source Codex skips (`github`, or any other type) installs nothing, so nothing is pinned, and
  *   it is said as a note: a pin would fail `check` on upstream changes to files nobody loads.
  *
  * How each fits a lock that CLI 0.21.0 reads, with no new field: the key is
  * `plugin:<name>@codex:<marketplace>`, which no phase 1 key can be (none has a `:` after the
  * prefix); the repository's marketplace is a `file` source with its path, Codex's own a `github`
- * source with `builtIn`; the entry is pinned as `marketplace-entry.json`, as phase 1 pins one,
- * because with no manifest of its own a local plugin takes its manifest from the entry.
+ * source with `builtIn`; a local path in the repository's marketplace is a `relative` origin with
+ * the plugin's folder from the repository root and no commit, as phase 1 records one in an in-repo
+ * marketplace; the entry is pinned as `marketplace-entry.json`, as phase 1 pins one, because with
+ * no manifest of its own a local plugin takes its manifest from the entry.
  */
 import { realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -127,12 +131,15 @@ interface Catalogue {
   marketplace: Marketplace;
   /** The marketplace file, for naming where a plugin is listed. */
   file: string;
-  /** In the repository: a local path there is covered by review. */
+  /** In the repository: a local path there that does not exist is skipped, as Codex skips it. */
   inRepository: boolean;
 }
 
-/** The repository's marketplace: the first file Codex would read, read in place. */
-async function repositoryMarketplace(projectRoot: string, result: ReaderResult): Promise<{ name: string; catalogue: Catalogue } | { file: string; problem: string } | undefined> {
+/**
+ * The repository's marketplace: the first file Codex would read, read in place. Its root, where a
+ * local path resolves, is the repository's (`root`, its real path), whichever of the four it is.
+ */
+async function repositoryMarketplace(projectRoot: string, root: string, result: ReaderResult): Promise<{ name: string; catalogue: Catalogue } | { file: string; problem: string } | undefined> {
   for (const file of CODEX_MARKETPLACE_FILES) {
     const text = await readRegularFile(join(projectRoot, file), MAX_MARKETPLACE_BYTES);
     if (typeof text !== "string") {
@@ -150,7 +157,7 @@ async function repositoryMarketplace(projectRoot: string, result: ReaderResult):
     const recorded: LockedMarketplaceSource = { source: "file", path: file };
     return {
       name: parsed["name"],
-      catalogue: { file, inRepository: true, marketplace: { recorded, catalogue: parsed, files: { kind: "none", why: "a local path in the repository's marketplace is in the repository" } } },
+      catalogue: { file, inRepository: true, marketplace: { recorded, catalogue: parsed, files: { kind: "directory", root } } },
     };
   }
   return undefined;
@@ -197,20 +204,18 @@ function gitUrl(url: string): string {
   throw new Unpinned(`names the git URL ${JSON.stringify(given)}, which Codex refuses`);
 }
 
-type Plan = { pin: (fetches: Fetches, options: FetchOptions) => Promise<Fetched> } | { skip: string } | { reviewed: true };
+type Plan = { pin: (fetches: Fetches, options: FetchOptions) => Promise<Fetched> } | { skip: string };
 
-/** What to do with an entry's source: fetch it, leave it to review, or say Codex installs nothing from it. */
-async function plan(source: unknown, catalogue: Catalogue, fetches: Fetches, projectRoot: string): Promise<Plan> {
+/** What to do with an entry's source: fetch it, or say Codex installs nothing from it. */
+async function plan(source: unknown, catalogue: Catalogue, projectRoot: string): Promise<Plan> {
   const local = typeof source === "string" ? source : isObject(source) && source["source"] === "local" ? str(source["path"]) : undefined;
   if (typeof source === "string" || (isObject(source) && source["source"] === "local")) {
     const path = local === undefined ? undefined : localPath(local, catalogue.file);
     if (path === undefined) return { skip: `has the local path ${JSON.stringify(local ?? "")}, which Codex refuses, so it installs nothing from it` };
-    if (catalogue.inRepository) {
-      const real = await realpath(resolve(projectRoot, path)).catch(() => undefined);
-      if (real === undefined) return { skip: `has the local path ${JSON.stringify(local)}, which is not in the repository, so Codex has nothing to install` };
-      if ((await fetches.inRepository(real)) !== undefined) return { reviewed: true };
-      throw new Unpinned(`has the local path ${JSON.stringify(local)}, which reaches outside the repository through a symbolic link, so review does not cover it and it cannot be pinned`);
+    if (catalogue.inRepository && (await realpath(resolve(projectRoot, path)).catch(() => undefined)) === undefined) {
+      return { skip: `has the local path ${JSON.stringify(local)}, which is not in the repository, so Codex has nothing to install` };
     }
+    // In the repository, phase 1's walk: a link, a path outside the repository, too many files or too many bytes cannot be pinned.
     return { pin: (f, options) => fetchSource(path === "." ? "." : `./${path}`, catalogue.marketplace, f, options) };
   }
   if (!isObject(source)) return { skip: "has no source Codex reads, so it installs nothing from it" };
@@ -246,13 +251,13 @@ async function plan(source: unknown, catalogue: Catalogue, fetches: Fetches, pro
   }
 }
 
-/** Every plugin `.codex/config.toml` enables from outside the repository, pinned or reported. */
+/** Every plugin `.codex/config.toml` enables, pinned or reported. */
 export async function captureCodex(fetches: Fetches, options: FetchOptions, builtIns: Readonly<Record<string, BuiltInMarketplace>> = CODEX_BUILT_IN_MARKETPLACES): Promise<ReaderResult> {
   const result = emptyReaderResult();
   const enabled = await enabledIn(options.projectRoot, result);
   if (enabled.length === 0) return result;
   // Read only once something is enabled: a marketplace on its own lists plugins and installs none.
-  const repository = await repositoryMarketplace(options.projectRoot, result);
+  const repository = await repositoryMarketplace(options.projectRoot, await fetches.root(), result);
   const catalogues = new Map<string, Promise<Catalogue>>();
   const source: LockedPluginSource = { client: "codex", file: CODEX_CONFIG_FILE, scope: "project" };
 
@@ -289,8 +294,7 @@ export async function captureCodex(fetches: Fetches, options: FetchOptions, buil
       const where = whereOf(entry["source"]);
       whence = { marketplace: marketplace.recorded, ...(where ? { origin: where } : {}) };
 
-      const next = await plan(entry["source"], catalogue, fetches, options.projectRoot);
-      if ("reviewed" in next) continue;
+      const next = await plan(entry["source"], catalogue, options.projectRoot);
       if ("skip" in next) {
         result.notes.push(`${plugin.key} is enabled in ${CODEX_CONFIG_FILE} and listed in ${catalogue.file}, but ${next.skip}.`);
         continue;
