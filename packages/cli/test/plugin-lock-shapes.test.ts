@@ -176,15 +176,39 @@ describe("the locks phase 2 writes", () => {
 });
 
 describe("the release a lock needs", () => {
-  it("is 0.22.0 once it pins a Devin or Codex plugin, and the notice says so whenever that goes up", () => {
-    const subjects = lock().subjects;
-    const claude = { "plugin:x@m": { kind: "plugin", source: { client: "claude-code", file: ".claude/settings.json" } } };
+  const LOCAL = "plugin:local@codex:team-tools";
+  const without = (key: string) => Object.fromEntries(Object.entries(lock().subjects).filter(([name]) => name !== key));
+  // Phase 1's plugin in an in-repo marketplace has the shape of Codex's under a key with no `@codex:`, and 0.21.0 pins it.
+  const claude = {
+    "plugin:x@m": { kind: "plugin", source: { client: "claude-code", file: ".claude/settings.json" }, marketplace: { source: { source: "file", path: ".claude-plugin/marketplace.json" } }, origin: { type: "relative", path: "plugins/x" } },
+  };
+
+  it("is 0.21.0 for a Claude Code or Copilot plugin, one in an in-repo marketplace included", () => {
     expect(minimumReader({})).toBeUndefined();
     expect(minimumReader(claude)).toBe("0.21.0");
-    expect(minimumReader(subjects)).toBe("0.22.0");
     expect(newReaderNotice(undefined, claude)).toBe(VERSION_3_NOTICE);
-    expect(newReaderNotice("0.21.0", subjects)).toContain("needs nulladrift 0.22.0 or later: 0.21.0 reads the lock but not those files, so its check reports them as removed");
-    expect(newReaderNotice("0.22.0", subjects)).toBeUndefined();
     expect(newReaderNotice("0.21.0", claude)).toBeUndefined();
+  });
+
+  it("is 0.22.0 once it pins a Devin plugin, or a Codex plugin from outside the repository or from Codex's own marketplace", () => {
+    const outside = without(LOCAL);
+    expect(minimumReader(outside)).toBe("0.22.0");
+    expect(minimumReader({ ...claude, ...outside })).toBe("0.22.0");
+    expect(newReaderNotice(undefined, outside)).toContain("needs nulladrift 0.22.0 or later");
+    expect(newReaderNotice("0.21.0", outside)).toContain("needs nulladrift 0.22.0 or later: 0.21.0 reads the lock but not those files, so its check reports them as removed");
+    expect(newReaderNotice("0.22.0", outside)).toBeUndefined();
+  });
+
+  it("is 0.23.0 once it pins a Codex plugin kept in the repository's own marketplace, and the notice says so whenever that goes up", () => {
+    const subjects = lock().subjects;
+    expect(subjects[LOCAL]).toMatchObject({ marketplace: { source: { source: "file" } }, origin: { type: "relative" } });
+    expect(minimumReader({ [LOCAL]: subjects[LOCAL] })).toBe("0.23.0");
+    expect(minimumReader({ ...claude, ...subjects })).toBe("0.23.0");
+    const notice =
+      "This lock pins a Codex plugin kept in the repository's own marketplace, and needs nulladrift 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins, so its check reports them as removed. Raise the version your CI runs as well.";
+    for (const before of [undefined, "0.21.0", "0.22.0"] as const) expect(newReaderNotice(before, subjects)).toBe(notice);
+    expect(newReaderNotice("0.23.0", subjects)).toBeUndefined();
+    // A lock that needs less than it did says nothing.
+    expect(newReaderNotice("0.23.0", without(LOCAL))).toBeUndefined();
   });
 });

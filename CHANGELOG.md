@@ -43,7 +43,8 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   until acknowledged; one that does not exist is still skipped with a note. The lock format is
   unchanged: the pin is a `relative` origin with the plugin's folder, under the marketplace file
   0.22.0 already recorded. 0.22.0 parses such a lock but does not pin these plugins, so its `check`
-  reports them as `plugin.removed`: raise the version your CI runs as well.
+  reports them as `plugin.removed`; `init` and `review` say a lock that pins one needs nulladrift
+  0.23.0 or later the first time they write it, so raise the version your CI runs as well.
 
 ## [0.22.0] - 2026-12-07
 

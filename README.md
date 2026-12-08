@@ -957,10 +957,11 @@ Raise the version your CI runs as well." An older CLI refuses a version 3 lock a
 upgrade, rather than passing it while ignoring its plugins. A lock without plugins stays at
 version 2. A lock that pins a Devin or Codex plugin needs nulladrift 0.22.0 or later, and `init`
 and `review` say that instead: 0.21.0 reads the lock, but not Devin's or Codex's files, so its
-`check` reports those plugins as `plugin.removed` and fails. 0.22.0 does not pin a Codex plugin
-in the repository's own marketplace, so its `check` reports one that a later release pinned as
-`plugin.removed` as well. `push` sends plugins too, which control plane 0.8.0 or later records
-(see [the hosted control plane](#the-hosted-control-plane)). `policy export`, `run` and
+`check` reports those plugins as `plugin.removed` and fails. A lock that pins a Codex plugin kept
+in the repository's own marketplace needs 0.23.0 or later, and they say that: 0.22.0 reads the
+lock but does not pin those plugins, so its `check` reports them as `plugin.removed`. `push` sends
+plugins too, which control plane 0.8.0 or later records (see
+[the hosted control plane](#the-hosted-control-plane)). `policy export`, `run` and
 `deniedCapabilities` apply to MCP servers only.
 
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:

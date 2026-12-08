@@ -722,8 +722,10 @@ A lock that pins a Devin or Codex plugin is still version 3, with nothing in it 
 parser refuses. But 0.21.0 does not read Devin's or Codex's files, so its `check` finds those
 plugins missing and reports each as `plugin.removed`: it fails, closed, and for the wrong reason.
 `init` and `review` say such a lock needs 0.22.0 or later, the first time one is written. A Codex
-plugin in the repository's own marketplace is the same one release later: 0.22.0 parses its pin,
-but did not pin such plugins, so its `check` reports one as `plugin.removed`.
+plugin kept in the repository's own marketplace is the same one release later: 0.22.0 parses its
+pin, but does not pin such plugins, so its `check` reports one as `plugin.removed`, and `init` and
+`review` say a lock that pins one needs 0.23.0 or later. They tell it by its shape: a `@codex:`
+key, a `file` marketplace source and a `relative` origin, neither with a `commit`.
 
 ## Version 2: the root stopped naming a protocol
 

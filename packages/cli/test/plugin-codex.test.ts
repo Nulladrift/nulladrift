@@ -342,6 +342,7 @@ describe("a plugin in the repository's marketplace", () => {
       const init = await captured(() => runInit(options()));
       expect(init.result).toBe(EXIT_CLEAN);
       expect(init.output).toContain("Pinned 1 plugin(s)");
+      expect(init.output).toContain("needs nulladrift 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins");
 
       // Read back through the lock parser, whose schema is the one 0.22.0 shipped: nothing in the pin is new to it.
       const lock = await readLockfile(join(root, "mcp.lock"));
@@ -400,7 +401,10 @@ describe("a plugin in the repository's marketplace", () => {
       expect(check.result).toBe(EXIT_DRIFT);
       expect((JSON.parse(check.stdout) as { changes: Array<{ kind: string; server: string }> }).changes.map((change) => [change.kind, change.server])).toEqual([["plugin.added", KEY]]);
 
-      expect((await captured(() => runReview({ ...options(), acceptAll: true }))).result).toBe(EXIT_CLEAN);
+      const review = await captured(() => runReview({ ...options(), acceptAll: true }));
+      expect(review.result).toBe(EXIT_CLEAN);
+      // The lock needed 0.22.0 and now needs 0.23.0, which CI has to run.
+      expect(review.output).toContain("needs nulladrift 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins");
       expect((await readLockfile(join(root, "mcp.lock"))).subjects[KEY]).toMatchObject({ kind: "plugin", origin: { type: "relative", path: "plugins/review" } });
       expect((await captured(() => runCheck(options()))).result).toBe(EXIT_CLEAN);
     },
