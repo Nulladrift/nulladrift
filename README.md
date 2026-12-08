@@ -553,7 +553,7 @@ to the lock. On GitHub, in `.github/CODEOWNERS`:
 ```text
 # Approving a change to what the agents can reach
 mcp.lock                         @acme/mcp-approvers
-# Skills and instructions committed here, and the settings that enable plugins
+# Skills and instructions committed here, the settings that enable plugins, and other outside content
 /.claude/skills/                 @acme/mcp-approvers
 /.agents/skills/                 @acme/mcp-approvers
 /.github/skills/                 @acme/mcp-approvers
@@ -566,6 +566,10 @@ mcp.lock                         @acme/mcp-approvers
 /.codex/config.toml              @acme/mcp-approvers
 /.agents/plugins/                @acme/mcp-approvers
 /.claude-plugin/                 @acme/mcp-approvers
+/.devcontainer/                  @acme/mcp-approvers
+/.devcontainer.json              @acme/mcp-approvers
+/.gemini/agents/                 @acme/mcp-approvers
+/skills-lock.json                @acme/mcp-approvers
 AGENTS.md                        @acme/mcp-approvers
 CLAUDE.md                        @acme/mcp-approvers
 # ...and the files that decide whether that check runs at all
@@ -577,7 +581,10 @@ Then turn on "Require review from Code Owners" in the branch's ruleset or protec
 `mcp.lock` matches every lockfile in the repository, so a monorepo needs one line. Skills and
 instruction files in the repository are not pinned: a reviewed pull request already covers them,
 and these lines make sure the right person reviews it. The settings files are listed because
-enabling a plugin from outside the repository is a one-line edit to them. The last two lines
+enabling a plugin from outside the repository is a one-line edit to them. The dev container
+configs, Gemini CLI's agent files and `skills-lock.json` are listed for the same reason: a line in
+any of them changes what reaches the agent from outside the repository (see
+[plugins from outside the repository](#plugins-from-outside-the-repository)). The last two lines
 matter: without them, a pull request could change who reviews the lock, or stop the check from
 running.
 

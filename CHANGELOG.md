@@ -29,7 +29,9 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   something else to say. A file is read only if it is a regular file of at most 1 MB (dev container
   configs as JSON with comments and trailing commas), a symbolic link only while it stays in the
   repository, and the scan stops after 1,000 entries in one folder, 1,000 files or 16 MB and says
-  where. Names and hosts are printed with hidden and bidirectional characters made visible.
+  where. Names and hosts are printed with hidden and bidirectional characters made visible. The
+  README's CODEOWNERS lines add `/.devcontainer/`, `/.devcontainer.json`, `/.gemini/agents/` and
+  `/skills-lock.json`.
 
 - **`init`, `check` and `review` start the MCP servers a plugin brings and pin their tools, as they
   do for the servers a config defines.** Hashing a plugin pinned how its servers are reached (a URL,
