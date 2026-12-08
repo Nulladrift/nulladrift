@@ -58,6 +58,17 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Changed
 
+- **A server from Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q, Cline or Devin is written to
+  `mcp.lock`, and sent by `push`, under its client's own name**: `"client": "zed"`, `"codex"`,
+  `"gemini-cli"`, `"roo-code"`, `"kiro"`, `"amazon-q"`, `"cline"` or `"devin"`, where 0.21.0 to
+  0.23.0 wrote `generic` and let `file` say whose config it was. `push` also sends a Codex or Devin
+  plugin under its client's name, which the lock already wrote, rather than as `generic`. CLI
+  0.21.0 and later read any name in `source.client`, and control planes from 0.7.0 accept any name
+  in a reading, keeping one they do not know as `generic`; CLI 0.20.1, the GitHub Action pinned to
+  it, and control planes up to 0.6.3 refuse these names, which is why they waited. `lockfileVersion`
+  does not change. `source` is outside the digest, so nothing is drift: a lock an earlier version
+  wrote keeps `generic` for such a server until it is pinned again. The JSON Schema in `schema/`
+  lists the eight names.
 - **A lock that holds a server a plugin brings is written as `lockfileVersion: 4`**, and needs
   nulladrift 0.24.0 or later; `init` and `review` say so the first time. CLIs 0.21.0 to 0.23.0
   would take such a server for one a config defines and report it removed; they refuse version 4
