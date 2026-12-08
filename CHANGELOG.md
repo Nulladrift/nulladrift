@@ -36,6 +36,26 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   `pluginFileRole` in `@nulladrift/core`, which the control plane shares and ranks with once it
   takes this version; nothing in `mcp.lock` changes, since a file's kind is decided when two locks
   are compared.
+- **The README, `SECURITY.md` and the docs describe 0.24.0.** Sections added one release at a time
+  since 0.21.0 had drifted from the code and from each other. The README said the CLI needs no
+  network, where it reaches the registries behind the servers and the sources of the plugins it
+  pins; said the skill and instruction file scan twice, in two places; left `.cursor-plugin/`,
+  where Codex also finds a repository's own marketplace, out of the CODEOWNERS example; ran the
+  lock versions and what each needs into one paragraph with unrelated notes, now a table; and
+  listed neither the `GITHUB_TOKEN`, `GH_TOKEN` and `GITLAB_TOKEN` a private plugin is fetched
+  with, nor Devin's user directory under `XDG_CONFIG_HOME` and `APPDATA`. It now opens with what
+  `check` pins and what it only reports. `SECURITY.md` now covers plugins: a missed change to one,
+  a plugin's code running or its server reaching a loopback or metadata address, and a marketplace
+  a policy allows. `docs/lockfile.md` no longer names a design note that is not in this
+  repository, and both plugin change tables point at `pluginFileRole`, the rule that decides which
+  kind a plugin file's change is.
+- **`docs/comparison.md` measures 0.24.0.** Three rows are new, each read from every other tool's
+  source on 8 December 2026: plugins a repository enables, the MCP servers plugins bring, and
+  committed skill and instruction files. No other tool pins the plugins a repository enables;
+  heldfast and RugSnare pin the servers of plugins installed on one machine; heldfast, MCPSense and
+  RugSnare read skill files too, and fail builds on them, which this tool does not. The nine
+  changes were run again against 0.24.0, which still catches all nine. The README is what npm
+  shows, so the next release is the one that corrects it there.
 
 ## [0.24.0] - 2026-12-08
 
