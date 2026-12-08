@@ -8,8 +8,9 @@
  * - `context`: text the model is given -- a skill, a command, an agent's prompt, an output style.
  * - `code`: something that runs -- a hook, an MCP or LSP server definition, a monitor, an executable
  *   on the shell's PATH, a skill's script, a workflow, and the manifests that can declare any of
- *   these inline.
- * - `other`: everything else -- a README, an image, a theme, a test.
+ *   these inline; and, anywhere in the plugin, a file whose name says a runtime executes or loads
+ *   it, or decides what is installed to run (`server/index.mjs`, `requirements.txt`).
+ * - `other`: everything else -- a README, an image, a theme, a data file.
  *
  * Devin's and Codex's layouts add a few of their own: Devin reads a root `hooks.json`, an always-on
  * `AGENTS.md` and triggered `rules/`, and its manifest at `.devin-plugin/plugin.json`; Codex reads
@@ -23,6 +24,13 @@
  * change that does so is to `.claude-plugin/plugin.json`, which is `code`; a later change to a file
  * in that folder is ranked by its path, which may say `other`. Every kind fails `check` whatever
  * its severity, so this ranks the file a reviewer reads first; it never decides whether one is read.
+ *
+ * A file whose name says nothing is ranked by its folder alone. An executable with no extension is
+ * `code` in `bin/`, `scripts/`, `hooks/` or `monitors/`, and `other` anywhere else
+ * (`server/launch`), and so is a file the plugin's own installer reads under a name of its choosing
+ * (`runtime/locks/linux.txt`): the lock holds hashes, so nothing here can read the file for a
+ * `#!` line or a magic number. The definition that runs one is `code`, so the change that starts
+ * running it is high; a later change to the file itself is low.
  */
 
 export type PluginFileRole = "context" | "code" | "other";
@@ -58,11 +66,91 @@ export const PLUGIN_CODE_PATHS: readonly string[] = [
   // Where hooks and servers keep what they call, by the reference's own example layout.
   "scripts/",
   "workflows/",
-  // What Claude Code installs into the plugin before anything loads it.
+];
+
+/**
+ * Extensions of files a runtime executes or loads, `code` wherever they are in the plugin: an
+ * in-plugin MCP server runs from a folder of the plugin's choosing (`node
+ * ${CLAUDE_PLUGIN_ROOT}/server/index.mjs`), which no folder rule can name. The runtimes are the ones
+ * the 36 in-plugin servers measured on 8 December 2026 start with (`node` 25, `bun` 5, `python` 2,
+ * and 4 shell launchers that start Node or a Go binary; one Node server goes on to Python and one
+ * to a .NET binary), and the ones hooks are written in, Windows' included. Lowercase; a name is
+ * compared in lowercase.
+ */
+export const PLUGIN_CODE_EXTENSIONS: readonly string[] = [
+  // JavaScript and TypeScript, as Node and Bun run them (Bun runs `server.ts` as it is).
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".jsx",
+  ".ts",
+  ".mts",
+  ".cts",
+  ".tsx",
+  // Python: source, compiled, a zip application, and a wheel an installer unpacks into a venv.
+  ".py",
+  ".pyw",
+  ".pyc",
+  ".pyz",
+  ".whl",
+  // Shell, PowerShell and batch launchers.
+  ".sh",
+  ".bash",
+  ".zsh",
+  ".ps1",
+  ".psm1",
+  ".bat",
+  ".cmd",
+  // Ruby, and a gem's specification, which is Ruby.
+  ".rb",
+  ".gemspec",
+  ".jar",
+  ".wasm",
+  // Native: a shared library (`.so` with or without a version), a Node addon, an executable.
+  ".so",
+  ".dylib",
+  ".dll",
+  ".node",
+  ".exe",
+  // A bundled MCP server, which is extracted and started.
+  ".mcpb",
+  ".dxt",
+];
+
+/**
+ * Files that decide what is installed or fetched to run, `code` wherever they are in the plugin:
+ * dependency manifests and lockfiles, the settings that pick the registry they come from (a
+ * project's `.npmrc`, `.yarnrc.yml`, `bunfig.toml` and `uv.toml`, which `lock/source.ts` in the CLI
+ * reads for a configured server for the same reason), and a container's build file. Lowercase.
+ * `requirements*.txt`, `pylock.*.toml` and `Dockerfile.*` are matched by pattern as well.
+ */
+export const PLUGIN_CODE_NAMES: readonly string[] = [
+  // npm, Yarn, pnpm and Bun. Claude Code installs a plugin's `package.json` before anything loads it.
   "package.json",
   "package-lock.json",
   "npm-shrinkwrap.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
   "bun.lock",
+  "bun.lockb",
+  ".npmrc",
+  ".yarnrc.yml",
+  "bunfig.toml",
+  // Python: pip, uv, Poetry, Pipenv and the standard lock (PEP 751).
+  "requirements.txt",
+  "pyproject.toml",
+  "uv.lock",
+  "uv.toml",
+  "poetry.lock",
+  "pipfile",
+  "pipfile.lock",
+  "pylock.toml",
+  // Ruby's Bundler.
+  "gemfile",
+  "gemfile.lock",
+  // A container built from the plugin.
+  "dockerfile",
+  "containerfile",
 ];
 
 /** Paths whose contents reach the model. */
@@ -89,8 +177,26 @@ function skillScript(path: string): boolean {
   const scripts = parts.indexOf("scripts", skills + 2);
   return scripts > 0 && scripts < parts.length - 1;
 }
-/** A bundled MCP server, which is extracted and started. */
-const MCP_BUNDLE = /\.(?:mcpb|dxt)$/i;
+
+const CODE_EXTENSIONS = new Set(PLUGIN_CODE_EXTENSIONS);
+const CODE_NAMES = new Set(PLUGIN_CODE_NAMES);
+/** `requirements-dev.txt`, `pylock.linux.toml`, `Dockerfile.server`, `server.dockerfile`. */
+const CODE_NAME_PATTERN = /^(?:requirements[^/]*\.txt|pylock\.[^/]+\.toml|(?:docker|container)file\.[^/]+|[^/]+\.(?:docker|container)file)$/;
+/** A shared library with its version after the extension: `libssl.so.3`. */
+const VERSIONED_LIBRARY = /\.so(?:\.\d+)+$/;
+/** Compression around a file, which is decompressed and then run: codex-security's `mcp/server.mjs.br`. */
+const COMPRESSED = /\.(?:br|gz|zst)$/;
+
+/** Whether the file's own name says it runs, or decides what is installed to run, wherever it is. */
+function codeByName(path: string): boolean {
+  const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+  if (CODE_NAMES.has(name) || CODE_NAME_PATTERN.test(name)) return true;
+  const inner = name.replace(COMPRESSED, "");
+  if (VERSIONED_LIBRARY.test(inner)) return true;
+  // After the first character, so a dotfile (`.zshrc`) is not taken for its extension.
+  const dot = inner.lastIndexOf(".");
+  return dot > 0 && CODE_EXTENSIONS.has(inner.slice(dot));
+}
 /** A skill anywhere: a manifest's `skills` key adds folders beside `skills/`, and each holds SKILL.md files. */
 const SKILL_FILE = /(?:^|\/)SKILL\.md$/;
 
@@ -100,7 +206,7 @@ function matches(path: string, patterns: readonly string[]): boolean {
 
 /** What the file at this path inside a plugin does. The path uses `/` and has no leading `./`. */
 export function pluginFileRole(path: string): PluginFileRole {
-  if (matches(path, PLUGIN_CODE_PATHS) || skillScript(path) || MCP_BUNDLE.test(path)) return "code";
+  if (matches(path, PLUGIN_CODE_PATHS) || skillScript(path) || codeByName(path)) return "code";
   if (matches(path, PLUGIN_CONTEXT_PATHS) || SKILL_FILE.test(path)) return "context";
   return "other";
 }

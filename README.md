@@ -1028,8 +1028,8 @@ credential helpers and SSH keys work as well. Nothing about a credential is writ
 | `plugin.added` | medium | Enabled in settings, not in the lock |
 | `plugin.removed` | low | In the lock, no longer enabled |
 | `plugin.source.changed` | high | The marketplace or the plugin's source points somewhere else |
-| `plugin.context.changed` | high | A skill, command, agent or output style was added or changed |
-| `plugin.code.changed` | high | A hook, MCP or LSP definition, monitor, `bin/` file, skill script or manifest was added or changed |
+| `plugin.context.changed` | high | A file that reaches the model was added or changed: a skill, command, agent or output style |
+| `plugin.code.changed` | high | A file that runs or decides what runs was added or changed: a hook, an MCP or LSP definition, a manifest, a script, the marketplace entry, the code a plugin's own MCP server runs |
 | `plugin.file.changed` | low | Any other file was added or changed, or any file was removed |
 
 Severity ranks; every kind fails `check`. When both commits are on GitHub, the change links the
