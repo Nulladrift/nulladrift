@@ -114,8 +114,7 @@ function isPersonal(file: ConfigFile): boolean {
  * `config.json`. Which definition that move keeps for a name in both is not documented, so a name
  * the two define differently is a conflict like any other, and one defined alike is read once.
  * Devin Desktop's agent is Devin's and reads the same files. Windsurf's own file stays below:
- * Devin Desktop's editor still discovers servers from it, and Devin imports them. Its entries are
- * read as Devin's are (see `shapes.ts`).
+ * Devin Desktop's editor still discovers servers from it, and Devin imports them.
  */
 export function candidateConfigFiles(projectRoot: string): ConfigFile[] {
   const home = homedir();

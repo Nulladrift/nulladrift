@@ -177,6 +177,19 @@ const amazonQ: Shaper = (value) => {
 };
 
 /**
+ * A remote server's address, which Cascade's page lets an entry write as `url` or as `serverUrl`
+ * (docs.devin.ai/windsurf/plugins/cascade/mcp). The page does not say which of two different
+ * addresses is used, so neither is guessed. `documentation` is whose page that is, for the reason.
+ */
+function addressOf(value: Record<string, unknown>, documentation: string): { address: unknown } | { unsupported: string } {
+  const { url, serverUrl } = value;
+  if (url !== undefined && serverUrl !== undefined && url !== serverUrl) {
+    return { unsupported: `it sets \`url\` and \`serverUrl\` to different addresses, and ${documentation} documentation does not say which one it connects to` };
+  }
+  return { address: url ?? serverUrl };
+}
+
+/**
  * Devin: `mcpServers`, with the fields its documentation lists. A `command` is a stdio server and
  * a `url` a remote one, Streamable HTTP unless `transport` is `sse`
  * (docs.devin.ai/cli/extensibility/mcp/configuration); Cascade, Windsurf's agent, reads the same
@@ -187,20 +200,13 @@ const amazonQ: Shaper = (value) => {
  * in a browser with a registered client, which is not the flow `oauth.clientSecret` starts here,
  * and are not read. `disabled` is not read either: a disabled server is one command from running,
  * and is pinned like the rest, as in every other client's file.
- *
- * Windsurf's own `~/.codeium/windsurf/mcp_config.json` is read the same way. The Cascade page
- * gives one format for `mcp_config.json`, an address as `serverUrl` or `url`, and names no
- * `type`; until Windsurf became Devin it said so of this file by name, and it now calls the file
- * the source of the editor's "Devin configurations", which Devin imports.
  */
 const devin: Shaper = (value) => {
   const transport = value["transport"];
   if (transport !== undefined && transport !== "http" && transport !== "sse") return { invalid: "Devin reads `transport` as http or sse" };
-  const { url, serverUrl } = value;
-  if (url !== undefined && serverUrl !== undefined && url !== serverUrl) {
-    return { unsupported: "it sets `url` and `serverUrl` to different addresses, and Devin's documentation does not say which one it connects to" };
-  }
-  const address = url ?? serverUrl;
+  const picked = addressOf(value, "Devin's");
+  if ("unsupported" in picked) return picked;
+  const { address } = picked;
   if (value["command"] !== undefined && address !== undefined) {
     return { unsupported: "it sets both `command` and an address, and Devin's documentation does not say which one it starts" };
   }
@@ -208,6 +214,22 @@ const devin: Shaper = (value) => {
   if (address !== undefined) return { entry: remote(transport === "sse" ? "sse" : "http", address, value["headers"]) };
   return { invalid: "it has neither `command` nor `url`" };
 };
+
+/**
+ * Windsurf: `~/.codeium/windsurf/mcp_config.json`, in the shape the clients before these share,
+ * with one more name for the address: Cascade's page writes a remote server's as `serverUrl` or
+ * `url` (docs.devin.ai/windsurf/plugins/cascade/mcp). `serverUrl` is read as `url` is, and two
+ * different addresses are not guessed between. An entry without `serverUrl` (or with it `null`),
+ * or that is not an object, passes through as it is, so it reads as it did before `serverUrl` was
+ * read. The shared shape's `${VAR}` filling already fills the page's `${env:VAR}`, in the address
+ * too.
+ */
+function windsurf(value: unknown): Shaped {
+  if (!isRecord(value) || value["serverUrl"] === undefined || value["serverUrl"] === null) return { entry: value };
+  const picked = addressOf(value, "Windsurf's");
+  if ("unsupported" in picked) return picked;
+  return { entry: { ...value, url: picked.address } };
+}
 
 const SHAPERS: Partial<Record<ClientKind, Shaper>> = {
   zed,
@@ -218,11 +240,11 @@ const SHAPERS: Partial<Record<ClientKind, Shaper>> = {
   "amazon-q": amazonQ,
   cline,
   devin,
-  windsurf: devin,
 };
 
 /** One entry of `client`'s server map, in the shared shape. */
 export function shapeEntry(client: ClientKind, value: unknown): Shaped {
+  if (client === "windsurf") return windsurf(value);
   const shaper = SHAPERS[client];
   if (shaper === undefined) return { entry: value };
   if (!isRecord(value)) return { invalid: "not an object" };
