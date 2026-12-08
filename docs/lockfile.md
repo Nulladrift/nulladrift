@@ -99,6 +99,32 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
   since (Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q, Cline) is written as `generic`, and
   its `file` says which client's config it came from. A reader takes any name there, and reads
   one it does not know as `generic`, so a lock a later version writes stays readable.
+- **Skill and instruction files committed in the repository.** `AGENTS.md`, `CLAUDE.md`, and the
+  project's `.claude/skills/`, `.agents/skills/`, `.github/skills/`, `.claude/commands/`,
+  `.claude/agents/` and `.github/agents/` change only through a pull request, which is reviewed,
+  so pinning them would ask for the same approval twice. `check` reads them with the steering scan
+  instead, as information: it never affects the exit code, nothing about it is written to the
+  lock, and since there is no approved copy to compare with it lists everything it finds on each
+  run, not only what is new. In SARIF each passage is `steering.passage.committed`, a note located
+  on the file, under `--sarif-steering` like the other steering notes, and fingerprinted by file,
+  kind and quote. In `--json` it is `summary.instructionSteering`, a count, and `instructionFiles`:
+
+  ```json
+  "instructionFiles": {
+    "read": 3,
+    "steering": [
+      { "file": "AGENTS.md", "signals": [{ "kind": "credential-path", "quote": "~/.aws/credentials", "field": "AGENTS.md" }] }
+    ],
+    "notRead": [{ "file": "CLAUDE.md", "reason": "is a symbolic link to outside the repository, which is not followed" }]
+  }
+  ```
+
+  `read` counts the text files scanned. `steering` lists the files with a passage, sorted by
+  file, with at most 20 signals each and `more` counting the rest; a signal's `field` is its file.
+  `notRead` names the files found and not read, with why: a link out of the repository, a file
+  over 1 MB, or one that is not a regular file. `stopped`, when present, says where a limit on the
+  whole scan (10,000 folder entries, 1,000 files or 16 MB) stopped it. `comment --report` reads
+  the field back, and accepts a report written before it existed.
 
 ## 4. `behavior`: resolving non-neutral defaults
 
