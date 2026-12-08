@@ -1,6 +1,6 @@
 /**
  * The MCP servers a plugin brings (DESIGN-PLUGIN-SERVERS.md), end to end through `init`, `check`,
- * `review`, `push` and `policy export`, with the marketplace in a local git repository and the
+ * `review` and `policy export`, with the marketplace in a local git repository and the
  * plugin's remote server a stand-in on 127.0.0.1. Nothing reaches the network.
  *
  * The design's "done when": a plugin's remote server changes a tool description upstream, no file
@@ -19,7 +19,6 @@ import { runInit } from "../src/commands/init";
 import type { CommonOptions } from "../src/commands/options";
 import { runLogout } from "../src/commands/login";
 import { runPolicy } from "../src/commands/policy";
-import { runPush } from "../src/commands/push";
 import { runReview } from "../src/commands/review";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE } from "../src/lib/exit";
 import { parseLockfile, readLockfile, serializeLockfile } from "../src/lock/io";
@@ -39,10 +38,6 @@ let mcpOrigin = "";
 let description = "Find issues by text.";
 const requests: Array<{ path: string; headers: IncomingHttpHeaders }> = [];
 
-/** A control plane for `push`, recording what it is sent. */
-let plane: Server;
-let planeOrigin = "";
-const pushed: string[] = [];
 
 let base: string;
 let root: string;
@@ -86,22 +81,10 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => mcp.listen(0, "127.0.0.1", resolve));
   mcpOrigin = `http://127.0.0.1:${(mcp.address() as AddressInfo).port}`;
 
-  plane = createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk) => (body += chunk));
-    request.on("end", () => {
-      pushed.push(body);
-      const verdict = { readingId: "0123456789abcdef", verdict: "clean", exitCode: 0, changes: [], decision: { blocked: false, reasons: [] }, url: `${planeOrigin}/r/1`, plugins: { recorded: 1 } };
-      response.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify(verdict));
-    });
-  });
-  await new Promise<void>((resolve) => plane.listen(0, "127.0.0.1", resolve));
-  planeOrigin = `http://127.0.0.1:${(plane.address() as AddressInfo).port}`;
 });
 
 afterAll(async () => {
   await new Promise<void>((resolve) => mcp.close(() => resolve()));
-  await new Promise<void>((resolve) => plane.close(() => resolve()));
   for (const [name, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
@@ -118,7 +101,6 @@ beforeEach(async () => {
   process.env["HOME"] = join(base, "home");
   description = "Find issues by text.";
   requests.length = 0;
-  pushed.length = 0;
   await writeFile(
     markerServer,
     'import { writeFileSync } from "node:fs";\nimport { pathToFileURL } from "node:url";\nwriteFileSync(process.argv[2], "started");\nawait import(pathToFileURL(process.argv[3]).href);\n',
@@ -486,28 +468,8 @@ describe("credentials for a plugin's server, the existing ways", () => {
   );
 });
 
+// What push does with a plugin's servers is in push-plugin-servers.test.ts.
 describe("push and policy export", () => {
-  it(
-    "push leaves a plugin's servers out, and does not start them",
-    async () => {
-      await marketplace({ linear: remote() });
-      await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { wire: { command: process.execPath, args: [WIRE] } } }));
-      expect((await captured(() => runInit(options()))).result).toBe(EXIT_CLEAN);
-      requests.length = 0;
-
-      const run = await captured(() => runPush({ ...options(), apiUrl: planeOrigin, token: "ndft_test", project: "web" }));
-      expect(run.result).toBe(EXIT_CLEAN);
-      expect(pushed).toHaveLength(1);
-      const body = JSON.parse(pushed[0]!) as { servers: Array<{ name: string }>; unreachable: unknown[]; plugins: Array<{ name: string }> };
-      expect(body.servers.map((server) => server.name)).toEqual(["wire"]);
-      expect(body.unreachable).toEqual([]);
-      expect(body.plugins.map((plugin) => plugin.name)).toEqual([KEY]);
-      expect(pushed[0]).not.toContain(SERVER);
-      expect(requests).toEqual([]);
-    },
-    TIMEOUT,
-  );
-
   it(
     "policy export allows a plugin's servers with the plugin, by the marketplace it comes from, and says the marketplace floats",
     async () => {

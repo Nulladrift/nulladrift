@@ -491,6 +491,27 @@ export interface PluginServerOptions extends ReadOptions {
   previous?: Lockfile;
   /** Start a server whose definition the lock has not approved: `init` and `review`, which a person runs. */
   startUnapproved: boolean;
+  /**
+   * For `push`, which reads no lock. `previous` then holds, for each plugin, the files of the pin
+   * a person stood behind in the control plane, and this says, for a plugin that has none, why.
+   * A server is started when the files its definition is read from hash as that pin's do; it need
+   * not be pinned itself, since the control plane, not a lock, records its surface.
+   */
+  controlPlane?: { held: Readonly<Record<string, string>> };
+}
+
+/**
+ * The plugins that define, or try to define, any MCP server for a client that enables them: the
+ * ones `push` asks the control plane about. Reading definitions starts nothing.
+ */
+export function pluginsWithServers(definitions: Readonly<Record<string, PluginDefinitionFiles>>): string[] {
+  return Object.keys(definitions).filter((plugin) => {
+    const files = own(definitions, plugin)!;
+    return PLUGIN_CLIENTS.filter((client) => files.clients.includes(client)).some((client) => {
+      const reading = readPluginDefinitions(client, files);
+      return reading.definitions.length > 0 || reading.problems.length > 0 || reading.bundles.length > 0;
+    });
+  });
 }
 
 /** The files a reading looked at that hash differently from the lock's pin of the plugin, or were not pinned at all. */
@@ -579,6 +600,30 @@ export async function planPluginServers(definitions: Readonly<Record<string, Plu
             }
             const pinned = own(options.previous?.subjects, key);
             const changed = changedSince(plugin, files, consulted, options.previous);
+            if (options.controlPlane !== undefined) {
+              if (changed === "unpinned") {
+                plan.held.push({
+                  key,
+                  reason:
+                    `not started: the control plane has no pin of its plugin that a person approved (${own(options.controlPlane.held, plugin) ?? "it did not say why"}), ` +
+                    "and push starts a plugin's server only as a person approved it. Approve the plugin in the dashboard, or accept its change, and the next push starts it.",
+                  transport,
+                  notStarted: true,
+                });
+              } else if (changed.length > 0) {
+                plan.held.push({
+                  key,
+                  reason:
+                    `not started: what defines it in the plugin changed since the pin approved in the control plane (${changed.join(", ")}), and push starts a plugin's server only as a person approved it, ` +
+                    "so that a plugin update cannot run a new command here before anybody reads it. The plugin's change is reported on its own; accept it in the dashboard and the next push starts it.",
+                  transport,
+                  notStarted: true,
+                });
+              } else {
+                plan.start.push(server);
+              }
+              break;
+            }
             if (changed === "unpinned") {
               plan.held.push({
                 key,

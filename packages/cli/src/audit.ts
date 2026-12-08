@@ -13,7 +13,7 @@ import type { Lockfile, LockedLaunch, LockedMcpServer, LockedPlugin, LockedProve
 import type { ConfiguredServer } from "./config/types";
 import { isMcpServer, isPlugin, isPluginServerKey, LOCKFILE_VERSION, lockfileVersionFor, PLUGIN_KEY_PREFIX, pluginOfServerKey, profileKey } from "./lock/types";
 import { capturePlugins, type PluginCaptureOptions } from "./plugins/capture";
-import { planPluginServers } from "./plugins/servers";
+import { planPluginServers, pluginsWithServers } from "./plugins/servers";
 import type { PluginDiscovery } from "./plugins/settings";
 import { captureSurface } from "./mcp/capture";
 import { DEFAULT_TIMEOUT_MS } from "./mcp/connect";
@@ -62,10 +62,30 @@ export interface CaptureOptions {
    *   the lock's pin of the plugin does. Any other is read, not started, and not audited, so a
    *   plugin update cannot run a new command in CI before a person has read it.
    * - `all`: `init` and `review`, which a person runs.
-   * - `none`: `push`, which leaves them out; nothing of them is read or started.
+   * - `control-plane`: `push`, which reads no lock. One whose plugin's definition files hash as the
+   *   pin a person stood behind in the control plane (`pluginPins`), else read, not started, and
+   *   not audited, for the same reason as `approved`.
+   * - `none`: nothing of them is read or started.
    */
-  pluginServers?: "approved" | "all" | "none";
+  pluginServers?: "approved" | "all" | "control-plane" | "none";
+  /**
+   * For `control-plane`: asked once the plugins are pinned and before any of their servers starts,
+   * with the pinned plugins. Answers the pins to start against, as a lock of plugins; the install-time
+   * settings to fill from the environment; and, for a plugin with no pin, why. Throwing, or a
+   * plugin left out, starts none of that plugin's servers.
+   */
+  pluginPins?: (plugins: Readonly<Record<string, LockedPlugin>>) => Promise<PluginPins>;
   onServerDone?: (name: string, outcome: "captured" | "failed") => void;
+}
+
+/** What the control plane says a push may start a plugin's servers against. See `CaptureOptions.pluginPins`. */
+export interface PluginPins {
+  /** Each plugin a person stood behind, with the files of that pin. */
+  previous: Lockfile;
+  /** `plugin key -> { SETTING: VARIABLE }`, as `mcp.lock`'s policy names them. */
+  pluginUserConfig: Record<string, Record<string, string>>;
+  /** For a plugin with no pin to start against, why, in a few words. */
+  held: Record<string, string>;
 }
 
 export interface CaptureResult {
@@ -371,13 +391,30 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
    * OAuth and refusals. Which are started is `pluginServers`' to say.
    */
   const plugins = pluginsRead ? await pluginsRead : undefined;
+  /*
+   * `push`'s pins, asked for only once there is a plugin whose servers could start. A control plane
+   * that cannot say leaves every plugin without one, so none of their servers starts.
+   */
+  let pins: PluginPins | undefined;
+  const asking = plugins !== undefined && options.pluginServers === "control-plane" ? pluginsWithServers(plugins.definitions) : [];
+  if (plugins !== undefined && asking.length > 0) {
+    // Only the plugins that bring a server: the rest have nothing a pin would start.
+    const subjects = Object.fromEntries(Object.entries(plugins.subjects).filter(([key]) => asking.includes(key)));
+    try {
+      pins = options.pluginPins ? await options.pluginPins(subjects) : undefined;
+    } catch (error) {
+      const why = `the control plane could not say: ${(error as Error).message}`;
+      pins = { previous: { lockfileVersion: 3, subjects: {} }, pluginUserConfig: {}, held: Object.fromEntries(asking.map((key) => [key, why])) };
+    }
+  }
   const pluginServers =
     plugins !== undefined && options.pluginServers !== "none"
       ? await planPluginServers(plugins.definitions, {
           projectRoot: options.projectRoot,
-          ...(options.policy ? { policy: options.policy } : {}),
+          ...(options.pluginServers === "control-plane"
+            ? { policy: { pluginUserConfig: pins?.pluginUserConfig ?? {} }, previous: pins?.previous ?? { lockfileVersion: 3, subjects: {} }, controlPlane: { held: pins?.held ?? {} } }
+            : { ...(options.policy ? { policy: options.policy } : {}), ...(options.previous ? { previous: options.previous } : {}) }),
           env: process.env,
-          ...(options.previous ? { previous: options.previous } : {}),
           startUnapproved: options.pluginServers === "all",
         })
       : undefined;

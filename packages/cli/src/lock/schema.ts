@@ -276,6 +276,17 @@ const variableName = (what: string) =>
     .regex(VARIABLE_NAME, what)
     .refine((name) => redactArgs([name])[0] === name && !secretShaped(name), "this looks like a credential's value; write the name of the variable that holds it");
 
+/**
+ * One plugin's install-time settings: `{ SETTING: VARIABLE }`, names only. Exported for `push`, which
+ * takes them from the control plane rather than the lock and holds them to the same rules.
+ */
+export const pluginSettingsSchema = z
+  .record(
+    z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/, "a setting is named as its plugin's userConfig names it: letters, digits, '_', '.' or '-'"),
+    variableName("the name of an environment variable, never its value"),
+  )
+  .refine((mapping) => Object.keys(mapping).length > 0, "a plugin's entry maps at least one setting");
+
 export const lockfileSchema = z.object({
   /*
    * An unknown version is refused rather than read optimistically: a format we do not understand
@@ -313,17 +324,7 @@ export const lockfileSchema = z.object({
        * Names only, like `credentials`: which environment variable fills each `${user_config.KEY}`
        * in a plugin's server definitions. A value pasted in by mistake is refused, not committed.
        */
-      pluginUserConfig: z
-        .record(
-          z.string().startsWith("plugin:", "a plugin is named by its key in mcp.lock, such as plugin:formatter@acme-tools"),
-          z
-            .record(
-              z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/, "a setting is named as its plugin's userConfig names it: letters, digits, '_', '.' or '-'"),
-              variableName("the name of an environment variable, never its value"),
-            )
-            .refine((mapping) => Object.keys(mapping).length > 0, "a plugin's entry maps at least one setting"),
-        )
-        .optional(),
+      pluginUserConfig: z.record(z.string().startsWith("plugin:", "a plugin is named by its key in mcp.lock, such as plugin:formatter@acme-tools"), pluginSettingsSchema).optional(),
     })
     .optional(),
   /*

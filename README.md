@@ -1117,8 +1117,9 @@ scan of their descriptions.
 
   The lock keeps the placeholder, never the value. A setting it names no variable for leaves the
   server unaudited, and the report says which.
-- **Not sent by `push`.** The control plane would take one for an ordinary server. `policy export`
-  writes it, with its plugin, into the client allowlists (see
+- **Sent by `push` in lists of their own, and started there only as a person approved its plugin**
+  in the control plane (see [the hosted control plane](#the-hosted-control-plane)). **`policy export`
+  writes it, with its plugin,** into the client allowlists (see
   [Enforce approvals on developer machines](#enforce-approvals-on-developer-machines)).
 
 **Version 4.** A lock that holds a server a plugin brings is written as `lockfileVersion: 4`, and
@@ -1218,6 +1219,19 @@ alone is refused there as empty, and `push` says why. Both lists are sent, empty
 has no plugins, so the control plane can tell a project whose last plugin was removed from a reading
 taken by a collector that does not read plugins. A reading holds at most 500 plugins, and `push`
 refuses more before sending anything.
+
+**The servers plugins bring.** `push` reads no lock, so before it starts any server a plugin brings
+it asks the control plane which pin of the plugin a person stood behind: the plugin approved, or a
+change to it accepted. It starts a server only when the files its definition is read from hash as
+that pin's, so a plugin update cannot run a new command in CI before somebody has approved it. A
+plugin nobody has approved, one denied, one whose definition changed since, and one the control
+plane cannot answer for start nothing. An install-time setting (`${user_config.KEY}`) is filled from
+the build variable the organization's policy names for it (**Plugin settings** on the policy page),
+names only. Audited servers go in `pluginServers`, shaped as servers and named by their lock key;
+the rest in `unreachablePluginServers` with why, which the control plane counts under its
+`allowUnreachable` rule; ones that run a file in the plugin in `pluginCodeServers`, as information.
+None ever goes in `servers`. The three lists need control plane 0.10.0 or later: an older one drops
+them unread, and `push` exits 2 rather than pass an audit nobody recorded.
 
 ### Proving which build sent a reading
 

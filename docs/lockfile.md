@@ -911,14 +911,15 @@ credential, is refused when the lock is read. Neither a variable that happens to
 `user_config.KEY` nor the default the plugin's manifest offers is used. A setting with no variable
 named, or one whose variable is not set, leaves the server not audited, and the reason names it.
 
-**Left out of `push`.** The control plane works out a server's identity from its transport alone,
-so a plugin's server would join its catalogue as an ordinary one; `push` does not carry them until
-a server can be linked to its plugin there. **`policy export` writes them with their plugin** (from
-0.24.0): a plugin's server is allowed only when the lock also pins its plugin, which the export
-allows by its marketplace. Claude Code and Copilot check every server a plugin adds against the
-managed allowlist, so leaving them out refused them. A client's allowlist names a server by command
-or URL alone, so the same command or URL configured by hand is allowed too. `scan` does not count
-them as approving a server a config defines.
+**Sent by `push` in lists of their own.** `push` reads no lock: it asks the control plane which pin
+of each plugin a person stood behind and starts a plugin's server only when its definition files
+hash as that pin's, then sends it in `pluginServers` (control plane 0.10.0 or later), which links it
+to its plugin rather than taking it for a server a project configured. **`policy export` writes them
+with their plugin** (from 0.24.0): a plugin's server is allowed only when the lock also pins its
+plugin, which the export allows by its marketplace. Claude Code and Copilot check every server a
+plugin adds against the managed allowlist, so leaving them out refused them. A client's allowlist
+names a server by command or URL alone, so the same command or URL configured by hand is allowed
+too. `scan` does not count them as approving a server a config defines.
 
 ## Version 4: a lock that holds a plugin's server
 

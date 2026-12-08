@@ -66,10 +66,25 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   Code plugin's install-time settings, `${user_config.KEY}`, are filled from the environment
   variable a new `policy.pluginUserConfig` names for each (`{ "<plugin key>": { "KEY": "VAR" } }`,
   names only, checked as credential profiles are); without one the server is not audited and the
-  reason names the setting. The lock keeps placeholders and names, never a value. `push` does not
-  send these servers or start them, `policy export` leaves them out of every policy and lists them
-  (its `--json` adds `pluginServers`), and `scan` does not count them as approving a server a config
-  defines. See DESIGN-PLUGIN-SERVERS.md and docs/lockfile.md §16.
+  reason names the setting. The lock keeps placeholders and names, never a value. `push` sends them
+  only as the control plane says a person approved their plugin (below), `policy export` writes them
+  with their plugin (below), and `scan` does not count them as approving a server a config defines.
+  See docs/lockfile.md §16.
+- **`push` sends the MCP servers plugins bring, and starts them only as a person approved their
+  plugin in the control plane**. `push` reads no lock, so before it
+  starts any, it asks the control plane (`POST /api/v1/ingest/plugin-pins`) which pin of each plugin
+  that brings a server a person stood behind, the plugin approved or a change to it accepted, and
+  starts a server only when the files its definition is read from hash as that pin's: a plugin
+  update cannot run a new command in CI, with CI's environment, before somebody has approved it. A
+  plugin the control plane has not seen, one nobody approved, one denied, one whose definition
+  changed since, and one it cannot answer for start nothing. An install-time setting is filled from
+  the build variable the organization's policy names (`pluginUserConfig`, names only, held to the
+  rules the lock's are). The reading carries them in three lists of their own: `pluginServers`,
+  shaped as servers and named `<plugin key> › <server>` with `source.plugin` in the surface;
+  `unreachablePluginServers`, with why, never a server's stderr; and `pluginCodeServers`, the ones
+  that run a file in the plugin. None is ever sent in `servers`, and a change to one prints as `check`
+  prints it, `plugin:linear@acme-tools › linear › search_issues`. A control plane before 0.10.0 drops
+  the lists unread, and `push` exits 2 when it sent any, rather than pass an audit nobody recorded.
 - **`check` starts a plugin's server only as a person approved it.** It starts one only when the
   lock pins it and every plugin file that defines it hashes as the lock's pin of the plugin does.
   Otherwise the server is read, not started (no process, no connection), and reported as
