@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.24.0] - 2026-12-08
+
 ### Added
 
 - **`init` and `check` name content from outside the repository that a committed file asks for and
@@ -186,7 +190,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   one Windsurf connects to. `mcp.lock` records the address as written, placeholder and all, never
   the value it was filled with. An entry without `serverUrl` is read as before, so a Windsurf server
   pinned from one is pinned as it was.
-
 ## [0.23.0] - 2026-12-08
 
 ### Added
