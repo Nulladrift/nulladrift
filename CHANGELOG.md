@@ -12,6 +12,27 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Added
 
+- **`init` and `check` name content from outside the repository that a committed file asks for and
+  `mcp.lock` does not pin.** Three kinds, each read from the project's own files as its client
+  reads them: Zed's dev container extensions (`customizations.zed.extensions` in
+  `.devcontainer/devcontainer.json`, `.devcontainer.json` or `.devcontainer/<folder>/devcontainer.json`),
+  which Zed installs by name at their latest version and keeps updated, each named once per file;
+  Gemini CLI's remote subagents (a `.gemini/agents/*.md` whose front matter gives an
+  `agent_card_url`, one agent or a list), whose card Gemini CLI fetches when it loads the agent,
+  named with the URL's host only and never fetched; and `skills-lock.json`, the `skills` CLI's own
+  lockfile for `.agents/skills/`, which already records each skill's commit and content hash, so it
+  is said to be there with how many skills it pins and left alone. Information only: exit codes are
+  unchanged, nothing is written to `mcp.lock`, and a project with none of these prints nothing. The
+  human output of both commands lists each file with what it names; `check --json` adds
+  `outsideSources` (`zedExtensions`, `geminiRemoteAgents`, `skillsLock`, `notRead`, `stopped`), and
+  `comment --report` reads it back; the pull request comment lists it, collapsed, when it has
+  something else to say. A file is read only if it is a regular file of at most 1 MB (dev container
+  configs as JSON with comments and trailing commas), a symbolic link only while it stays in the
+  repository, and the scan stops after 1,000 entries in one folder, 1,000 files or 16 MB and says
+  where. Names and hosts are printed with hidden and bidirectional characters made visible. The
+  README's CODEOWNERS lines add `/.devcontainer/`, `/.devcontainer.json`, `/.gemini/agents/` and
+  `/skills-lock.json`.
+
 - **`init`, `check` and `review` start the MCP servers a plugin brings and pin their tools, as they
   do for the servers a config defines.** Hashing a plugin pinned how its servers are reached (a URL,
   a launch line), not what they offer, so a remote server could change a tool's description behind

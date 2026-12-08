@@ -199,6 +199,22 @@ These files are not pinned: a reviewed pull request covers them. This did not ch
 verdict; a project documenting its own workflow has the same shape as an attack.
 ```
 
+`init` and `check` also name content from outside the repository that a committed file asks for
+and `mcp.lock` does not pin (see
+[plugins from outside the repository](#plugins-from-outside-the-repository)), in a section of its
+own on every run that finds some:
+
+```text
+3 file(s) here name content from outside the repository that mcp.lock does not pin:
+  .devcontainer/devcontainer.json
+      Zed installs 2 extension(s) by name, each at its latest version, and keeps them updated: vue, ruby
+  .gemini/agents/research.md
+      Gemini CLI remote agent research: its card is fetched from agents.example.com
+  skills-lock.json
+      A lockfile of its own: it pins 3 skill(s) by commit and content hash, so it is left to the skills CLI.
+  Reported only: this never changes the exit code, and nothing about it is written to mcp.lock.
+```
+
 Two more runs, finding lines only. Schema drift, a tool that accepts an argument it did not
 before:
 
@@ -537,7 +553,7 @@ to the lock. On GitHub, in `.github/CODEOWNERS`:
 ```text
 # Approving a change to what the agents can reach
 mcp.lock                         @acme/mcp-approvers
-# Skills and instructions committed here, and the settings that enable plugins
+# Skills and instructions committed here, the settings that enable plugins, and other outside content
 /.claude/skills/                 @acme/mcp-approvers
 /.agents/skills/                 @acme/mcp-approvers
 /.github/skills/                 @acme/mcp-approvers
@@ -550,6 +566,10 @@ mcp.lock                         @acme/mcp-approvers
 /.codex/config.toml              @acme/mcp-approvers
 /.agents/plugins/                @acme/mcp-approvers
 /.claude-plugin/                 @acme/mcp-approvers
+/.devcontainer/                  @acme/mcp-approvers
+/.devcontainer.json              @acme/mcp-approvers
+/.gemini/agents/                 @acme/mcp-approvers
+/skills-lock.json                @acme/mcp-approvers
 AGENTS.md                        @acme/mcp-approvers
 CLAUDE.md                        @acme/mcp-approvers
 # ...and the files that decide whether that check runs at all
@@ -561,7 +581,10 @@ Then turn on "Require review from Code Owners" in the branch's ruleset or protec
 `mcp.lock` matches every lockfile in the repository, so a monorepo needs one line. Skills and
 instruction files in the repository are not pinned: a reviewed pull request already covers them,
 and these lines make sure the right person reviews it. The settings files are listed because
-enabling a plugin from outside the repository is a one-line edit to them. The last two lines
+enabling a plugin from outside the repository is a one-line edit to them. The dev container
+configs, Gemini CLI's agent files and `skills-lock.json` are listed for the same reason: a line in
+any of them changes what reaches the agent from outside the repository (see
+[plugins from outside the repository](#plugins-from-outside-the-repository)). The last two lines
 matter: without them, a pull request could change who reviews the lock, or stop the check from
 running.
 
@@ -1001,6 +1024,24 @@ acknowledge them the same way: `--allow-unreachable`, with the plugin recorded i
 the same: name an exact version in the marketplace entry. A plugin enabled in settings that the
 lock does not pin is `plugin.added`, so the first `check` after upgrading fails in a repository
 that already enables plugins, until `review` pins them.
+
+**What is reported, not pinned.** Three more kinds of outside content can be named in a committed
+file. Two hold a name or a URL and nothing to pin, and the third is a lockfile already, so `init`
+and `check` list them as information: they never change the exit code, and nothing about them is
+written to `mcp.lock`.
+
+| Client | File | What it names | Why it is not pinned |
+| --- | --- | --- | --- |
+| Zed | `.devcontainer/devcontainer.json`, `.devcontainer.json`, `.devcontainer/<folder>/devcontainer.json` | `customizations.zed.extensions`: extension ids | A name is all the file holds. Zed installs each at its latest version when it opens the container, and updates it when Zed starts |
+| Gemini CLI | `.gemini/agents/*.md` | A remote subagent: `agent_card_url` in the front matter | The card is fetched from the URL when Gemini CLI loads the agent. Only its host is reported; nothing is fetched |
+| `skills` CLI | `skills-lock.json` | The skills it installs into `.agents/skills/` | It is a lockfile already, with each skill's commit and content hash. `check` says how many skills it pins, and leaves it to that CLI |
+
+Each file is read as its client reads it (JSON with comments for a dev container config, YAML
+front matter for an agent), only if it is a regular file of at most 1 MB, and a symbolic link only
+while it stays in the repository. Names and hosts are printed with hidden and bidirectional
+characters made visible. `--json` carries the list as `outsideSources`
+([docs/lockfile.md](docs/lockfile.md#3-what-is-deliberately-not-pinned)), and the pull request
+comment lists it, collapsed, when it has something else to say.
 
 **The MCP servers a plugin brings.** Hashing a plugin pins *how* its servers are reached: the
 URL, or the launch line. It does not pin what they offer. A remote server can change its tools

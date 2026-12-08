@@ -6,6 +6,8 @@ import { captureAll, unauditedToRecord } from "../audit";
 import { countRedacted } from "../lock/credentials";
 import { floatingDependenciesLine, floatingLine } from "../report/floating";
 import { redactedLine } from "../report/redacted";
+import { renderOutsideSources } from "../report/outside";
+import { scanOutsideSources } from "../outside/scan";
 import { undeclaredLine } from "../report/undeclared";
 import { newReaderNotice, writeLockfile, writtenReader } from "../lock/io";
 import { isMcpServer, isPlugin, isPluginServer, pluginOfServerKey, type LockedPlugin } from "../lock/types";
@@ -83,6 +85,8 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
   }
 
   const before = options.force ? await writtenReader(options.lockPath) : undefined;
+  // Read while the servers start, and never part of what is pinned: said beside it, as `check` says it.
+  const outside = scanOutsideSources(options.projectRoot);
   const result = await captureAll({
     projectRoot: options.projectRoot,
     configFiles: options.configFiles,
@@ -107,6 +111,7 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
         dim("Nothing was written. `nulladrift check` needs a lockfile, so it will fail until a"),
         dim("config declaring at least one server exists."),
         "",
+        ...renderOutsideSources(await outside),
       ].join("\n"),
     );
     return EXIT_CLEAN;
@@ -265,6 +270,13 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
   for (const shadow of result.discovery.shadowed) {
     lines.push(dim(visibleControls(`  note: "${shadow.name}" is defined in both ${shadow.keptFrom} and ${shadow.alsoIn}; kept the first.`)));
   }
+
+  /*
+   * At the moment of approving what is pinned, what is not: content the project names from outside
+   * the repository that the lock cannot hold, or that another lockfile already does.
+   */
+  const outsideLines = renderOutsideSources(await outside);
+  if (outsideLines.length > 0) lines.push("", ...outsideLines.slice(0, -1));
 
   const notice = pinnedSomething ? newReaderNotice(before, result.lock.subjects, unaudited) : undefined;
   if (notice !== undefined) lines.push("", yellow(notice));

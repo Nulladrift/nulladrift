@@ -4,6 +4,7 @@ import type { Change, Severity } from "../diff/types";
 import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls, visibleLines } from "../lib/ui";
 import { instructionPassages } from "../instructions/scan";
 import { floatingDependenciesLine, floatingLine } from "./floating";
+import { renderOutsideSources } from "./outside";
 import type { AuditReport } from "./types";
 import { undeclaredLine } from "./undeclared";
 import { checkedLine, isPluginName } from "./subjects";
@@ -271,6 +272,8 @@ export function renderHumanReport(report: AuditReport): string {
 
   lines.push(...renderSteering(report));
   lines.push(...renderInstructionFiles(report));
+  // Said on a clean run too, like `floating`: what the project names that the lock cannot pin.
+  lines.push(...renderOutsideSources(report.outsideSources));
 
   if (report.changes.length === 0 && report.unreachable.length === 0 && (report.violations ?? []).length === 0 && partial.length === 0) {
     lines.push(green(`✓ ${checkedLine(report)} match ${report.lockPath}`));

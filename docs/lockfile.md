@@ -129,6 +129,46 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
   over 1 MB, or one that is not a regular file. `stopped`, when present, says where a limit on the
   whole scan (10,000 folder entries, 1,000 files or 16 MB) stopped it. `comment --report` reads
   the field back, and accepts a report written before it existed.
+- **Content from outside the repository that a committed file names and nothing here can pin.**
+  `init` and `check` report three kinds, as information: it never affects the exit code and
+  nothing about it is written to the lock.
+  - Zed's dev container extensions: `customizations.zed.extensions` in
+    `.devcontainer/devcontainer.json`, `.devcontainer.json` or `.devcontainer/<folder>/devcontainer.json`
+    (the places Zed looks, read as JSON with comments and trailing commas). Zed installs each id
+    at its latest version when it opens the container, and updates installed extensions when it
+    starts. The file holds a name and nothing else, so there is nothing to pin.
+  - Gemini CLI's remote subagents: a Markdown file directly in `.gemini/agents/` (not starting
+    with `_`) whose YAML front matter gives an `agent_card_url`, for one agent or a list of them.
+    Gemini CLI fetches the card from that URL when it loads the agent, so what the agent offers can
+    change with no commit here. Only the URL's host is reported, never its path or query, and
+    nothing is fetched. An agent with an inline `agent_card_json` is not listed: the card is in the
+    file.
+  - `skills-lock.json` at the root, which the `skills` CLI writes for the skills it installs into
+    `.agents/skills/`. It already records each skill's source commit and a content hash, so it is
+    a lockfile of its own. `init` and `check` say it is there and how many skills it pins, and
+    leave it to that CLI, which checks the installed files against it.
+
+  The human output lists each file with what it names, and the pull request comment lists it,
+  collapsed, when it has something else to say. In `--json` it is `outsideSources`:
+
+  ```json
+  "outsideSources": {
+    "zedExtensions": [{ "file": ".devcontainer/devcontainer.json", "extensions": ["vue", "ruby"] }],
+    "geminiRemoteAgents": [{ "file": ".gemini/agents/research.md", "agents": [{ "name": "research", "host": "agents.example.com" }] }],
+    "skillsLock": { "file": "skills-lock.json", "skills": 3 },
+    "notRead": []
+  }
+  ```
+
+  Each list is sorted by file. An extension is named once per file, in the file's order, and at
+  most 50 extensions or agents are listed for one file, with `more` counting the rest; a name or
+  host longer than 200 characters is cut and ends in `…`. An agent whose name or URL could not be
+  read (a block or flow value in its front matter, a URL that is not absolute) is still listed,
+  without `name` or `host`. `skillsLock` is absent when there is no such file. `notRead` names the
+  files found and not read, with why: a link out of the repository, a file over 1 MB, one that is
+  not a regular file, or one that is not valid JSON. `stopped`, when present, says where a limit on
+  the whole scan (1,000 entries in one folder, 1,000 files or 16 MB) stopped it. `comment --report`
+  reads the field back, and accepts a report written before it existed.
 
 ## 4. `behavior`: resolving non-neutral defaults
 
