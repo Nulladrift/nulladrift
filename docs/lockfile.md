@@ -771,6 +771,26 @@ rules are `pluginFileRole` in `packages/core/src/plugins/paths.ts`, shared with 
 A component a manifest keeps outside its default folder is ranked by its path; the manifest change
 that moved it is `plugin.code.changed`, and every kind fails `check` whatever its severity.
 
+A plugin's own MCP server often runs a file outside those folders
+(`node ${CLAUDE_PLUGIN_ROOT}/server/index.mjs`), so a file whose name says it runs is
+`plugin.code.changed` wherever the plugin keeps it: JavaScript and TypeScript (`.js`, `.mjs`,
+`.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx`), Python (`.py`, `.pyw`, `.pyc`, `.pyz`, `.whl`),
+shell, PowerShell and batch (`.sh`, `.bash`, `.zsh`, `.ps1`, `.psm1`, `.bat`, `.cmd`), Ruby (`.rb`,
+`.gemspec`), `.jar`, `.wasm`, native libraries and executables (`.so` with or without a version,
+`.dylib`, `.dll`, `.node`, `.exe`) and MCP bundles (`.mcpb`, `.dxt`), each also when compressed as
+`.br`, `.gz` or `.zst` (`server.mjs.br`). So is a file that decides what is installed to run:
+`package.json`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`,
+`bun.lock`, `bun.lockb`, `.npmrc`, `.yarnrc.yml`, `bunfig.toml`, `requirements*.txt`,
+`pyproject.toml`, `uv.lock`, `uv.toml`, `poetry.lock`, `Pipfile`, `Pipfile.lock`, `pylock.toml`,
+`pylock.*.toml`, `Gemfile`, `Gemfile.lock`, and a `Dockerfile` or `Containerfile` (also
+`Dockerfile.*` and `*.dockerfile`). Names are compared ignoring case, and before the rules for
+text that reaches the model, so a script in a skill's folder is code. Markdown, text, images and
+data files are ranked by their folder, as before. A file whose name says nothing cannot be told
+apart: the lock holds hashes, so nothing reads it for a `#!` line. An executable with no extension
+is code in `bin/`, `scripts/`, `hooks/` or `monitors/` and `plugin.file.changed` anywhere else
+(`server/launch`), as is a file a plugin's own installer reads under a name of its choosing. The
+definition that runs such a file is code, so the change that starts running it is high.
+
 A plugin that cannot be pinned (a `command` source, never run; a marketplace or directory outside
 the repository; an npm range; a marketplace nobody declared; a plugin uploaded to Devin; a Devin
 plugin past eight levels or asked for at two commits) leaves the audit incomplete, as an

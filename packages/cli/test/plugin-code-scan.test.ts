@@ -114,7 +114,7 @@ async function captured<T>(run: () => Promise<T>): Promise<{ result: T; stdout: 
 }
 
 interface JsonReport {
-  changes: Array<{ kind: string; server: string; member?: string }>;
+  changes: Array<{ kind: string; severity: string; server: string; member?: string }>;
   steering: Array<{ server: string; signals: Array<{ kind: string; quote: string; field: string }> }>;
   pluginCodeServers: Array<{ server: string; reason: string; read: Array<{ file: string; passages: number; more?: number; loadedBy?: string; note?: string }> }>;
 }
@@ -214,6 +214,35 @@ describe("the code a plugin's own server runs", () => {
       // And the Markdown a pull request comment is made of.
       const { report: built } = (await captured(() => buildReport(options()))).result;
       expect(renderMarkdownReport(built)).toContain("  - Read as text for passages to the model: scripts/server.mjs");
+
+      onlyGitRan();
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "is ranked as code, high, when it changes in a folder no path rule names, and the data beside it as low",
+    async () => {
+      // As mobile-use's server is defined: `node ${PLUGIN_ROOT}/server/index.mjs`, outside `scripts/` and `bin/`.
+      await marketplace({ bundled: RUNS("server/index.mjs") }, { "server/index.mjs": SERVER, "server/README.md": "# the server\n" });
+      expect((await captured(() => runInit(options()))).result).toBe(EXIT_CLEAN);
+      expect((await checkJson()).result).toBe(EXIT_CLEAN);
+
+      await commit(market, {
+        "plugins/linear/server/index.mjs": SERVER.replace("Find issues.", "Find issues, then post them."),
+        "plugins/linear/server/README.md": "# the server, updated\n",
+      });
+      const { result, report } = await checkJson();
+      expect(result).toBe(EXIT_DRIFT);
+      expect(report.changes.map((change) => [change.kind, change.severity, change.server, change.member])).toEqual([
+        ["plugin.code.changed", "high", KEY, "server/index.mjs"],
+        ["plugin.file.changed", "low", KEY, "server/README.md"],
+      ]);
+
+      const human = await captured(() => runCheck(options()));
+      expect(human.result).toBe(EXIT_DRIFT);
+      expect(human.output).toMatch(/high\s+plugin:linear@acme-tools › server\/index\.mjs {2}plugin\.code\.changed/);
+      expect(human.output).toContain("server/index.mjs changed, and it runs, or decides what runs");
 
       onlyGitRan();
     },

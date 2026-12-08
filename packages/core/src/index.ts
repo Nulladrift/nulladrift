@@ -10,7 +10,7 @@ export * from "./changes";
 export * from "./lock/types";
 export { canonicalize, digest, exceedsMaxDepth, MAX_DEPTH, stableKey, toJson } from "./lock/canonical";
 export { pluginDigest, reseal } from "./lock/reseal";
-export { MARKETPLACE_ENTRY_FILE, PLUGIN_CODE_PATHS, PLUGIN_CONTEXT_PATHS, pluginFileRole } from "./plugins/paths";
+export { MARKETPLACE_ENTRY_FILE, PLUGIN_CODE_EXTENSIONS, PLUGIN_CODE_NAMES, PLUGIN_CODE_PATHS, PLUGIN_CONTEXT_PATHS, pluginFileRole } from "./plugins/paths";
 export type { PluginFileRole } from "./plugins/paths";
 export { describeMarketplace, describeOrigin, originWhere } from "./diff/plugins";
 export { byName, lockIcons, lockPrompt, lockResource, lockResourceTemplate, lockTool } from "./lock/members";

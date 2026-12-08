@@ -12,6 +12,30 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Fixed
 
+- **A change to code a plugin runs is `plugin.code.changed` (high) wherever the plugin keeps it.**
+  A plugin file was ranked by its folder alone, so the file a plugin's own MCP server runs from a
+  folder of its choosing (`node ${CLAUDE_PLUGIN_ROOT}/server/index.mjs`) changed as
+  `plugin.file.changed`, low, where 0.24.0's README and this changelog said `plugin.code.changed`.
+  Of the 36 in-plugin servers measured in four marketplaces on 8 December 2026, 25 run a file
+  ranked so. A file is now code anywhere in the plugin when its name says a runtime executes or
+  loads it: JavaScript and TypeScript (`.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`,
+  `.tsx`), Python (`.py`, `.pyw`, `.pyc`, `.pyz`, `.whl`), shell, PowerShell and batch (`.sh`,
+  `.bash`, `.zsh`, `.ps1`, `.psm1`, `.bat`, `.cmd`), Ruby (`.rb`, `.gemspec`), `.jar`, `.wasm`,
+  native libraries and executables (`.so`, `.dylib`, `.dll`, `.node`, `.exe`) and MCP bundles,
+  also compressed (`server.mjs.br`); or when it decides what is installed to run, as
+  `package.json`, `requirements*.txt`, `pyproject.toml`, `uv.lock`, `poetry.lock`, `Pipfile.lock`,
+  `yarn.lock`, `pnpm-lock.yaml`, `bun.lockb`, `.npmrc`, `bunfig.toml`, `Gemfile.lock` and a
+  `Dockerfile` do, in any folder (the full list is in `docs/lockfile.md` §15). Markdown, text,
+  images and data files are ranked as before, and an executable with no extension outside `bin/`,
+  `scripts/`, `hooks/` and `monitors/` still cannot be told apart by its path. **This raises the
+  severity of these changes**: `check` fails on them as it did, but they are now high, a SARIF
+  `error` where they were a `note` and Code Quality `critical` where they were `minor`, so a gate
+  or policy that blocks only on high severity may now block a pull request it let through. A
+  script in a skill's folder is code too, so the steering scan of a plugin's skills, and of the
+  repository's own skill folders, no longer reads it as text for the model. The rule is
+  `pluginFileRole` in `@nulladrift/core`, which the control plane shares and ranks with once it
+  takes this version; nothing in `mcp.lock` changes, since a file's kind is decided when two locks
+  are compared.
 - **The README, `SECURITY.md` and the docs describe 0.24.0.** Sections added one release at a time
   since 0.21.0 had drifted from the code and from each other. The README said the CLI needs no
   network, where it reaches the registries behind the servers and the sources of the plugins it
