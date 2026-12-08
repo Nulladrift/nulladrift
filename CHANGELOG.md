@@ -96,6 +96,24 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   reports them as `plugin.removed`; `init` and `review` say a lock that pins one needs nulladrift
   0.23.0 or later the first time they write it, so raise the version your CI runs as well.
 
+### Fixed
+
+- **A Windsurf server written with `serverUrl` is pinned.** `~/.codeium/windsurf/mcp_config.json`,
+  read with `--user-configs`, was read in the shape Claude Code writes, which has no `serverUrl`, so
+  a remote server written as Windsurf's documentation writes it
+  (docs.devin.ai/windsurf/plugins/cascade/mcp) was not audited: `init` and `check` with
+  `--user-configs` stopped as incomplete (exit 2), and `scan` reported it as unreadable. Its servers
+  are now read by the code that reads Devin's, since that page gives one format for both: the
+  address as `serverUrl` or `url`, Streamable HTTP unless `"transport": "sse"`, and `${env:VAR}`
+  filled in `command`, `args`, `env`, the address and headers. A `url` and a `serverUrl` that
+  differ, or a `command` beside an address, is reported as not audited, as the page does not say
+  which one Windsurf uses; so is a server with a `${file:/path}`. `mcp.lock` records the address as
+  written, placeholder and all, never the value it was filled with. Windsurf's file no longer has
+  `${VAR}`, `${VAR:-default}`, `${workspaceFolder}` or `${userHome}` filled, or `type`, `cwd`,
+  `envFile`, `headersHelper` or `oauth` read, as the page names none of them for it: a `${VAR}`
+  there is passed to the server as text. A Windsurf server pinned with one of them may be reported
+  as changed or unreachable until it is written as the page describes and `review` accepts it.
+
 ## [0.22.0] - 2026-12-07
 
 ### Added

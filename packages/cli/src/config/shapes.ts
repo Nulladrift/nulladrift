@@ -187,6 +187,11 @@ const amazonQ: Shaper = (value) => {
  * in a browser with a registered client, which is not the flow `oauth.clientSecret` starts here,
  * and are not read. `disabled` is not read either: a disabled server is one command from running,
  * and is pinned like the rest, as in every other client's file.
+ *
+ * Windsurf's own `~/.codeium/windsurf/mcp_config.json` is read the same way. The Cascade page
+ * gives one format for `mcp_config.json`, an address as `serverUrl` or `url`, and names no
+ * `type`; until Windsurf became Devin it said so of this file by name, and it now calls the file
+ * the source of the editor's "Devin configurations", which Devin imports.
  */
 const devin: Shaper = (value) => {
   const transport = value["transport"];
@@ -213,6 +218,7 @@ const SHAPERS: Partial<Record<ClientKind, Shaper>> = {
   "amazon-q": amazonQ,
   cline,
   devin,
+  windsurf: devin,
 };
 
 /** One entry of `client`'s server map, in the shared shape. */

@@ -438,7 +438,7 @@ export const CLIENT_DIALECT: Record<ClientKind, Dialect> = {
   vscode: "default",
   cursor: "default",
   copilot: "default",
-  windsurf: "default",
+  windsurf: "devin",
   zed: "none",
   codex: "none",
   "gemini-cli": "gemini-cli",

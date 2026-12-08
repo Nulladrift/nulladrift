@@ -22,7 +22,7 @@ export interface ExpandContext {
  * with, and a `${...}` a client leaves as text stays text.
  *
  * - `default`: the clients read before these (Claude Code, Claude Desktop, VS Code, Cursor,
- *   Copilot, Windsurf, and a file named with `--config`), as `expand` reads them.
+ *   Copilot, and a file named with `--config`), as `expand` reads them.
  * - `none`: Zed, Codex and Amazon Q fill nothing. Zed quotes the command and its arguments so the
  *   shell cannot either; Codex passes every value as written; Amazon Q's IDE plugins do no
  *   substitution.
@@ -36,7 +36,9 @@ export interface ExpandContext {
  *   (docs.devin.ai/windsurf/plugins/cascade/mcp). Devin's own MCP page shows `${env:VAR}` and
  *   `${file:/path}` in its OAuth fields, which are not read (see `shapes.ts`). `${file:/path}` puts
  *   a file's contents in its place; a file the config under review names is not read here, so that
- *   placeholder is unresolved.
+ *   placeholder is unresolved. Windsurf's `~/.codeium/windsurf/mcp_config.json` is read in this
+ *   dialect too: the same page said the same of it, by name, until Windsurf became Devin, and
+ *   names no other placeholder for it.
  *
  * A placeholder whose variable is unset is unresolved, whatever the client would have done with
  * it: a server may list a different surface without it. One that names this run's own

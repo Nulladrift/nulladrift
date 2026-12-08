@@ -134,7 +134,10 @@ in Devin Desktop, which share them: `mcp_config.json` since Devin v3000.3, and `
 `config.json` before it. Devin fills `${env:VAR}`; a `${file:/path}` would put a file's contents
 in the config, and its server is reported as not audited rather than read from a file the config
 names. A project with both of Devin's files runs the servers of both, and a name the two define
-differently is a conflict, as it is between any two files. Servers from Zed, Codex, Gemini
+differently is a conflict, as it is between any two files. The servers in Windsurf's
+`~/.codeium/windsurf/mcp_config.json` are read as Devin's are, from the same Cascade page: a
+remote server's address as `serverUrl` or `url`, and `${env:VAR}` filled in `command`, `args`,
+`env`, the address and `headers`. Servers from Zed, Codex, Gemini
 CLI, Roo Code, Kiro, Amazon Q, Cline and Devin are recorded in `mcp.lock` as `"client": "generic"`
 for now, with `file` naming the config they came from, so a lock stays readable by CLI 0.20.1 and
 the GitHub Action pinned to it.
