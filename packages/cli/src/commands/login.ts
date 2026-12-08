@@ -18,6 +18,8 @@ import { DEFAULT_LOCK_FILENAME, readLockfile } from "../lock/io";
 import { isPluginServerKey } from "../lock/types";
 import { credentialPath, DEFAULT_CALLBACK_PATH, FileTokenProvider } from "../mcp/oauth";
 import { capturePlugins } from "../plugins/capture";
+import { addressGuardedFetch } from "../plugins/http";
+import { localSourcesAllowed } from "../plugins/resolve";
 import { planPluginServers } from "../plugins/servers";
 import { rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -161,6 +163,8 @@ export async function runLogin(options: { projectRoot: string; configFiles: stri
     return EXIT_INCOMPLETE;
   }
   const serverUrl = found.transport.type === "stdio" ? "" : found.transport.url;
+  // A plugin's server is reached under the rules `check` reaches it by: see `addressGuardedFetch`.
+  const fetchFn = found.source.plugin !== undefined ? { fetchFn: addressGuardedFetch({ allowLoopback: localSourcesAllowed() }) } : {};
 
   const provider = new FileTokenProvider(found.name, serverUrl, { interactive: true });
   const callback = await awaitCallback(provider.stateValue);
@@ -171,14 +175,14 @@ export async function runLogin(options: { projectRoot: string; configFiles: stri
     // Without its query or userinfo: a URL that carries a key would otherwise print it.
     process.stdout.write(`${bold(`Authorizing ${visibleControls(found.name)}`)}\n${dim(visibleControls(sanitizeUrl(serverUrl)))}\n`);
 
-    const started = await auth(authenticating, { serverUrl });
+    const started = await auth(authenticating, { serverUrl, ...fetchFn });
     if (started === "AUTHORIZED") {
       process.stdout.write(`${green("✓ already authorized")}\n`);
       return EXIT_CLEAN;
     }
 
     const { code, iss } = await callback.wait();
-    const finished = await auth(authenticating, { serverUrl, authorizationCode: code, ...(iss === undefined ? {} : { iss }) });
+    const finished = await auth(authenticating, { serverUrl, authorizationCode: code, ...(iss === undefined ? {} : { iss }), ...fetchFn });
     if (finished !== "AUTHORIZED") {
       process.stderr.write(`${red("authorization did not complete")}\n`);
       return EXIT_INCOMPLETE;

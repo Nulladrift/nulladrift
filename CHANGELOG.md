@@ -33,7 +33,12 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   `cwd` or a file in the plugin runs the plugin's own code, which its files already pin: it is never
   started, is said as information (`pluginCodeServers` in `--json`, the SARIF note
   `plugin.server.code`), and never makes the audit incomplete. A manifest `mcpServers` that is a URL
-  is not fetched, and is reported as not audited. A server that needs a sign-in or a token is
+  is not fetched, and is reported as not audited. A plugin's server is at an address a third party
+  chose, so it is held to the rules a plugin's own download is: one whose host is loopback,
+  link-local or a cloud metadata service (`169.254.169.254`, `metadata.google.internal`,
+  `[::ffff:a9fe:a9fe]`), as written or as the connection's own lookup resolves it, is not connected
+  to and is not audited, until it is agreed to in `unaudited` by how it is reached; it is reported on
+  every run either way. A server a config defines is not held to this. A server that needs a sign-in or a token is
   handled as a configured one is: not audited (exit 2) unless agreed to in `unaudited`;
   `nulladrift login` and `logout` take its key, and a credential profile in `policy.credentials` is
   named by its key and read only when the server is started. A Claude
@@ -65,6 +70,11 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Fixed
 
+- **A plugin's download or git source at a cloud metadata service's name is refused, as one at its
+  address was.** `metadata.google.internal`, `metadata` and `instance-data` resolve to the metadata
+  address only inside the cloud they belong to. A download's own lookup refused them there, but git
+  resolves a name itself, so a git source named that way was fetched. They are now refused by name,
+  before any lookup, for both. So is a host written with a trailing dot, such as `localhost.`.
 - **A Windsurf server written with `serverUrl` is pinned.** `~/.codeium/windsurf/mcp_config.json`,
   read with `--user-configs`, was read in the shape Claude Code writes, which has no `serverUrl`, so
   a remote server written as Windsurf's documentation writes it

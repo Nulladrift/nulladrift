@@ -786,6 +786,21 @@ plugin loads; it is not fetched here, and is reported as not audited, with nothi
 server whose `url` is empty, which Claude Code shows as not configured, is not started and is said
 in a note.
 
+**Where it may be reached.** A plugin's server is at an address a third party chose, so it is held
+to the rules a plugin's own download is (`plugins/http.ts`): no `localhost`, no loopback, unspecified
+or link-local address, no cloud metadata address or name (`169.254.169.254`, `100.100.100.200`,
+`fd00:ec2::254`, `metadata.google.internal`), in any spelling, IPv4-mapped IPv6 included. The host is
+checked as written, once its placeholders are filled, before anything starts; a name is checked again
+in the connection's own lookup, which connects only to the addresses it lets through, so a name
+cannot resolve to an allowed address for the check and a forbidden one for the connection. OAuth
+requests made for such a server go the same way. A server refused either way is not connected to,
+and is not audited: `<host> is a loopback, link-local or metadata address, which is not connected
+to`. Like a plugin whose source is at such an address, it can be agreed to in `unaudited`, by its
+transport, so a changed address is asked about again; it is still reported as not audited on every
+run, and still fails `check` unless `--allow-unreachable` is given. A server a config defines is not
+held to this: its address is the project's choice. Tests reach a stand-in on 127.0.0.1 with
+`NULLADRIFT_TEST_LOCAL_SOURCES=1`, which allows loopback and nothing else.
+
 **What `check` starts.** Only a server the lock pins, read from plugin files that hash exactly as the
 lock's pin of the plugin does: every file the client's reading looked at, present or absent. Any
 other is read, not started, and reported as not audited with `notStarted: true` and the files that

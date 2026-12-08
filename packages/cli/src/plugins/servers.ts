@@ -48,7 +48,8 @@ import type { ConfiguredServer, ConfiguredTransport } from "../config/types";
 import { lockTransport } from "../lock/build";
 import { isMcpServer, isPlugin, pluginServerKey, PLUGIN_SERVER_SEPARATOR } from "../lock/types";
 import { own } from "../lib/own";
-import { isObject, PLUGIN_CLIENTS, type PluginClient, type PluginDefinitionFiles } from "./resolve";
+import { FORBIDDEN_ADDRESS, forbiddenHost, loopbackHost } from "./http";
+import { isObject, localSourcesAllowed, PLUGIN_CLIENTS, type PluginClient, type PluginDefinitionFiles } from "./resolve";
 import { insidePath, MAX_KEPT_TEXT_BYTES } from "./tree";
 
 /** One server definition as a client reads it from a plugin. */
@@ -407,9 +408,31 @@ async function readOne(plugin: string, client: PluginClient, definition: Definit
   }
   const parsed = await parseServerMap({ mcpServers: { [name]: value } }, "mcpServers", source, context);
   const server = parsed.servers[0];
-  if (server !== undefined) return { kind: "server", server: anchorCwd(server, options.projectRoot) };
+  if (server !== undefined) {
+    const refused = refusedAddress(server, options.env);
+    if (refused !== undefined) return { kind: "skipped", reason: refused, transport: lockTransport(server) };
+    return { kind: "server", server: anchorCwd(server, options.projectRoot) };
+  }
   const skipped = parsed.skipped[0];
   return { kind: "skipped", reason: skipped?.message ?? "is not a server definition", ...(skipped?.transport ? { transport: skipped.transport } : {}) };
+}
+
+/**
+ * Why a plugin's remote server is not connected to, or nothing: its host, as written once filled,
+ * is loopback, link-local or a metadata service, as a plugin's own download may not be. The address
+ * a name resolves to is held to the same rules when the connection is made (`addressGuardedFetch`).
+ * Loopback is allowed only for tests, as the download is (`localSourcesAllowed`).
+ */
+function refusedAddress(server: ConfiguredServer, env: NodeJS.ProcessEnv): string | undefined {
+  if (server.transport.type === "stdio") return undefined;
+  let url: URL;
+  try {
+    url = new URL(server.transport.url);
+  } catch {
+    return undefined;
+  }
+  if (!forbiddenHost(url) || (localSourcesAllowed(env) && loopbackHost(url))) return undefined;
+  return `${url.hostname} is ${FORBIDDEN_ADDRESS}, which is not connected to: the plugin chose it, not the project`;
 }
 
 /** What makes two clients' readings of a server one reading: what the lock records, and what is started. */

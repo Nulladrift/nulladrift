@@ -1020,6 +1020,13 @@ scan of their descriptions.
   `${CLAUDE_PLUGIN_DATA}`, `${PLUGIN_DATA}`, a relative `cwd` or a file in the plugin runs the
   plugin's own code, which its files already pin. It is never started (that would mean writing the
   plugin to disk and running it in CI), and is said as information, never as an unfinished audit.
+- **Not at a loopback, link-local or metadata address.** A plugin's server is at an address a third
+  party chose, so it is held to the rules a plugin's own download is: `localhost`, `127.0.0.1`,
+  `169.254.169.254`, `metadata.google.internal`, `[::ffff:a9fe:a9fe]` and the like are refused as
+  written, and a name is refused when the connection's own lookup resolves it to one, so a name
+  cannot resolve one way for the check and another for the connection. Such a server is not
+  connected to, and is not audited (exit 2) until it is agreed to in `unaudited` by how it is
+  reached. A server your own config defines is not held to this: you chose its address.
 - **`check` starts one only as a person approved it**: pinned in `mcp.lock`, from plugin files that
   hash exactly as the lock's pin of the plugin does. A plugin update that changes a server's
   definition is `plugin.code.changed`, and the server is reported as `not started` (exit 2), so a
