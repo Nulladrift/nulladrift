@@ -44,6 +44,10 @@ const reportSchema = z
     unverified: z.array(text),
     partial: z.array(z.object({ server: text, reasons: z.array(text) })),
     undeclared: z.array(z.object({ server: text, lists: z.array(z.enum(["tools", "resources", "prompts"])) })),
+    // Absent from a report written before it was in --json.
+    floating: z
+      .array(z.object({ server: text, ecosystem: z.enum(["npm", "pypi", "oci"]), name: text, asked: text, exact: text.optional() }))
+      .optional(),
     // Absent from a report written before it was reported.
     floatingDependencies: z
       .array(z.object({ server: text, ecosystem: z.enum(["npm", "pypi"]), name: text, version: text, dependencies: z.number().int().positive() }))
@@ -75,6 +79,7 @@ export async function readCheckReport(path: string): Promise<{ report: AuditRepo
     unverified: parsed.unverified,
     partial: parsed.partial,
     undeclared: parsed.undeclared,
+    ...(parsed.floating !== undefined ? { floating: parsed.floating } : {}),
     ...(parsed.floatingDependencies !== undefined ? { floatingDependencies: parsed.floatingDependencies } : {}),
     ...(parsed.instructionFiles !== undefined ? { instructionFiles: parsed.instructionFiles } : {}),
     serversChecked: parsed.serversChecked,
