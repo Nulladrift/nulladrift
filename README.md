@@ -124,13 +124,20 @@ servers, often with their keys and home paths, and the lock is the project's and
 | Kiro | `.kiro/settings/mcp.json` | `~/.kiro/settings/mcp.json` |
 | Amazon Q Developer | `.amazonq/mcp.json` | `~/.aws/amazonq/mcp.json` |
 | Cline | | `~/.cline/data/settings/cline_mcp_settings.json` |
+| Devin | `.devin/mcp_config.json`; `mcpServers` in `.devin/config.json` | `.devin/mcp_config.local.json` (gitignored); `~/.config/devin/mcp_config.json`, `%APPDATA%\devin\` on Windows; `mcpServers` in the `config.json` and `config.local.json` beside them |
 
 Each file is read the way its client reads it: in its own syntax (comments where the client
 accepts them, TOML for Codex), with its own entry shape, and with `${VAR}` filled only where that
 client fills it. Zed, Codex and Amazon Q fill none, so a `${VAR}` in their files is passed to the
-server as text, as they pass it. Servers from Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q and
-Cline are recorded in `mcp.lock` as `"client": "generic"` for now, with `file` naming the config
-they came from, so a lock stays readable by CLI 0.20.1 and the GitHub Action pinned to it.
+server as text, as they pass it. Devin's files are read for the Devin CLI and for the Devin agent
+in Devin Desktop, which share them: `mcp_config.json` since Devin v3000.3, and `mcpServers` in
+`config.json` before it. Devin fills `${env:VAR}`; a `${file:/path}` would put a file's contents
+in the config, and its server is reported as not audited rather than read from a file the config
+names. A project with both of Devin's files runs the servers of both, and a name the two define
+differently is a conflict, as it is between any two files. Servers from Zed, Codex, Gemini
+CLI, Roo Code, Kiro, Amazon Q, Cline and Devin are recorded in `mcp.lock` as `"client": "generic"`
+for now, with `file` naming the config they came from, so a lock stays readable by CLI 0.20.1 and
+the GitHub Action pinned to it.
 JetBrains AI Assistant keeps its servers in IDE settings, with no file to read. For any other
 client, name its JSON file with `--config <file>`.
 

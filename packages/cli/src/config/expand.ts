@@ -31,17 +31,24 @@ export interface ExpandContext {
  * - `cline`: `${env:VAR}`, in every field (`envExpansion.ts`, in the VS Code extension; the Cline
  *   CLI reads the same file and fills nothing).
  * - `kiro`: `${VAR}`, in `env` and `headers`, the fields its documentation shows it in.
+ * - `devin`: `${env:VAR}`, in `command`, `args`, `env`, `url` and `headers`: the fields the one
+ *   page that names any gives for `~/.config/devin/mcp_config.json`, which Cascade reads as well
+ *   (docs.devin.ai/windsurf/plugins/cascade/mcp). Devin's own MCP page shows `${env:VAR}` and
+ *   `${file:/path}` in its OAuth fields, which are not read (see `shapes.ts`). `${file:/path}` puts
+ *   a file's contents in its place; a file the config under review names is not read here, so that
+ *   placeholder is unresolved.
  *
  * A placeholder whose variable is unset is unresolved, whatever the client would have done with
  * it: a server may list a different surface without it. One that names this run's own
  * credentials is refused, as in `expand`.
  */
-export type Dialect = "default" | "none" | "gemini-cli" | "roo-code" | "cline" | "kiro";
+export type Dialect = "default" | "none" | "gemini-cli" | "roo-code" | "cline" | "kiro" | "devin";
 
 /** The parts of a server definition a placeholder can sit in. */
 export type Field = "command" | "args" | "env" | "cwd" | "url" | "headers" | "oauth";
 
-type Reading = { variable: string; fallback?: string } | { value: string };
+/** A variable to fill, a value this tool supplies, or a placeholder it will not fill, which is unresolved. */
+type Reading = { variable: string; fallback?: string } | { value: string } | { unresolvable: true };
 
 interface Syntax {
   pattern: RegExp;
@@ -63,6 +70,11 @@ const SYNTAX: Record<Exclude<Dialect, "default" | "none">, Syntax> = {
   },
   cline: { pattern: /\$\{env:([^}]+)\}/g, read: (match) => ({ variable: match[1]!.trim() }) },
   kiro: { pattern: /\$\{([^}]+)\}/g, read: (match) => ({ variable: match[1]! }), fields: ["env", "headers"] },
+  devin: {
+    pattern: /\$\{(?:env:(\w+)|file:[^}]*)\}/g,
+    read: (match) => (match[1] !== undefined ? { variable: match[1] } : { unresolvable: true }),
+    fields: ["command", "args", "env", "url", "headers"],
+  },
 };
 
 /** `input`, from `field` of a definition, filled as the file's client fills it. */
@@ -83,6 +95,10 @@ export function expandField(input: string, context: ExpandContext, field: Field)
     const text = groups[0]!;
     const reading = syntax.read(groups, context);
     if ("value" in reading) return reading.value;
+    if ("unresolvable" in reading) {
+      unresolved.push(text);
+      return text;
+    }
     if (isRunCredential(reading.variable)) {
       refused.push(text);
       return text;

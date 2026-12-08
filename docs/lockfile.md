@@ -96,7 +96,7 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
   so a reviewer can find it, but moving a server from `.vscode/mcp.json` to `.mcp.json` is
   not a capability change and does not break the digest. `source.client` is written as one of
   the names the JSON Schema lists, which CLI 0.20.1 also reads; a server from a client added
-  since (Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q, Cline) is written as `generic`, and
+  since (Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q, Cline, Devin) is written as `generic`, and
   its `file` says which client's config it came from. A reader takes any name there, and reads
   one it does not know as `generic`, so a lock a later version writes stays readable.
 

@@ -29,6 +29,27 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   named on a `not pinned:` line beside the verdict, and one named with a source its client does not
   install is said as a note, as `check` says it. A plugin's change names its key and file as `check`
   does, `plugin:formatter@acme-tools › skills/format/SKILL.md`; a server's is printed as before.
+- **`init`, `check` and `scan` read Devin's MCP config files.** Windsurf became Devin, and only
+  Windsurf's old `~/.codeium/windsurf/mcp_config.json` was read, so a project's Devin servers were
+  never found or pinned, and nothing said so. `.devin/mcp_config.json`, where Devin keeps a
+  project's servers since v3000.3, and `mcpServers` in `.devin/config.json`, where it kept them
+  before, are read by default. A project with both runs the servers of both, so both are read, and a
+  name the two define differently is a conflict, as between any two files. The gitignored
+  `.devin/mcp_config.local.json`, where `devin mcp add` writes by default, and `.devin/config.local.json`
+  are one person's, and are read with `--user-configs` as `"scope": "local"`; so are the same files
+  in Devin's user directory (`~/.config/devin`, under `XDG_CONFIG_HOME` when it is set,
+  `%APPDATA%\devin` on Windows), as `"scope": "user"`. Each is read as Devin's documentation
+  describes it: JSON with comments (a trailing comma is taken too, as the plugin reader takes it in
+  `.devin/config.json`), the address as `url` or as Cascade's `serverUrl`,
+  `"transport": "sse"` for SSE, and `${env:VAR}` filled in `command`, `args`, `env`, `url` and
+  headers, and nothing else. A `${file:/path}` is not read, so its server is not audited; nor is one
+  that sets a command and an address, or two different addresses, since the documentation does not
+  say which Devin starts. Devin's own OAuth fields are for its browser sign-in and are not read. A
+  Devin file that will not parse leaves the audit incomplete (exit 2), never "no servers found".
+  Servers are recorded in `mcp.lock` as `"client": "generic"`, as for the clients added in 0.21.0,
+  with `file` naming the Devin file. A lock written before this has none of them, so `check`
+  reports them as added until `review` accepts them. Windsurf's file is still read with
+  `--user-configs`: Devin imports its servers too.
 
 ## [0.22.0] - 2026-12-07
 

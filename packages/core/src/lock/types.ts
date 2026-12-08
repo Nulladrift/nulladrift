@@ -136,6 +136,7 @@ export type ClientKind =
   | "kiro"
   | "amazon-q"
   | "cline"
+  | "devin"
   | "generic"
   | "manual";
 
