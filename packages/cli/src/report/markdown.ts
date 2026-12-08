@@ -193,7 +193,7 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
       "",
       ...report.unreachable.map(
         (failure) =>
-          `- ${code(failure.server)} · ${failure.subject === "plugin" || isPluginName(failure.server) ? "could not be pinned" : AUDIT_FAILURE_LABEL[failure.kind]}: ${plain(failure.reason)}`,
+          `- ${code(failure.server)} · ${failure.subject === "plugin" || isPluginName(failure.server) ? "could not be pinned" : failure.notStarted ? "not started" : AUDIT_FAILURE_LABEL[failure.kind]}: ${plain(failure.reason)}`,
       ),
       "",
       "</details>",
@@ -257,6 +257,24 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
       "Each asks its registry for whatever was published last, rather than for one release. It did not affect the result.",
       "",
       ...floating.map((entry) => `- ${code(entry.server)}: ${plain(floatingLine(entry))}`),
+      "",
+      "</details>",
+      "",
+    );
+  }
+
+  /*
+   * The same rule: a plugin's servers that run its own code are never started, and the plugin's
+   * files pin that code, so this says the same thing on every run.
+   */
+  const pluginCode = report.pluginCodeServers ?? [];
+  if (pluginCode.length > 0) {
+    lines.push(
+      `<details><summary>${pluginCode.length} server${pluginCode.length === 1 ? "" : "s"} a plugin brings run${pluginCode.length === 1 ? "s" : ""} code from the plugin</summary>`,
+      "",
+      "Never started here: the plugin's files pin that code, and a change to them fails the check as a change to the plugin. It did not affect the result.",
+      "",
+      ...pluginCode.map((entry) => `- ${code(entry.server)}: ${plain(entry.reason)}`),
       "",
       "</details>",
       "",

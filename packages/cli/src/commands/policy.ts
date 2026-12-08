@@ -16,6 +16,7 @@ import {
   comparePolicy,
   generatePolicies,
   hasDrift,
+  pluginServersLeftOut,
   POLICY_CLIENTS,
   policyDigest,
   policyInputFromLock,
@@ -227,6 +228,8 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
     return EXIT_INCOMPLETE;
   }
   const unwrapped = policyInputFromLock(lock);
+  // Never in a policy in this phase; said, so nobody reads the policy as covering them.
+  const pluginServers = pluginServersLeftOut(lock);
   // Read before wrapping: wrapped, every command starts with nulladrift's own, which is not the server's.
   const floating = floatingServers(lock, unwrapped, options.projectRoot);
   const input = options.wrap === undefined ? unwrapped : wrapPolicyInput(unwrapped, options.wrap);
@@ -263,7 +266,7 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
   const failing = options.strict && (input.skipped.length > 0 || output.notes.some((note) => note.partial !== true) || floating.length > 0);
   if (options.json) {
     process.stdout.write(
-      `${JSON.stringify({ digest, approved: input.allow.map((entry) => entry.name), denied: input.deny.map((entry) => entry.name), files: written, skipped: input.skipped, notes: output.notes, floating }, null, 2)}\n`,
+      `${JSON.stringify({ digest, approved: input.allow.map((entry) => entry.name), denied: input.deny.map((entry) => entry.name), files: written, skipped: input.skipped, notes: output.notes, floating, pluginServers }, null, 2)}\n`,
     );
     return failing ? EXIT_DRIFT : EXIT_CLEAN;
   }
@@ -272,6 +275,15 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
   if (input.allow.length === 0) process.stdout.write(`${yellow("Nothing is approved, so every file here refuses every MCP server.")}\n`);
   for (const path of written) process.stdout.write(`  ${green("wrote")} ${relative(options.projectRoot, path) || path}\n`);
   printNotes("Left out of every policy (fix these to have them allowed):", input.skipped);
+  if (pluginServers.length > 0) {
+    process.stdout.write(`\n${yellow(`Left out of every policy: ${pluginServers.length} server(s) a plugin brings, which mcp.lock pins or agrees to leave unaudited:`)}\n`);
+    for (const name of pluginServers) process.stdout.write(`  ${bold(visibleControls(name))}\n`);
+    process.stdout.write(
+      `${dim("  A client's allowlist names a server by its command or URL alone, so writing one here would allow it whether or not")}\n` +
+        `${dim("  its plugin is enabled. Linking a plugin's servers to the plugin in a policy is a later phase; until then a strict")}\n` +
+        `${dim("  allowlist built from this export refuses them, and `check` is what audits them.")}\n`,
+    );
+  }
   printNotes("Left out of one client's policy:", output.notes.filter((note) => note.partial !== true));
   printNotes("Allowed in only one of a client's files:", output.notes.filter((note) => note.partial === true));
   if (floating.length > 0) {

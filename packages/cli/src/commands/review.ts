@@ -15,6 +15,7 @@ import { isMcpServer, isPlugin } from "../lock/types";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { own, setOwn } from "../lib/own";
 import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls } from "../lib/ui";
+import { isPluginName } from "../report/subjects";
 import type { CommonOptions } from "./options";
 
 
@@ -107,6 +108,11 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
     previous: committed,
     provenance: options.provenance,
     userConfigs: options.userConfigs,
+    /*
+     * A person is reading what changed, so a plugin's server whose definition changed upstream is
+     * started here, where `check` would not start it, and its surface is shown before it is accepted.
+     */
+    pluginServers: "all",
   });
 
   const changes = compareWithLock(committed, result);
@@ -176,7 +182,7 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
       if (unread !== undefined && !agreeable(unread)) {
         process.stdout.write(
           `  ${yellow(
-            unread.plugin === undefined && serverName.startsWith("plugin:")
+            unread.plugin === undefined && isPluginName(serverName)
               ? "not accepted: where this plugin comes from could not be read, so there is nothing to agree to. Declare its marketplace, or remove it."
               : "not accepted: how this server is reached could not be read, so there is nothing to agree to. Fix or remove its definition.",
           )}\n`,
@@ -186,7 +192,7 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
       }
 
       accepted += 1;
-      if (serverName.startsWith("plugin:")) acceptedPlugins += 1;
+      if (isPluginName(serverName)) acceptedPlugins += 1;
       let fresh = own(result.lock.subjects, serverName);
       /*
        * A pin this run could not re-establish -- a registry that did not answer -- is kept. Taking
@@ -252,7 +258,7 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
   if (accepted > 0 || recorded > 0) {
     const before = await writtenReader(options.lockPath);
     await writeLockfile(options.lockPath, next);
-    const notice = newReaderNotice(before, next.subjects);
+    const notice = newReaderNotice(before, next.subjects, next.unaudited);
     if (notice !== undefined) process.stdout.write(`\n${yellow(notice)}\n`);
     const what = acceptedPlugins === 0 ? `${accepted} server(s)` : acceptedPlugins === accepted ? `${accepted} plugin(s)` : `${accepted - acceptedPlugins} server(s) and ${acceptedPlugins} plugin(s)`;
     if (accepted > 0) process.stdout.write(`\n${green(`✓ accepted ${what} into ${options.lockPath}`)}\n`);

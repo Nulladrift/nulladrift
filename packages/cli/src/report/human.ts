@@ -186,7 +186,9 @@ export function renderHumanReport(report: AuditReport): string {
       const label =
         failure.subject === "plugin" || isPluginName(failure.server)
           ? red("not pinned")
-          : failure.kind === "auth"
+          : failure.notStarted
+            ? yellow("not started")
+            : failure.kind === "auth"
             ? yellow("needs creds")
             : failure.kind === "forbidden"
               ? yellow("not permitted")
@@ -259,6 +261,14 @@ export function renderHumanReport(report: AuditReport): string {
     lines.push(dim("  This did not change the verdict."), "");
   }
 
+  // Said on a clean run too: a plugin's own code, pinned by its files and never started.
+  const pluginCode = report.pluginCodeServers ?? [];
+  if (pluginCode.length > 0) {
+    lines.push(yellow(`${pluginCode.length} server(s) a plugin brings run code from the plugin:`));
+    for (const entry of pluginCode) lines.push(`  ${bold(visibleControls(entry.server))}`, `      ${visibleLines(entry.reason, "      ")}`);
+    lines.push(dim("  Never started here; a change to the plugin's files fails the check. This did not change the verdict."), "");
+  }
+
   lines.push(...renderSteering(report));
   lines.push(...renderInstructionFiles(report));
 
@@ -276,6 +286,12 @@ export function renderHumanReport(report: AuditReport): string {
   }
   if (report.unreachable.length > 0) {
     lines.push(dim("A server that cannot be checked, or a plugin that cannot be pinned, fails the audit. Use --allow-unreachable to downgrade that to a warning."));
+    if (report.unreachable.some((failure) => failure.notStarted)) {
+      lines.push(
+        dim("`not started` is a server a plugin brings whose definition mcp.lock has not approved: check starts one only as"),
+        dim("a person approved it. `nulladrift review` starts it and shows what it serves before you accept it."),
+      );
+    }
     if (report.unreachable.some((failure) => failure.kind === "auth")) {
       lines.push(
         dim("`needs creds` means the server would not accept this client, not that it is down. The tool"),

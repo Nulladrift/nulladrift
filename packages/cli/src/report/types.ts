@@ -50,6 +50,11 @@ export interface Unreachable {
    * not be read. Absent for a server. `push` sends these in `unreachablePlugins`, not `unreachable`.
    */
   subject?: "plugin";
+  /**
+   * A server a plugin brings that `check` read and did not start, because the lock has not approved
+   * the definition it would start: new, or changed upstream since. `review` starts it.
+   */
+  notStarted?: true;
 }
 
 /** Which of the three it was, in words, wherever a reader is told: the next step differs for each. */
@@ -122,6 +127,11 @@ export interface AuditReport {
    * of the plugin, a command never run. Never affects the exit code.
    */
   pluginGaps?: Record<string, string[]>;
+  /**
+   * Servers a plugin brings that run code from the plugin, with why: never started, since the
+   * plugin's files pin that code. Information only; never affects the exit code.
+   */
+  pluginCodeServers?: Array<{ server: string; reason: string }>;
   lockPath: string;
   /**
    * The project the audit ran in. SARIF locations have to be expressed relative to it: GitHub

@@ -333,7 +333,7 @@ export async function captureDevin(fetches: Fetches, options: FetchOptions): Pro
     }
     const [file, ...alsoIn] = node.places;
     const entry = reseal({ ...outcome.sealed.entry, source: { client: "devin", file: file!, scope: "project", ...(alsoIn.length > 0 ? { alsoIn } : {}) } });
-    record(result, node.key, { entry, signals: outcome.sealed.signals, gaps: [...outcome.sealed.gaps, ...outcome.gaps] });
+    record(result, node.key, { ...outcome.sealed, entry, gaps: [...outcome.sealed.gaps, ...outcome.gaps] }, ["devin"]);
   }
   return result;
 }

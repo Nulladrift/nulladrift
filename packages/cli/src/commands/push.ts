@@ -18,7 +18,7 @@ import { isPluginName } from "../report/subjects";
 import { acquireBuildToken, acquireReadingToken, BUILD_TOKEN_HEADER, READING_TOKEN_HEADER, readingAudience, readingAudienceBase } from "../lib/build-token";
 import { VERSION } from "../lib/version";
 import { readingOrigin } from "../lib/origin";
-import { lockClient, mcpServers, plugins as lockedPlugins } from "../lock/types";
+import { isPluginServerKey, lockClient, mcpServers, plugins as lockedPlugins } from "../lock/types";
 import { boundReason } from "../mcp/types";
 import type { CommonOptions } from "./options";
 
@@ -214,6 +214,12 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
      * as a server that could not be reached. See DESIGN-PLUGIN-PINS.md, phase 3.
      */
     plugins: true,
+    /*
+     * The servers a plugin brings are not sent in this phase (DESIGN-PLUGIN-SERVERS.md, decision 6):
+     * the control plane would take one for an ordinary server and put it in client allowlists. So
+     * they are not started either, which is also one less thing a CI step with a token runs.
+     */
+    pluginServers: "none",
   });
   // What is sent is the locked transport, so a credential left out of the lock is left out of the reading too.
   for (const note of redactedNotes(result.lock)) process.stderr.write(`${yellow("note:")} ${note}\n`);
@@ -238,8 +244,9 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    *
    * A plugin counts, pinned or not: a reading of plugins alone is a reading.
    */
-  const pinnedServers = mcpServers(result.lock);
-  const serverFailures = result.unreachable.filter((failure) => failure.subject !== "plugin");
+  // Configured servers only: a plugin's server is never sent in this phase, even from a capture that read one.
+  const pinnedServers = mcpServers(result.lock).filter(([, entry]) => entry.source.plugin === undefined);
+  const serverFailures = result.unreachable.filter((failure) => failure.subject !== "plugin" && !isPluginServerKey(failure.server));
   const pinnedPlugins = lockedPlugins(result.lock);
   // A plugin that could not be pinned, by its key, or a settings file read for plugins that could not be read, by its path.
   const pluginFailures = result.unreachable.filter((failure) => failure.subject === "plugin");

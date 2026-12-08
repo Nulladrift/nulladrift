@@ -19,7 +19,7 @@ import type { LockedPlugin } from "../lock/types";
 import { setOwn } from "../lib/own";
 import { captureCodex, CODEX_CONFIG_FILE, CODEX_MARKETPLACE_FILES } from "./codex";
 import { captureDevin, DEVIN_CONFIG_FILE } from "./devin";
-import { Fetches, localSourcesAllowed, PLUGIN_FETCH_TIMEOUT_MS, pinSettingsPlugins, type FetchOptions, type PluginFailure, type ReaderResult } from "./resolve";
+import { Fetches, localSourcesAllowed, PLUGIN_FETCH_TIMEOUT_MS, pinSettingsPlugins, type FetchOptions, type PluginDefinitionFiles, type PluginFailure, type ReaderResult } from "./resolve";
 import { discoverPlugins, PLUGIN_SETTINGS_FILES, type PluginDiscovery } from "./settings";
 
 export interface PluginCapture {
@@ -36,6 +36,8 @@ export interface PluginCapture {
   discovery: PluginDiscovery;
   /** Said beside the verdict and never part of it, such as a plugin listed with a source its client does not install. */
   notes: string[];
+  /** For each pinned plugin, what the MCP servers it brings are read from (`plugins/servers.ts`). */
+  definitions: Record<string, PluginDefinitionFiles>;
 }
 
 export interface PluginCaptureOptions {
@@ -58,6 +60,7 @@ function merge(into: PluginCapture, from: ReaderResult): void {
     setOwn(into.subjects, key, entry);
   }
   for (const [key, value] of Object.entries(from.signals)) setOwn(into.signals, key, value);
+  for (const [key, value] of Object.entries(from.definitions)) if (!Object.hasOwn(into.definitions, key)) setOwn(into.definitions, key, value);
   for (const [key, value] of Object.entries(from.gaps)) setOwn(into.gaps, key, value);
   into.failures.push(...from.failures);
   into.notes.push(...from.notes);
@@ -80,6 +83,7 @@ export async function capturePlugins(options: PluginCaptureOptions): Promise<Plu
     gaps: {},
     discovery: { ...settings, problems: [...settings.problems], filesRead: [...settings.filesRead] },
     notes: [],
+    definitions: {},
   };
   try {
     // One at a time, as phase 1 read them: a repository named twice is fetched once, and the order is the same on every run.

@@ -14,9 +14,13 @@ import type { ConfiguredServer } from "../config/types";
 import { EXIT_CLEAN, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, green, red, visibleControls } from "../lib/ui";
 import { sanitizeUrl } from "../lock/normalize";
+import { DEFAULT_LOCK_FILENAME, readLockfile } from "../lock/io";
+import { isPluginServerKey } from "../lock/types";
 import { credentialPath, DEFAULT_CALLBACK_PATH, FileTokenProvider } from "../mcp/oauth";
+import { capturePlugins } from "../plugins/capture";
+import { planPluginServers } from "../plugins/servers";
 import { rm, stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 const CALLBACK_TIMEOUT_MS = 5 * 60 * 1_000;
 
@@ -85,7 +89,32 @@ async function awaitCallback(expectedState: string): Promise<{ redirectUrl: stri
   };
 }
 
+/**
+ * A server a plugin brings, by its key in mcp.lock: the plugins are fetched as `check` fetches them,
+ * and the server read as `review` reads it, with the settings the lock's policy names. A token is
+ * stored for its address, which is what `check` looks a token up by.
+ */
+async function findPluginServer(projectRoot: string, name: string): Promise<ConfiguredServer | { error: string }> {
+  const policy = await readLockfile(join(projectRoot, DEFAULT_LOCK_FILENAME)).then(
+    (lock) => lock.policy,
+    () => undefined,
+  );
+  const plugins = await capturePlugins({ projectRoot });
+  const plan = await planPluginServers(plugins.definitions, { projectRoot, env: process.env, startUnapproved: true, ...(policy ? { policy } : {}) });
+  const server = plan.start.find((candidate) => candidate.name === name);
+  if (server === undefined) {
+    const held = plan.held.find((candidate) => candidate.key === name);
+    if (held !== undefined) return { error: `"${name}" could not be read: ${held.reason}` };
+    const known = plan.start.map((candidate) => candidate.name);
+    return { error: known.length === 0 ? "no plugin this project enables brings a server that could be read" : `no plugin brings a server keyed "${name}". Known: ${known.join(", ")}` };
+  }
+  if (server.transport.type === "stdio") return { error: `"${name}" is a stdio server; it is launched locally and has nothing to log in to` };
+  return server;
+}
+
 async function findServer(projectRoot: string, configFiles: string[], name: string): Promise<ConfiguredServer | { error: string }> {
+  // A key no configured server can have: `plugin:` is refused in a config.
+  if (isPluginServerKey(name)) return findPluginServer(projectRoot, name);
   // Every config, the user's own included: login stores a token for this person and writes no lock.
   const discovery = await discoverServers(projectRoot, configFiles, { userConfigs: true });
 

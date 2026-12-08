@@ -22,6 +22,18 @@ export const MAX_PLUGIN_FILES = 20_000;
 export const MAX_PLUGIN_BYTES = 256 * 1024 * 1024;
 /** Text past this is not scanned for steering; it is still hashed in full. */
 const MAX_SCANNED_BYTES = 1024 * 1024;
+/**
+ * The most text kept of one JSON file a reader did not ask for by name, such as a file of MCP server
+ * definitions a manifest names. Larger than any of them; one past it is hashed as ever and said not
+ * to be read.
+ */
+export const MAX_KEPT_TEXT_BYTES = 1024 * 1024;
+/**
+ * The most JSON text kept, over a whole plugin, beyond the files a reader asked for by name. A
+ * manifest can name any JSON file in the plugin as its servers' definitions, and the manifest is
+ * not read until it is reached, so JSON files are kept as they pass, up to this.
+ */
+export const MAX_KEPT_JSON_BYTES = 16 * 1024 * 1024;
 
 export type TreeEntry =
   | { path: string; kind: "file"; size: number; read: () => Promise<Buffer> }
@@ -36,8 +48,13 @@ export interface HashedTree {
   /** Steering signals in files that reach the model, by path. */
   signals: Record<string, SteeringSignal[]>;
   gaps: Gap[];
-  /** The text of a few small files the resolver needs to read, such as the plugin's manifest. */
+  /**
+   * The text of the files a reader needs, exactly as hashed: each one asked for by name, and every
+   * other JSON file up to `MAX_KEPT_TEXT_BYTES` each and `MAX_KEPT_JSON_BYTES` in all.
+   */
   texts: Record<string, string>;
+  /** JSON files whose text was not kept because of those bounds. */
+  textsNotKept: string[];
 }
 
 export class TreeError extends Error {}
@@ -77,8 +94,10 @@ export async function hashTree(entries: readonly TreeEntry[], wanted: readonly s
   const files: Record<string, string> = {};
   const signals: Record<string, SteeringSignal[]> = {};
   const texts: Record<string, string> = {};
+  const textsNotKept: string[] = [];
   const gaps: Gap[] = [];
   let total = 0;
+  let keptJson = 0;
 
   for (const entry of [...entries].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
     const path = insidePath(entry.path);
@@ -103,7 +122,20 @@ export async function hashTree(entries: readonly TreeEntry[], wanted: readonly s
         const bytes = await entry.read();
         setOwn(files, path, hashContent(bytes));
         const text = bytes.includes(0) ? undefined : bytes;
-        if (text !== undefined && wanted.includes(path)) setOwn(texts, path, text.toString("utf8"));
+        /*
+         * The bytes just hashed, so what a reader parses is exactly what the pin holds: read again,
+         * a file in a directory could have changed in between.
+         */
+        const named = wanted.includes(path);
+        const json = path.toLowerCase().endsWith(".json");
+        if (text !== undefined && (named || json)) {
+          // A file asked for by name (a manifest) is kept whatever its size, as it always was.
+          const fits = named || (text.length <= MAX_KEPT_TEXT_BYTES && keptJson + text.length <= MAX_KEPT_JSON_BYTES);
+          if (fits) {
+            setOwn(texts, path, text.toString("utf8"));
+            if (!named) keptJson += text.length;
+          } else textsNotKept.push(path);
+        }
         // What reaches the model is read for passages addressed to it; a signal, never a verdict.
         if (text !== undefined && pluginFileRole(path) === "context") {
           const found = steeringSignals(text.subarray(0, MAX_SCANNED_BYTES).toString("utf8"), path);
@@ -113,7 +145,7 @@ export async function hashTree(entries: readonly TreeEntry[], wanted: readonly s
       }
     }
   }
-  return { files, signals, gaps, texts };
+  return { files, signals, gaps, texts, textsNotKept };
 }
 
 /**

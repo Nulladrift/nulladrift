@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { lockfileSchema } from "./schema";
 import type { LockedSubject, Lockfile } from "./types";
-import { LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGINS, lockfileVersionFor, READABLE_LOCKFILE_VERSIONS } from "./types";
+import { isPluginServerKey, LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGINS, lockfileVersionFor, READABLE_LOCKFILE_VERSIONS } from "./types";
 
 export const DEFAULT_LOCK_FILENAME = "mcp.lock";
 
@@ -27,7 +27,7 @@ const KEY_ORDER = {
   marketplace: ["source", "commit"],
   marketplaceSource: ["source", "repo", "url", "ref", "path", "sparsePaths", "headerKeys", "builtIn"],
   origin: ["type", "repo", "url", "package", "path", "requested", "commit", "version", "integrity", "sha256"],
-  source: ["client", "file", "scope", "alsoIn"],
+  source: ["client", "file", "scope", "alsoIn", "plugin"],
   transport: ["type", "command", "args", "envKeys", "cwd", "url", "headerKeys"],
   protocol: ["era", "version", "supportedVersions"],
   serverInfo: ["name", "title", "version", "description", "websiteUrl", "icons"],
@@ -114,12 +114,13 @@ function printNode(value: unknown, kind: NodeKind | undefined, depth: number): s
 
 /**
  * The lock as it is written. `lockfileVersion` comes from what the lock holds, not from the caller:
- * 3 when it pins a plugin and 2 otherwise (see `LOCKFILE_VERSION_WITH_PLUGINS`), so no path that
- * writes a lock can write a plugin under a version an older CLI would try to read.
+ * 4 when it holds a server a plugin brings, 3 when it pins a plugin and 2 otherwise (see
+ * `LOCKFILE_VERSION_WITH_PLUGINS` and `LOCKFILE_VERSION_WITH_PLUGIN_SERVERS`), so no path that writes
+ * a lock can write either under a version an older CLI would try to read.
  */
 export function serializeLockfile(lock: Lockfile): string {
   const root: Record<string, unknown> = {
-    lockfileVersion: lockfileVersionFor(lock.subjects),
+    lockfileVersion: lockfileVersionFor(lock.subjects, lock.unaudited),
     generatedBy: lock.generatedBy,
     policy: lock.policy,
     // Names sorted so that adding one produces a localized diff.
@@ -254,10 +255,10 @@ export function parseLockfile(text: string, path: string, understands: readonly 
     /*
      * The message an older build prints for a lock that pins plugins, which is why a lock that pins
      * one is written as version 3: CLIs up to 0.20.1 say exactly this, and an upgrade is the answer.
+     * CLIs 0.21.0 to 0.23.0 say it of version 4, a lock holding a server a plugin brings.
      */
-    throw new LockfileError(
-      `${path} is lockfileVersion ${version}; this build understands ${understands.join(" and ")}. Upgrade nulladrift rather than letting it guess.`,
-    );
+    const listed = understands.length > 1 ? `${understands.slice(0, -1).join(", ")} and ${understands[understands.length - 1]}` : understands.join("");
+    throw new LockfileError(`${path} is lockfileVersion ${version}; this build understands ${listed}. Upgrade nulladrift rather than letting it guess.`);
   }
 
   const parsed = lockfileSchema.safeParse(raw);
@@ -396,9 +397,9 @@ export async function writeLockfile(path: string, lock: Lockfile): Promise<void>
 }
 
 /** A release `init` and `review` can say a lock needs, oldest first. */
-export type ReaderRelease = "0.21.0" | "0.22.0" | "0.23.0";
+export type ReaderRelease = "0.21.0" | "0.22.0" | "0.23.0" | "0.24.0";
 
-const RELEASE_RANK: Readonly<Record<ReaderRelease, number>> = { "0.21.0": 1, "0.22.0": 2, "0.23.0": 3 };
+const RELEASE_RANK: Readonly<Record<ReaderRelease, number>> = { "0.21.0": 1, "0.22.0": 2, "0.23.0": 3, "0.24.0": 4 };
 const rankOf = (release: ReaderRelease | undefined): number => (release === undefined ? 0 : RELEASE_RANK[release]);
 
 /**
@@ -423,8 +424,16 @@ function codexInRepository(key: string, subject: Record<string, unknown>): boole
   return isPlainObject(origin) && origin["type"] === "relative" && origin["commit"] === undefined;
 }
 
-/** The first release whose `check` reads every subject in a lock, or nothing when any reader of version 2 does. */
-export function minimumReader(subjects: Readonly<Record<string, unknown>>): ReaderRelease | undefined {
+/**
+ * The first release whose `check` reads every subject in a lock, or nothing when any reader of
+ * version 2 does. A server a plugin brings, pinned or agreed to be left unaudited, needs 0.24.0,
+ * which is the first to read version 4.
+ */
+export function minimumReader(subjects: Readonly<Record<string, unknown>>, unaudited?: Readonly<Record<string, unknown>>): ReaderRelease | undefined {
+  if (Object.keys(unaudited ?? {}).some((key) => isPluginServerKey(key))) return "0.24.0";
+  for (const subject of Object.values(subjects)) {
+    if (isPlainObject(subject) && subject["kind"] === "mcp-server" && isPlainObject(subject["source"]) && typeof subject["source"]["plugin"] === "string") return "0.24.0";
+  }
   let needed: ReaderRelease | undefined;
   for (const [key, subject] of Object.entries(subjects)) {
     if (!isPlainObject(subject) || subject["kind"] !== "plugin") continue;
@@ -445,6 +454,8 @@ export function readerNotice(version: ReaderRelease): string {
       return "This lock pins plugins that Devin's or Codex's files name, and needs nulladrift 0.22.0 or later: 0.21.0 reads the lock but not those files, so its check reports them as removed. Raise the version your CI runs as well.";
     case "0.23.0":
       return "This lock pins a Codex plugin kept in the repository's own marketplace, and needs nulladrift 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins, so its check reports them as removed. Raise the version your CI runs as well.";
+    case "0.24.0":
+      return "This lock pins MCP servers that plugins bring, so it is lockfileVersion 4 and needs nulladrift 0.24.0 or later: earlier releases refuse it and say to upgrade. Raise the version your CI runs as well.";
   }
 }
 
@@ -468,8 +479,8 @@ export async function writtenVersion(path: string): Promise<number | undefined> 
 /** The release the lock at `path` needs as it is now (`minimumReader`), or nothing when it needs none or there is none. */
 export async function writtenReader(path: string): Promise<ReaderRelease | undefined> {
   try {
-    const parsed = JSON.parse(await readFile(path, "utf8")) as { subjects?: unknown };
-    return isPlainObject(parsed.subjects) ? minimumReader(parsed.subjects) : undefined;
+    const parsed = JSON.parse(await readFile(path, "utf8")) as { subjects?: unknown; unaudited?: unknown };
+    return isPlainObject(parsed.subjects) ? minimumReader(parsed.subjects, isPlainObject(parsed.unaudited) ? parsed.unaudited : undefined) : undefined;
   } catch {
     return undefined;
   }
@@ -484,7 +495,7 @@ export function firstVersion3(before: number | undefined, subjects: Parameters<t
  * The notice to give when a lock with these subjects is written over one that needed `before`: when
  * the release it needs goes up, from none to any release or from one release to a later one.
  */
-export function newReaderNotice(before: ReaderRelease | undefined, subjects: Readonly<Record<string, unknown>>): string | undefined {
-  const after = minimumReader(subjects);
+export function newReaderNotice(before: ReaderRelease | undefined, subjects: Readonly<Record<string, unknown>>, unaudited?: Readonly<Record<string, unknown>>): string | undefined {
+  const after = minimumReader(subjects, unaudited);
   return after !== undefined && rankOf(after) > rankOf(before) ? readerNotice(after) : undefined;
 }

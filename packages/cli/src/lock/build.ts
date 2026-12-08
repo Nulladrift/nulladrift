@@ -57,9 +57,10 @@ export function buildLockedServer(server: ConfiguredServer, surface: CapturedSur
   const entry = {
     /*
      * Under a name every reader in use accepts: one 0.20.1 does not know is written as `generic`,
-     * and `file` still says which client's config the server came from. See LOCK_CLIENTS.
+     * and `file` still says which client's config the server came from. See LOCK_CLIENTS. A server a
+     * plugin brings keeps its client's own name, as a plugin does: only a reader of version 4 sees it.
      */
-    source: { ...server.source, client: lockClient(server.source.client) },
+    source: { ...server.source, client: server.source.plugin !== undefined ? server.source.client : lockClient(server.source.client) },
     transport: lockTransport(server),
     protocol: surface.protocol,
     serverInfo: surface.serverInfo,

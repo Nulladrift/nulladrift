@@ -14,7 +14,7 @@ import { redactArgs } from "../lock/credentials";
 import type { ClientKind, LockedTransport } from "../lock/types";
 import type { ConfiguredServer, ConfiguredSource, ConfiguredTransport } from "./types";
 import type { Dialect, Expanded, ExpandContext, Field } from "./expand";
-import { expand, expandField, isRunCredential } from "./expand";
+import { expand, expandField, isRunCredential, USER_CONFIG_PREFIX } from "./expand";
 import { readVsCodeEnvFile } from "./envfile";
 import { FROM_ENVIRONMENT, type FromEnvironment, shapeEntry } from "./shapes";
 
@@ -260,6 +260,26 @@ function resolveTransport(name: string, entry: ServerEntry, context: ExpandConte
 
   // Before anything connects: the server is never started with the run's credentials in reach.
   if (refused.length > 0) throw refusedCredentials(name, refused);
+
+  /*
+   * A plugin's install-time setting is said as one, with where the lock reads it from: a person
+   * fixes it in the lock's policy, not by exporting a variable called `user_config.KEY`.
+   */
+  const settings = (context.userConfig === undefined ? [] : [...new Set(unresolved)]).flatMap((text) => {
+    const key = /^\$\{user_config\.([^}:]+)/.exec(text)?.[1];
+    return key === undefined ? [] : [{ key, variable: context.userConfig !== undefined && Object.hasOwn(context.userConfig, key) ? context.userConfig[key] : undefined }];
+  });
+  if (settings.length > 0) {
+    const described = settings.map(({ key, variable }) =>
+      variable === undefined ? `${USER_CONFIG_PREFIX}${key}, which policy.pluginUserConfig in mcp.lock names no variable for` : `${USER_CONFIG_PREFIX}${key}, read from ${variable}, which is not set`,
+    );
+    throw new UnsupportedServerError(
+      name,
+      `needs the plugin's install-time setting ${described.join(", and ")}. A client asks for it when the plugin is installed and nothing here can; ` +
+        `name the environment variable that holds it under the plugin's key in policy.pluginUserConfig, and set it where this runs. ` +
+        `A server may serve a different tool list without it.`,
+    );
+  }
 
   if (unresolved.length > 0) {
     const names = [...new Set(unresolved)].join(", ");

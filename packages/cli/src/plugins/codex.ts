@@ -313,6 +313,7 @@ export async function captureCodex(fetches: Fetches, options: FetchOptions, buil
           manifests: CODEX_MANIFEST_FILES,
           whence,
         }),
+        ["codex"],
       );
     } catch (error) {
       const failure = failureOf(plugin.key, error);

@@ -10,6 +10,59 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+### Added
+
+- **`init`, `check` and `review` start the MCP servers a plugin brings and pin their tools, as they
+  do for the servers a config defines.** Hashing a plugin pinned how its servers are reached (a URL,
+  a launch line), not what they offer, so a remote server could change a tool's description behind
+  the same URL, or `npx -y some-server@latest` run a new release, and `check` passed. Each pinned
+  plugin's server definitions are read from the files already fetched for its pin, nothing more
+  downloaded, as each client that enables the plugin reads them: Claude Code's `.mcp.json` merged
+  with its manifest's `mcpServers`, Copilot CLI's manifest, `.mcp.json` and `.github/mcp.json` (the
+  marketplace entry when there are none), Codex's manifest instead of `.mcp.json`, Devin's
+  `.mcp.json` and then its manifest, and an Agent Plugins plugin's `mcp.json`. A remote server, and
+  a stdio server that names nothing in the plugin, is started exactly as a configured one is: the
+  same environment, timeouts, process groups, OAuth and refusal of this run's own credentials. Its
+  surface is compared by the same diff, so every server change kind applies, and the steering scan
+  reads its descriptions; a change reads
+  `plugin:linear@acme-tools › linear › search_issues  tool.description.changed`. Each is an
+  `mcp-server` subject keyed `<plugin key> › <server>`, with a new `source.plugin` naming the plugin;
+  when the clients that enable one plugin read a server differently, each reading is pinned on its
+  own and keyed with the first client that reads it so (`… › linear (copilot)`). One that names
+  `${CLAUDE_PLUGIN_ROOT}`, `${PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}`, `${PLUGIN_DATA}`, a relative
+  `cwd` or a file in the plugin runs the plugin's own code, which its files already pin: it is never
+  started, is said as information (`pluginCodeServers` in `--json`, the SARIF note
+  `plugin.server.code`), and never makes the audit incomplete. A manifest `mcpServers` that is a URL
+  is not fetched, and is reported as not audited. A server that needs a sign-in or a token is
+  handled as a configured one is: not audited (exit 2) unless agreed to in `unaudited`;
+  `nulladrift login` and `logout` take its key, and a credential profile in `policy.credentials` is
+  named by its key and read only when the server is started. A Claude
+  Code plugin's install-time settings, `${user_config.KEY}`, are filled from the environment
+  variable a new `policy.pluginUserConfig` names for each (`{ "<plugin key>": { "KEY": "VAR" } }`,
+  names only, checked as credential profiles are); without one the server is not audited and the
+  reason names the setting. The lock keeps placeholders and names, never a value. `push` does not
+  send these servers or start them, `policy export` leaves them out of every policy and lists them
+  (its `--json` adds `pluginServers`), and `scan` does not count them as approving a server a config
+  defines. See DESIGN-PLUGIN-SERVERS.md and docs/lockfile.md §16.
+- **`check` starts a plugin's server only as a person approved it.** It starts one only when the
+  lock pins it and every plugin file that defines it hashes as the lock's pin of the plugin does.
+  Otherwise the server is read, not started (no process, no connection), and reported as
+  `not started` (`notStarted: true` in `--json`), beside the `plugin.code.changed` the plugin's change
+  already is, so a plugin update cannot run a new command in CI before anybody has read it. `init`
+  and `review`, which a person runs, start it.
+
+### Changed
+
+- **A lock that holds a server a plugin brings is written as `lockfileVersion: 4`**, and needs
+  nulladrift 0.24.0 or later; `init` and `review` say so the first time. CLIs 0.21.0 to 0.23.0
+  would take such a server for one a config defines and report it removed; they refuse version 4
+  with "Upgrade nulladrift rather than letting it guess" instead. A lock without one is written as
+  before, as version 2 or 3, byte for byte. In a project that enables a plugin whose servers can be
+  started, the first `check` after upgrading reports each as `server.added`, not started (exit 2),
+  until `review` pins it; one that needs a sign-in, a token or a setting CI does not hold stays not
+  audited until it is agreed to with `init --allow-unreachable` or in `review`. The JSON Schema in
+  `schema/` accepts version 4, `source.plugin` and `policy.pluginUserConfig`.
+
 ### Fixed
 
 - **A Windsurf server written with `serverUrl` is pinned.** `~/.codeium/windsurf/mcp_config.json`,
