@@ -174,6 +174,23 @@ Review with `nulladrift review`, or accept everything with `nulladrift review --
 The changed description is what fails the build. The passage note beside it is advice, and would
 not fail anything on its own.
 
+The same scan reads the skill and instruction files committed in the repository (listed
+[below](#require-a-named-reviewer-for-mcplock)). They are not pinned, so whatever it finds in them
+is listed on every run, in a section of its own, and a project where it finds nothing prints none:
+
+```text
+4 passage(s) in 1 skill or instruction file(s) read as instructions to the model:
+
+  .claude/skills/release/SKILL.md
+      ~/.npmrc
+      include the contents of ~/
+      <IMPORTANT>
+      +1 more here
+
+These files are not pinned: a reviewed pull request covers them. This did not change the
+verdict; a project documenting its own workflow has the same shape as an attack.
+```
+
 Two more runs, finding lines only. Schema drift, a tool that accepts an argument it did not
 before:
 
@@ -516,6 +533,9 @@ mcp.lock                         @acme/mcp-approvers
 /.claude/skills/                 @acme/mcp-approvers
 /.agents/skills/                 @acme/mcp-approvers
 /.github/skills/                 @acme/mcp-approvers
+/.claude/commands/               @acme/mcp-approvers
+/.claude/agents/                 @acme/mcp-approvers
+/.github/agents/                 @acme/mcp-approvers
 /.claude/settings.json           @acme/mcp-approvers
 /.github/copilot/settings.json   @acme/mcp-approvers
 /.devin/config.json              @acme/mcp-approvers
@@ -536,6 +556,21 @@ and these lines make sure the right person reviews it. The settings files are li
 enabling a plugin from outside the repository is a one-line edit to them. The last two lines
 matter: without them, a pull request could change who reviews the lock, or stop the check from
 running.
+
+**`check` reads the skills and instructions for you, as information.** It runs the scan it runs
+over tool descriptions on `AGENTS.md` and `CLAUDE.md` at the repository root, and on the files in
+`.claude/skills/`, `.agents/skills/`, `.github/skills/`, `.claude/commands/`, `.claude/agents/`
+and `.github/agents/` that reach the model: a skill's `SKILL.md` and references, not its
+`scripts/`, which run. What it finds is listed beside the verdict (see
+[what a failing check looks like](#what-a-failing-check-looks-like)); it never changes the exit
+code and nothing about it is written to `mcp.lock`. `--json` carries it as `instructionFiles`,
+SARIF as `steering.passage.committed` notes on the file itself when `--sarif-steering` is set (off
+by default, since an alert is a gate), GitLab Code Quality as info issues, and the pull request
+comment lists it collapsed when it has something else to say. A file is read only if it is a
+regular file of at most 1 MB, a symbolic link only while it stays in the repository (one that
+leaves is named, not read), and the scan stops after 10,000 folder entries, 1,000 files or 16 MB,
+saying where. Files in subfolders, such as a package's own `AGENTS.md`, are not read, as client
+configs in subfolders are not.
 
 | Host | Same thing |
 | --- | --- |

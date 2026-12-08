@@ -51,6 +51,25 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   reports them as added until `review` accepts them. Windsurf's file is still read with
   `--user-configs`: Devin imports its servers too.
 
+- **`check` reads the skill and instruction files committed in the repository for passages
+  addressed to the model.** These files are not pinned, since a reviewed pull request covers them;
+  `check` now runs the steering scan it runs over tool descriptions on `AGENTS.md` and `CLAUDE.md`
+  at the repository root, and on the files in `.claude/skills/`, `.agents/skills/`,
+  `.github/skills/`, `.claude/commands/`, `.claude/agents/` and `.github/agents/` that reach the
+  model (a skill's `SKILL.md` and references, not its `scripts/`), with the same signal kinds and
+  quoting. Information only: exit codes are unchanged, nothing is written to `mcp.lock`, and a
+  project where nothing is found prints nothing. The human report lists each file with what it
+  found; `--json` adds `instructionFiles` (`read`, `steering`, `notRead`, `stopped`) and
+  `summary.instructionSteering`, and `comment --report` reads them back; `check --sarif
+  --sarif-steering` reports each passage as `steering.passage.committed`, a note on the file (a
+  new rule id; not a change kind); `--code-quality` as an info issue on the file; the pull request
+  comment lists it, collapsed, when it has something else to say. A file is read only if it is a
+  regular file of at most 1 MB, a symbolic link only while it stays in the repository (one that
+  leaves is named and not read), each file once however many links reach it, and the scan stops
+  after 10,000 folder entries, 1,000 files or 16 MB and says where. Files in subfolders are not
+  read. The README's CODEOWNERS lines add `.claude/commands/`, `.claude/agents/` and
+  `.github/agents/`.
+
 ### Changed
 
 - **A Codex plugin kept in the repository's own marketplace is pinned.** 0.22.0 left a local path
