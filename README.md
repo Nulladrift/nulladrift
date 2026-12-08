@@ -142,10 +142,10 @@ names. A project with both of Devin's files runs the servers of both, and a name
 differently is a conflict, as it is between any two files. In Windsurf's
 `~/.codeium/windsurf/mcp_config.json` a remote server's address is `serverUrl`, as Windsurf
 writes it, or `url`; a server that sets the two to different addresses is reported as not
-audited. Servers from Zed, Codex, Gemini
-CLI, Roo Code, Kiro, Amazon Q, Cline and Devin are recorded in `mcp.lock` as `"client": "generic"`
-for now, with `file` naming the config they came from, so a lock stays readable by CLI 0.20.1 and
-the GitHub Action pinned to it.
+audited. Each server is recorded in `mcp.lock`, and sent by `push`,
+under its client's own name (`"client": "zed"`, `"codex"`, `"gemini-cli"`, `"roo-code"`, `"kiro"`,
+`"amazon-q"`, `"cline"`, `"devin"`). CLI 0.21.0 and control plane 0.7.0 and later accept them;
+CLI 0.20.1, the GitHub Action pinned to it, and control planes up to 0.6.3 refuse them.
 JetBrains AI Assistant keeps its servers in IDE settings, with no file to read. For any other
 client, name its JSON file with `--config <file>`.
 
