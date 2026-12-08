@@ -781,7 +781,21 @@ plugin. A definition that names `${CLAUDE_PLUGIN_ROOT}`, `${PLUGIN_ROOT}`, `${CL
 is never started: its files are pinned already, and starting it would mean writing the plugin to
 disk and running it. It is not in the lock, and `check` says it as information
 (`pluginCodeServers` in `--json`, the SARIF note `plugin.server.code`), never as an unfinished
-audit. So is an MCPB bundle in the plugin. One named by URL is downloaded by the client when the
+audit. So is an MCPB bundle in the plugin.
+
+**What is read of its code.** The files its definition runs (its command, an argument, a value
+after an argument's `=` or a word in its `env`, under a plugin-root placeholder or as a path from
+its folder), and the plugin files those plainly load (a quoted relative path, or one under a shell
+variable, one level deep), are read as text from the bytes fetched for the pin, each checked again
+against the hash just pinned, and given the steering scan. A `.env` that is only ever a property
+read (`process.env`) is not counted as a credential path. The passages join the plugin's own in
+`init` and in `check`'s `steering`, where a file's are listed when it is new or changed; nothing of
+them is written to the lock, and they never change the exit code. Each entry in `pluginCodeServers`
+carries `read`: every file read or not, as `{ "file", "passages", "more"?, "loadedBy"?, "note"? }`,
+where `note` says why a file was not read, or not in full: a binary or compressed file, a link, the
+4 MB read of one file, the 16 MB read of one plugin's code, or more than 16 files named by one.
+`read` is empty when the definition names no file of the plugin (a folder, or a script its package
+runs), and absent from a report written before this release. One named by URL is downloaded by the client when the
 plugin loads; it is not fetched here, and is reported as not audited, with nothing to agree to. A
 server whose `url` is empty, which Claude Code shows as not configured, is not started and is said
 in a note.

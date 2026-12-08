@@ -13,6 +13,7 @@ import { PLUGIN_FILES } from "../plugins/capture";
 import { EXIT_CLEAN, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls, visibleLines } from "../lib/ui";
 import { maybeOfferTelemetry } from "./telemetry";
+import { codeReadLines } from "../report/plugin-code";
 import type { CommonOptions } from "./options";
 
 export interface InitOptions extends CommonOptions {
@@ -226,6 +227,7 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     for (const server of names.filter((candidate) => result.lock.subjects[candidate]?.source.plugin === name)) lines.push(...serverLines(server));
     for (const code of result.pluginCodeServers.filter((candidate) => pluginOfServerKey(candidate.server) === name)) {
       lines.push(`  ${dim("◦")} ${bold(visibleControls(code.server))}  ${dim("not started")}`, `      ${dim(visibleLines(code.reason, "      "))}`);
+      for (const line of codeReadLines(code)) lines.push(`      ${dim(visibleLines(line, "      "))}`);
     }
   }
   // Named, and not installed by its client: nothing to pin, and said so, so nobody thinks it was.

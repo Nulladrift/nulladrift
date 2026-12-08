@@ -3,6 +3,7 @@ import type { Change } from "../diff/types";
 import type { InstructionScan } from "../instructions/scan";
 import type { FloatingRequest } from "../lock/provenance";
 import type { UndeclaredServer } from "./undeclared";
+import type { PluginCodeServer } from "../plugins/code";
 
 /**
  * A server whose configuration names a registry package with no exact version. `floating` in
@@ -129,9 +130,10 @@ export interface AuditReport {
   pluginGaps?: Record<string, string[]>;
   /**
    * Servers a plugin brings that run code from the plugin, with why: never started, since the
-   * plugin's files pin that code. Information only; never affects the exit code.
+   * plugin's files pin that code. With how that code was read as text for passages to the model,
+   * which are listed with the plugin's steering. Information only; never affects the exit code.
    */
-  pluginCodeServers?: Array<{ server: string; reason: string }>;
+  pluginCodeServers?: PluginCodeServer[];
   lockPath: string;
   /**
    * The project the audit ran in. SARIF locations have to be expressed relative to it: GitHub

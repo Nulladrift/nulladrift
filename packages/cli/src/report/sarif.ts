@@ -17,6 +17,7 @@ import { floatingDependenciesLine, floatingLine } from "./floating";
 import { escapeInvisibleJson } from "./json";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
 import { undeclaredLine } from "./undeclared";
+import { codeReadLines } from "./plugin-code";
 
 const LEVEL: Record<Severity, "error" | "warning" | "note"> = {
   high: "error",
@@ -277,7 +278,7 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
           id: PLUGIN_CODE_RULE,
           name: "PluginServerRunsPluginCode",
           shortDescription: { text: "A plugin's MCP server that runs code from the plugin" },
-          fullDescription: { text: "A server a plugin brings whose definition names the plugin's own files (${CLAUDE_PLUGIN_ROOT}, a relative working directory, a script in the plugin). It is never started by the audit: the plugin's files pin that code, and a change to them is a change to the plugin. It does not affect the exit code." },
+          fullDescription: { text: "A server a plugin brings whose definition names the plugin's own files (${CLAUDE_PLUGIN_ROOT}, a relative working directory, a script in the plugin). It is never started by the audit: the plugin's files pin that code, and a change to them is a change to the plugin. The files it runs, and those they plainly load, are read as text for passages addressed to the model, which are reported with the plugin's steering. It does not affect the exit code." },
           defaultConfiguration: { level: "note" as const },
         }]
       : []),
@@ -390,7 +391,8 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
           ...pluginCode.map<SarifResult>((entry) => ({
             ruleId: PLUGIN_CODE_RULE,
             level: "note",
-            message: { text: `${entry.server}: ${entry.reason}` },
+            // With how its code was read as text; the passages found are steering results of their own.
+            message: { text: [`${entry.server}: ${entry.reason}.`, ...codeReadLines(entry)].join(" ") },
             locations: at(entry.server, entry.server),
             partialFingerprints: { "mcpAuditChange/v1": `${entry.server}/plugin-code` },
           })),

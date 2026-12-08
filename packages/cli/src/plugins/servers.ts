@@ -40,16 +40,19 @@
  * a new command in CI with CI's secrets before anybody had read it. `init` and `review`, which a
  * person runs, start it.
  */
-import { MARKETPLACE_ENTRY_FILE, stableKey, type LockedTransport, type Lockfile, type LockPolicy } from "@nulladrift/core";
+import { MARKETPLACE_ENTRY_FILE, stableKey, type LockedTransport, type Lockfile, type LockPolicy, type SteeringSignal } from "@nulladrift/core";
+import { posix } from "node:path";
 import { anchorCwd } from "../config/discover";
 import { parseJsonc, withoutBom } from "../config/jsonc";
 import { carryWritten, parseServerMap } from "../config/parsers";
 import type { ConfiguredServer, ConfiguredTransport } from "../config/types";
 import { lockTransport } from "../lock/build";
 import { isMcpServer, isPlugin, pluginServerKey, PLUGIN_SERVER_SEPARATOR } from "../lock/types";
-import { own } from "../lib/own";
+import { own, setOwn } from "../lib/own";
 import { FORBIDDEN_ADDRESS, forbiddenHost, loopbackHost } from "./http";
-import { isObject, localSourcesAllowed, PLUGIN_CLIENTS, type PluginClient, type PluginDefinitionFiles } from "./resolve";
+import { isObject, localSourcesAllowed, PLUGIN_CLIENTS, type PluginClient } from "./clients";
+import { codeRead, type PluginCodeServer } from "./code";
+import type { PluginDefinitionFiles } from "./resolve";
 import { insidePath, MAX_KEPT_TEXT_BYTES } from "./tree";
 
 /** One server definition as a client reads it from a plugin. */
@@ -365,13 +368,82 @@ export function pluginCode(value: unknown, paths: ReadonlySet<string>): string |
   return undefined;
 }
 
+/** A plugin-root placeholder at the start of a word, and what follows it in the plugin. Not a data folder: its files are not the plugin's. */
+const UNDER_PLUGIN_ROOT = /^\$\{?[A-Z_]*PLUGIN_ROOT\}?(?:\/(.*))?$/;
+
+/**
+ * The folder, inside the plugin, a definition's relative paths are from: its `cwd` when that is
+ * relative or under a plugin-root placeholder, else the plugin's root, where Copilot and Codex
+ * start a plugin's server. Nothing when its `cwd` is somewhere else: a relative path then names no
+ * file of the plugin.
+ */
+function folderOf(value: Record<string, unknown>): string | undefined {
+  const cwd = value["cwd"];
+  if (typeof cwd !== "string") return ".";
+  const placeholder = UNDER_PLUGIN_ROOT.exec(cwd);
+  if (placeholder !== null) return placeholder[1] === undefined || placeholder[1] === "" ? "." : insidePath(placeholder[1]);
+  if (!relativeCwd(cwd)) return undefined;
+  return /^\.\/?$/.test(cwd) ? "." : insidePath(cwd);
+}
+
+/**
+ * The files of the plugin a definition runs: its command, an argument, a value after an
+ * argument's `=`, or a word in its `env`, that names a file the plugin holds, under a plugin-root
+ * placeholder (`${CLAUDE_PLUGIN_ROOT}/server.js`) or as a path from its folder (`./mcp/server.cjs`
+ * with `"cwd": "."`). The words `pluginCode` reads, resolved to files; a folder (`--cwd
+ * ${CLAUDE_PLUGIN_ROOT}`) or a bare word (`start`) is none.
+ */
+export function definitionFiles(value: unknown, paths: ReadonlySet<string>): string[] {
+  if (!isObject(value)) return [];
+  const folder = folderOf(value);
+  const words = [
+    ...(typeof value["command"] === "string" ? [value["command"]] : []),
+    ...(Array.isArray(value["args"]) ? value["args"].filter((item): item is string => typeof item === "string") : []),
+    ...(isObject(value["env"]) ? Object.values(value["env"]).flatMap((item) => (typeof item === "string" ? item.split(/\s+/) : [])) : []),
+  ];
+  const found = new Set<string>();
+  for (const word of words) {
+    for (const candidate of new Set([word, word.slice(word.indexOf("=") + 1)])) {
+      const placeholder = UNDER_PLUGIN_ROOT.exec(candidate);
+      let file: string | undefined;
+      if (placeholder !== null) file = placeholder[1] === undefined ? undefined : insidePath(placeholder[1]);
+      // A path from the folder: not absolute, not from home, and not a URL or a scheme (`git+https:`, `npm:`).
+      else if (folder !== undefined && (candidate.includes("/") || candidate.includes(".")) && !/^(?:[/\\~]|[a-z][a-z0-9+.-]*:)/i.test(candidate)) {
+        file = insidePath(posix.normalize(posix.join(folder, candidate)));
+      }
+      if (file !== undefined && paths.has(file) && file !== MARKETPLACE_ENTRY_FILE) found.add(file);
+    }
+  }
+  return [...found].sort();
+}
+
+/**
+ * The files of a plugin that its own servers run, as any client reads its definitions, and the
+ * MCPB bundles it holds: what is read as text when the pin is sealed (`code.ts`). Every client's
+ * reading, since which clients enable the plugin is not known there; each server is given only
+ * its own files when the servers are planned.
+ */
+export function pluginCodeFiles(plugin: PluginDefinitionFiles): string[] {
+  const paths = new Set(Object.keys(plugin.files));
+  const found = new Set<string>();
+  for (const client of PLUGIN_CLIENTS) {
+    const reading = readPluginDefinitions(client, plugin);
+    for (const bundle of reading.bundles) if (!bundle.remote && paths.has(bundle.where)) found.add(bundle.where);
+    for (const definition of reading.definitions) {
+      if (pluginCode(definition.value, paths) === undefined) continue;
+      for (const file of definitionFiles(definition.value, paths)) found.add(file);
+    }
+  }
+  return [...found].sort();
+}
+
 /** A server's name as a key may hold it: printable ASCII, no space, so the client suffix cannot be part of one. */
 const SERVER_NAME = /^[\x21-\x7e]{1,128}$/;
 
 type Item =
   | { kind: "server"; server: ConfiguredServer }
   | { kind: "skipped"; reason: string; transport?: LockedTransport }
-  | { kind: "in-plugin"; reason: string }
+  | { kind: "in-plugin"; reason: string; files: string[] }
   | { kind: "unconfigured" };
 
 /** Whose placeholders a client fills in a plugin's definitions: Codex fills none (see `Dialect`). */
@@ -389,7 +461,7 @@ interface ReadOptions {
 async function readOne(plugin: string, client: PluginClient, definition: Definition, paths: ReadonlySet<string>, options: ReadOptions): Promise<Item> {
   const { value } = definition;
   const code = pluginCode(value, paths);
-  if (code !== undefined) return { kind: "in-plugin", reason: code };
+  if (code !== undefined) return { kind: "in-plugin", reason: code, files: definitionFiles(value, paths) };
   if (isObject(value) && value["command"] === undefined && (value["url"] === "" || value["serverUrl"] === "")) return { kind: "unconfigured" };
 
   const name = pluginServerKey(plugin, definition.name);
@@ -478,8 +550,10 @@ export interface PluginServerPlan {
   start: ConfiguredServer[];
   /** Read and not audited: not started by `check`, or a definition this tool cannot start. */
   held: HeldServer[];
-  /** Servers that run code from the plugin: never started, and said as information. */
-  inPlugin: Array<{ server: string; reason: string }>;
+  /** Servers that run code from the plugin: never started, and said as information, with how their code was read. */
+  inPlugin: PluginCodeServer[];
+  /** Passages in the code those servers run, by plugin key and then path: information, as a plugin's skills' are. */
+  codeSignals: Record<string, Record<string, SteeringSignal[]>>;
   /** Files of definitions that could not be read, by `<plugin key> › <file>`: not audited, with nothing to agree to. */
   problems: Array<{ server: string; reason: string }>;
   /** Said beside the verdict. */
@@ -502,9 +576,10 @@ function changedSince(plugin: string, files: PluginDefinitionFiles, consulted: r
 
 /** Every server the pinned plugins bring, as each client that enables them reads them, and what to do with each. */
 export async function planPluginServers(definitions: Readonly<Record<string, PluginDefinitionFiles>>, options: PluginServerOptions): Promise<PluginServerPlan> {
-  const plan: PluginServerPlan = { start: [], held: [], inPlugin: [], problems: [], notes: [] };
+  const plan: PluginServerPlan = { start: [], held: [], inPlugin: [], codeSignals: {}, problems: [], notes: [] };
   const problems = new Map<string, string>();
-  const inPlugin = new Map<string, string>();
+  // By key: the plugin, why it runs the plugin's code, and the files of the plugin its definitions run.
+  const inPlugin = new Map<string, { plugin: string; why: string; files: string[] }>();
   const notes = new Set<string>();
 
   for (const plugin of Object.keys(definitions).sort()) {
@@ -528,7 +603,7 @@ export async function planPluginServers(definitions: Readonly<Record<string, Plu
             );
           }
         } else if (!inPlugin.has(key)) {
-          inPlugin.set(key, `is an MCPB bundle in the plugin`);
+          inPlugin.set(key, { plugin, why: `is an MCPB bundle in the plugin`, files: paths.has(bundle.where) ? [bundle.where] : [] });
         }
       }
       for (const note of reading.notes) notes.add(`${plugin}: ${note}.`);
@@ -562,7 +637,8 @@ export async function planPluginServers(definitions: Readonly<Record<string, Plu
         const item = first.item;
         switch (item.kind) {
           case "in-plugin":
-            inPlugin.set(key, item.reason);
+            // Readings that agree on why can still name different files: each is read.
+            inPlugin.set(key, { plugin, why: item.reason, files: [...new Set(group.flatMap((entry) => (entry.item.kind === "in-plugin" ? entry.item.files : [])))] });
             break;
           case "unconfigured":
             notes.add(`${key} has no url, so ${first.client} shows it as not configured and connects to nothing; it was not started here either.`);
@@ -613,7 +689,18 @@ export async function planPluginServers(definitions: Readonly<Record<string, Plu
   }
 
   plan.problems = [...problems].map(([server, reason]) => ({ server, reason }));
-  plan.inPlugin = [...inPlugin].map(([server, why]) => ({ server, reason: `runs code from the plugin, pinned by its files: it ${why}, so it is never started here` }));
+  for (const [server, { plugin, why, files }] of inPlugin) {
+    const code = own(definitions, plugin)?.code;
+    const read = codeRead(files, code);
+    plan.inPlugin.push({ server, reason: `runs code from the plugin, pinned by its files: it ${why}, so it is never started here`, read });
+    for (const entry of read) {
+      const signals = own(code, entry.file)?.signals ?? [];
+      if (signals.length === 0) continue;
+      const byPath = own(plan.codeSignals, plugin) ?? {};
+      setOwn(byPath, entry.file, signals);
+      setOwn(plan.codeSignals, plugin, byPath);
+    }
+  }
   plan.notes = [...notes];
   return plan;
 }

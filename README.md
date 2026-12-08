@@ -1020,6 +1020,16 @@ scan of their descriptions.
   `${CLAUDE_PLUGIN_DATA}`, `${PLUGIN_DATA}`, a relative `cwd` or a file in the plugin runs the
   plugin's own code, which its files already pin. It is never started (that would mean writing the
   plugin to disk and running it in CI), and is said as information, never as an unfinished audit.
+- **Its code is read as text instead.** The files such a definition runs, and the plugin files
+  those plainly load (a quoted relative path such as `"./tools.json"` or `"$here/server.mjs"`, one
+  level deep), get the steering scan a plugin's skills get, from the bytes already fetched for the
+  pin: nothing is downloaded again, written to disk or run. Its passages are listed with the
+  plugin's at `init`, and in `check` when the file changed, beside `plugin.code.changed`; they never
+  change the exit code and nothing of them reaches the lock. Every read is bounded (4 MB of one
+  file, 16 MB of one plugin's code, 20 passages kept per file, 16 files followed from one), and a
+  bound that stops a read is said with the file, as is a binary or compressed file, which is not
+  read. It sees text written plainly in the source, not text built at run time, encoded or
+  compressed.
 - **Not at a loopback, link-local or metadata address.** A plugin's server is at an address a third
   party chose, so it is held to the rules a plugin's own download is: `localhost`, `127.0.0.1`,
   `169.254.169.254`, `metadata.google.internal`, `[::ffff:a9fe:a9fe]` and the like are refused as

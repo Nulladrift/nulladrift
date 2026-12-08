@@ -392,7 +392,8 @@ describe("a definition that runs the plugin's code", () => {
       const { result, report } = await checkJson();
       expect(result).toBe(EXIT_CLEAN);
       expect(report.unreachable).toEqual([]);
-      expect(report.pluginCodeServers).toEqual([{ server: `${KEY} › bundled`, reason: expect.stringContaining("runs code from the plugin") as string }]);
+      // Its code is read as text, never run.
+      expect(report.pluginCodeServers).toEqual([{ server: `${KEY} › bundled`, reason: expect.stringContaining("runs code from the plugin") as string, read: [{ file: "server.mjs", passages: 0 }] }]);
       expect((await captured(() => runCheck(options()))).output).toContain("1 server(s) a plugin brings run code from the plugin:");
       expect(existsSync(marker)).toBe(false);
     },
