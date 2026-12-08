@@ -4,9 +4,11 @@ import type { Change, Severity } from "../diff/types";
 import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls, visibleLines } from "../lib/ui";
 import { instructionPassages } from "../instructions/scan";
 import { floatingDependenciesLine, floatingLine } from "./floating";
+import { renderOutsideSources } from "./outside";
 import type { AuditReport } from "./types";
 import { undeclaredLine } from "./undeclared";
 import { checkedLine, isPluginName } from "./subjects";
+import { codeReadLines } from "./plugin-code";
 
 const MARK: Record<Severity, (text: string) => string> = {
   high: red,
@@ -186,7 +188,9 @@ export function renderHumanReport(report: AuditReport): string {
       const label =
         failure.subject === "plugin" || isPluginName(failure.server)
           ? red("not pinned")
-          : failure.kind === "auth"
+          : failure.notStarted
+            ? yellow("not started")
+            : failure.kind === "auth"
             ? yellow("needs creds")
             : failure.kind === "forbidden"
               ? yellow("not permitted")
@@ -259,8 +263,21 @@ export function renderHumanReport(report: AuditReport): string {
     lines.push(dim("  This did not change the verdict."), "");
   }
 
+  // Said on a clean run too: a plugin's own code, pinned by its files and never started.
+  const pluginCode = report.pluginCodeServers ?? [];
+  if (pluginCode.length > 0) {
+    lines.push(yellow(`${pluginCode.length} server(s) a plugin brings run code from the plugin:`));
+    for (const entry of pluginCode) {
+      lines.push(`  ${bold(visibleControls(entry.server))}`, `      ${visibleLines(entry.reason, "      ")}`);
+      for (const line of codeReadLines(entry)) lines.push(`      ${dim(visibleLines(line, "      "))}`);
+    }
+    lines.push(dim("  Never started here; a change to the plugin's files fails the check. This did not change the verdict."), "");
+  }
+
   lines.push(...renderSteering(report));
   lines.push(...renderInstructionFiles(report));
+  // Said on a clean run too, like `floating`: what the project names that the lock cannot pin.
+  lines.push(...renderOutsideSources(report.outsideSources));
 
   if (report.changes.length === 0 && report.unreachable.length === 0 && (report.violations ?? []).length === 0 && partial.length === 0) {
     lines.push(green(`✓ ${checkedLine(report)} match ${report.lockPath}`));
@@ -276,6 +293,12 @@ export function renderHumanReport(report: AuditReport): string {
   }
   if (report.unreachable.length > 0) {
     lines.push(dim("A server that cannot be checked, or a plugin that cannot be pinned, fails the audit. Use --allow-unreachable to downgrade that to a warning."));
+    if (report.unreachable.some((failure) => failure.notStarted)) {
+      lines.push(
+        dim("`not started` is a server a plugin brings whose definition mcp.lock has not approved: check starts one only as"),
+        dim("a person approved it. `nulladrift review` starts it and shows what it serves before you accept it."),
+      );
+    }
     if (report.unreachable.some((failure) => failure.kind === "auth")) {
       lines.push(
         dim("`needs creds` means the server would not accept this client, not that it is down. The tool"),

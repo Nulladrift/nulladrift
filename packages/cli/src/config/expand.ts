@@ -14,7 +14,16 @@ export interface ExpandContext {
   env: Record<string, string | undefined>;
   /** Whose placeholders the file holds. Absent means `default`. See `Dialect`. */
   dialect?: Dialect;
+  /**
+   * For a server a plugin brings: which environment variable fills each `${user_config.KEY}`, as
+   * `policy.pluginUserConfig` names it for that plugin. Absent everywhere else, where such a
+   * placeholder is unresolved, as it always was.
+   */
+  userConfig?: Readonly<Record<string, string>>;
 }
+
+/** `${user_config.KEY}`: an install-time setting of a plugin (Claude Code's `userConfig`). */
+export const USER_CONFIG_PREFIX = "user_config.";
 
 /**
  * Which placeholders a client fills, and in which fields. Each is what the client's own source or
@@ -181,6 +190,31 @@ export function expand(input: string, context: ExpandContext): Expanded {
     if (isRunCredential(named)) {
       refused.push(match);
       return match;
+    }
+
+    /*
+     * A plugin's install-time setting, filled from the variable the lock's policy names for it and
+     * from nothing else: not from a variable that happens to be called `user_config.KEY`, and not
+     * from the default the plugin's manifest offers, which is the plugin's say and not the project's.
+     */
+    if (named.startsWith(USER_CONFIG_PREFIX)) {
+      const key = named.slice(USER_CONFIG_PREFIX.length);
+      const variable = context.userConfig !== undefined && Object.hasOwn(context.userConfig, key) ? context.userConfig[key] : undefined;
+      if (variable === undefined) {
+        unresolved.push(match);
+        return match;
+      }
+      if (isRunCredential(variable)) {
+        refused.push(variable);
+        return match;
+      }
+      const found = context.env[variable];
+      if (found === undefined) {
+        unresolved.push(match);
+        return match;
+      }
+      filled.push({ name: variable, value: found });
+      return found;
     }
 
     if (body === "workspaceFolder") return context.workspaceFolder;

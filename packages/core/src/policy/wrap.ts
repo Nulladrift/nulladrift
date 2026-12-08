@@ -40,14 +40,24 @@ function wrap(wrapper: Wrapper, entry: PolicyEntry): PolicyEntry {
   return entry.command === undefined ? entry : { ...entry, command: wrappedCommand(wrapper, entry.name, entry.command) };
 }
 
+/** Why a stdio server a plugin brings cannot be allowed when the wrapper is required. */
+export const PLUGIN_SERVER_UNWRAPPABLE =
+  "its plugin defines the command that starts it, which cannot be changed to start through nulladrift run, so a policy that requires the wrapper refuses it";
+
 /**
  * The same policy, with every approved stdio server allowed only through the wrapper. A refused
- * server is refused both ways, so wrapping it does not get it past a denylist.
+ * server is refused both ways, so wrapping it does not get it past a denylist. A stdio server a
+ * plugin brings is started as the plugin says, never through the wrapper, so it is left out; a
+ * remote one keeps its URL, as a configured remote server does.
  */
 export function wrapPolicyInput(input: PolicyInput, wrapper: Wrapper): PolicyInput {
+  const unwrappable = input.allow.filter((entry) => entry.plugin !== undefined && entry.command !== undefined);
   return {
-    allow: input.allow.map((entry) => wrap(wrapper, entry)),
+    ...input,
+    allow: input.allow.filter((entry) => !unwrappable.includes(entry)).map((entry) => wrap(wrapper, entry)),
     deny: [...input.deny, ...input.deny.filter((entry) => entry.command !== undefined).map((entry) => wrap(wrapper, entry))],
-    skipped: input.skipped,
+    skipped: [...input.skipped, ...unwrappable.map((entry) => ({ subject: entry.name, kind: "plugin-server" as const, reason: PLUGIN_SERVER_UNWRAPPABLE }))].sort((a, b) =>
+      a.subject < b.subject ? -1 : a.subject > b.subject ? 1 : 0,
+    ),
   };
 }

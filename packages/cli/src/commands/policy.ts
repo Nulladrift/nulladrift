@@ -1,12 +1,12 @@
 /**
  * `nulladrift policy export` and `nulladrift policy check`.
  *
- * A failing `check` stops an unapproved server being merged, and nothing more: a developer can
- * still start it on their own machine. Claude Code, GitHub Copilot, Cursor and Codex each enforce
- * an MCP allowlist when an administrator deploys one, so the approvals in `mcp.lock` can be
- * written out in their formats and enforced by the clients themselves, with nothing of this tool
- * in the path. `check` compares a deployed copy with what the lock approves, for the repository
- * the policies are kept in.
+ * A failing `check` stops an unapproved server or plugin being merged, and nothing more: a
+ * developer can still start it on their own machine. Claude Code, GitHub Copilot, Cursor and Codex
+ * each enforce an MCP allowlist when an administrator deploys one, and Claude Code, Copilot and
+ * Codex a plugin marketplace allowlist, so the approvals in `mcp.lock` can be written out in their
+ * formats and enforced by the clients themselves, with nothing of this tool in the path. `check`
+ * compares a deployed copy with what the lock approves, for the repository the policies are kept in.
  */
 import { randomBytes } from "node:crypto";
 import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
@@ -21,6 +21,7 @@ import {
   policyInputFromLock,
   type PolicyClient,
   type PolicyDrift,
+  type PolicyFloat,
   type PolicyInput,
   type PolicyNote,
   type Wrapper,
@@ -48,7 +49,7 @@ export interface PolicyOptions {
   out?: string;
   /** Which client, or `all`. `check` needs one. */
   client?: string;
-  /** `export`: fail when any approved server cannot be named exactly, or floats. */
+  /** `export`: fail when any approved server or plugin cannot be named exactly, or floats. */
   strict: boolean;
   /** `check`: the deployed file to compare. */
   deployed?: string;
@@ -64,13 +65,6 @@ export interface PolicyOptions {
   wrap?: Wrapper;
 }
 
-/** A server the policy names by a command that lets the registry choose the release. */
-interface FloatingNote {
-  server: string;
-  asked: string;
-  exact?: string;
-}
-
 function clientsFrom(value: string | undefined, action: "export" | "check"): PolicyClient[] | string {
   if (value === undefined || value === "all") {
     return action === "export" ? [...POLICY_CLIENTS] : `--client is required for check: one of ${POLICY_CLIENTS.join(", ")}`;
@@ -84,8 +78,8 @@ function clientsFrom(value: string | undefined, action: "export" | "check"): Pol
  * entry for `npx -y pkg` still lets every future release of `pkg` start, so it is worth saying,
  * with the exact spec the lock saw running where it saw one.
  */
-function floatingServers(lock: Lockfile, input: PolicyInput, projectRoot: string): FloatingNote[] {
-  const notes: FloatingNote[] = [];
+function floatingServers(lock: Lockfile, input: PolicyInput, projectRoot: string): PolicyFloat[] {
+  const notes: PolicyFloat[] = [];
   for (const entry of input.allow) {
     if (entry.command === undefined) continue;
     const [command, ...args] = entry.command;
@@ -93,7 +87,9 @@ function floatingServers(lock: Lockfile, input: PolicyInput, projectRoot: string
     if (reference === undefined) continue;
     const pinned = own(lock.subjects, entry.name);
     const floating = floatingRequest(reference, isMcpServer(pinned) ? pinned.provenance : undefined);
-    if (floating !== undefined) notes.push({ server: entry.name, asked: floating.asked, ...(floating.exact === undefined ? {} : { exact: floating.exact }) });
+    if (floating !== undefined) {
+      notes.push({ subject: entry.name, kind: entry.plugin === undefined ? "server" : "plugin-server", asked: floating.asked, ...(floating.exact === undefined ? {} : { exact: floating.exact }) });
+    }
   }
   return notes;
 }
@@ -133,12 +129,30 @@ that file:
 
 \`allowManagedMcpServersOnly\` stops user, project and local settings from widening the list. Claude
 Code reads it from every administrator source from v2.1.273.
+
+Plugins: \`strictKnownMarketplaces\` lists the marketplace each approved plugin comes from, as the
+repository declares it, and \`[]\` refuses every marketplace, the official one included. Claude Code
+allows plugins by marketplace, not one by one, so approving one plugin lets a developer install
+any other from the same marketplace by hand; their MCP servers are still refused unless approved.
+\`enabledPlugins\` set to \`false\` refuses a plugin by name. \`disableCommandPluginSources\` refuses a
+plugin whose marketplace entry is a command, which nothing can pin. The servers an approved plugin
+brings are in \`allowedMcpServers\`; one that runs a file inside the plugin can't be named, because
+the plugin's folder differs on every machine, so it is refused.
+
+- If your organization delivers server-managed settings from the claude.ai console, Claude Code
+  ignores the plugin keys in a managed settings file: paste these keys there instead.
+- Under any marketplace allowlist, plugins kept in a skills folder stop loading unless your own
+  managed settings add \`{ "source": "skills-dir" }\`, and \`--plugin-dir\` still loads a plugin
+  unless they set \`disableSideloadFlags\`.
 `,
     copilot: `## GitHub Copilot (and VS Code with Copilot)
 
 Commit \`copilot/managed-settings.json\` to the default branch of your organization's
 \`.github-private\` repository, or deliver it by MDM. Copilot enforces it in the Copilot app, Copilot
 CLI and VS Code. GitHub's built-in servers, such as the GitHub MCP server, are always allowed.
+
+It carries the same \`strictKnownMarketplaces\` and \`enabledPlugins\` as Claude Code's file, which
+Copilot reads too, except in the cloud agent's sandbox.
 `,
     cursor: `## Cursor (Enterprise)
 
@@ -156,16 +170,22 @@ command to its full path (\`/usr/local/bin/npx ...\`), add that form as well.
 Merge \`codex/requirements.toml\` into your requirements: the Admin Console (Agent security, Edit as
 TOML), or \`/etc/codex/requirements.toml\`. Codex matches the server's name as well as how it runs,
 so each server must be named in the user's Codex config as it is in \`mcp.lock\`.
+
+Plugins: \`[marketplaces]\` allows only the marketplaces approved plugins come from, and each approved
+plugin's servers are listed under its own \`[plugins."<plugin>".mcp_servers]\`, since Codex doesn't
+apply the top-level list to them. A marketplace kept in the repository can't be named, so Codex
+refuses its plugins.
 `,
   };
   return `# MCP policy generated from mcp.lock
 
 Policy digest: \`${digest}\`
 
-Each file below makes a client refuse every MCP server that \`mcp.lock\` does not approve. The client
-enforces it; Nulladrift is not involved at runtime. A policy names servers by how they start or
-where they are reached. It cannot see a tool's definition, so a server that changes a tool under the
-same name still starts. \`nulladrift check\` in CI is what catches that.
+Each file below makes a client refuse every MCP server that \`mcp.lock\` does not approve, and
+Claude Code's, Copilot's and Codex's also every plugin marketplace. The client enforces it;
+Nulladrift is not involved at runtime. A policy names servers by how they start or where they are
+reached. It cannot see a tool's definition, so a server that changes a tool under the same name
+still starts. \`nulladrift check\` in CI is what catches that.
 
 Check a deployed copy against the lock with \`nulladrift policy check --client <client> --deployed <file>\`${wrapper ? " --wrap --wrap-lock " + wrapper.lock : ""}.
 
@@ -177,7 +197,7 @@ function printNotes(title: string, notes: PolicyNote[]): void {
   process.stdout.write(`\n${yellow(title)}\n`);
   for (const note of notes) {
     const where = note.client === undefined ? "" : `${dim(`[${note.client}]`)} `;
-    process.stdout.write(`  ${where}${bold(visibleControls(note.server))}: ${visibleControls(note.reason)}\n`);
+    process.stdout.write(`  ${where}${bold(visibleControls(note.subject))}: ${visibleControls(note.reason)}\n`);
   }
 }
 
@@ -227,9 +247,11 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
     return EXIT_INCOMPLETE;
   }
   const unwrapped = policyInputFromLock(lock);
-  // Read before wrapping: wrapped, every command starts with nulladrift's own, which is not the server's.
-  const floating = floatingServers(lock, unwrapped, options.projectRoot);
   const input = options.wrap === undefined ? unwrapped : wrapPolicyInput(unwrapped, options.wrap);
+  // Read before wrapping: wrapped, every command starts with nulladrift's own, which is not the server's.
+  // Only for what the policy still allows: wrapping leaves out a plugin's stdio server, which is said once, as left out.
+  const allowed = new Set(input.allow.map((entry) => entry.name));
+  const floating = floatingServers(lock, unwrapped, options.projectRoot).filter((note) => allowed.has(note.subject));
   const output = generatePolicies(input, clients);
   const digest = policyDigest(input);
 
@@ -260,16 +282,27 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
     return EXIT_INCOMPLETE;
   }
 
-  const failing = options.strict && (input.skipped.length > 0 || output.notes.some((note) => note.partial !== true) || floating.length > 0);
+  const floats = [...floating, ...input.floating];
+  const failing = options.strict && (input.skipped.length > 0 || output.notes.some((note) => note.partial !== true) || floats.length > 0);
   if (options.json) {
-    process.stdout.write(
-      `${JSON.stringify({ digest, approved: input.allow.map((entry) => entry.name), denied: input.deny.map((entry) => entry.name), files: written, skipped: input.skipped, notes: output.notes, floating }, null, 2)}\n`,
-    );
+    const report = {
+      digest,
+      approved: input.allow.map((entry) => entry.name),
+      denied: input.deny.map((entry) => entry.name),
+      plugins: { approved: input.plugins.map((plugin) => plugin.key), refused: input.refusedPlugins.map((plugin) => plugin.key) },
+      files: written,
+      skipped: input.skipped,
+      notes: output.notes,
+      floating: floats,
+    };
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     return failing ? EXIT_DRIFT : EXIT_CLEAN;
   }
 
-  process.stdout.write(`${bold("Policy")} for ${input.allow.length} approved server(s) ${dim(digest)}\n`);
-  if (input.allow.length === 0) process.stdout.write(`${yellow("Nothing is approved, so every file here refuses every MCP server.")}\n`);
+  process.stdout.write(`${bold("Policy")} for ${input.allow.length} approved server(s) and ${input.plugins.length} approved plugin(s) ${dim(digest)}\n`);
+  if (input.allow.length === 0 && input.plugins.length === 0) {
+    process.stdout.write(`${yellow("Nothing is approved, so every file here refuses every MCP server, and every plugin marketplace where the client has a list for them.")}\n`);
+  }
   for (const path of written) process.stdout.write(`  ${green("wrote")} ${relative(options.projectRoot, path) || path}\n`);
   printNotes("Left out of every policy (fix these to have them allowed):", input.skipped);
   printNotes("Left out of one client's policy:", output.notes.filter((note) => note.partial !== true));
@@ -278,11 +311,18 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
     process.stdout.write(`\n${yellow("Allowed by name, with the version left to the registry:")}\n`);
     for (const note of floating) {
       const fix = note.exact === undefined ? "pin an exact version" : `pin it as ${note.exact}`;
-      process.stdout.write(`  ${bold(visibleControls(note.server))}: asks for ${visibleControls(note.asked)}, so any release published under that name will start; ${visibleControls(fix)}\n`);
+      process.stdout.write(`  ${bold(visibleControls(note.subject))}: asks for ${visibleControls(note.asked)}, so any release published under that name will start; ${visibleControls(fix)}\n`);
+    }
+  }
+  if (input.floating.length > 0) {
+    process.stdout.write(`\n${yellow("Allowed, with what a plugin installs left to a branch or a registry:")}\n`);
+    for (const note of input.floating) {
+      const fix = note.exact !== undefined ? `pin it as ${note.exact} in its marketplace entry` : "declare the marketplace with a full commit as its ref";
+      process.stdout.write(`  ${bold(visibleControls(note.subject))}: ${visibleControls(note.asked)}, which can change with nothing in this repository changing; ${visibleControls(fix)}\n`);
     }
   }
   process.stdout.write(`\n${dim(`Where each file goes: ${relative(options.projectRoot, join(outDir, "README.md")) || join(outDir, "README.md")}`)}\n`);
-  if (failing) process.stdout.write(`${red("--strict: some approved servers are not named exactly.")}\n`);
+  if (failing) process.stdout.write(`${red("--strict: some approved servers or plugins are not named exactly, or float.")}\n`);
   return failing ? EXIT_DRIFT : EXIT_CLEAN;
 }
 

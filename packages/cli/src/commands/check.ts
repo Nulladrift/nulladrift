@@ -6,6 +6,7 @@ import { capabilityViolations, newSteering } from "@nulladrift/core";
 import { dim, visibleControls, yellow } from "../lib/ui";
 import { captureAll, compareWithLock, pluginSteering, unrecordedLaunch } from "../audit";
 import { scanInstructionFiles } from "../instructions/scan";
+import { scanOutsideSources } from "../outside/scan";
 import { mcpServers, plugins } from "../lock/types";
 import { readLockfile } from "../lock/io";
 import { resolveExitCode, type ExitCode } from "../lib/exit";
@@ -25,6 +26,7 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
 
   // Read while the servers start; it never waits on them, nor they on it.
   const instructions = scanInstructionFiles(options.projectRoot);
+  const outside = scanOutsideSources(options.projectRoot);
   const result = await captureAll({
     projectRoot: options.projectRoot,
     configFiles: options.configFiles,
@@ -74,6 +76,11 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
      * instruction files committed here, which are not pinned. Nothing below reads it.
      */
     instructionFiles: await instructions,
+    /*
+     * Beside the verdict too: what the project names from outside the repository that the lock
+     * does not pin, because it cannot (a name, a URL) or because another lockfile already does.
+     */
+    outsideSources: await outside,
     partial: result.partial,
     // Beside the verdict: what they serve is pinned and compared, so a change to it is drift already.
     undeclared: undeclaredServers(result.lock),
@@ -81,6 +88,8 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
     pluginsChecked: plugins(result.lock).length,
     // What each plugin's pin leaves out: beside the verdict, like `unverified`.
     pluginGaps: result.pluginGaps,
+    // A plugin's servers that run its own code, which its files pin: information, never the verdict.
+    pluginCodeServers: result.pluginCodeServers,
     servers: [...new Set([...Object.keys(result.lock.subjects), ...result.unreachable.map((failure) => failure.server)])],
     lockPath: options.lockPath,
     projectRoot: options.projectRoot,

@@ -20,7 +20,7 @@ import { runInit } from "../src/commands/init";
 import type { CommonOptions } from "../src/commands/options";
 import { runPush } from "../src/commands/push";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE } from "../src/lib/exit";
-import { catalogue, fileUrl, repository, settings } from "./plugin-fixtures";
+import { catalogue, commit, fileUrl, repository, settings } from "./plugin-fixtures";
 
 const WIRE = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
 const TIMEOUT = 30_000;
@@ -175,6 +175,25 @@ describe("push with plugins", () => {
   );
 
   it(
+    "sends a Codex plugin under Codex's name, as the lock writes it",
+    async () => {
+      await commit(root, {
+        ".agents/plugins/marketplace.json": catalogue("team-tools", [
+          { name: "review", source: { source: "local", path: "./plugins/review" }, policy: { installation: "AVAILABLE", authentication: "ON_INSTALL" }, category: "Productivity" },
+        ]),
+        "plugins/review/.codex-plugin/plugin.json": JSON.stringify({ name: "review", version: "0.4.0" }),
+        "plugins/review/skills/review/SKILL.md": "Review the change.\n",
+        ".codex/config.toml": '[plugins."review@team-tools"]\nenabled = true\n',
+      });
+
+      const run = await captured(push);
+      expect(run.result).toBe(EXIT_CLEAN);
+      expect(sent().plugins?.map((plugin) => [plugin.name, plugin.client, plugin.sourceFile])).toEqual([["plugin:review@codex:team-tools", "codex", ".codex/config.toml"]]);
+    },
+    TIMEOUT,
+  );
+
+  it(
     "sends a plugin that cannot be pinned in unreachablePlugins, not as an unreachable server",
     async () => {
       await withServer();
@@ -254,7 +273,7 @@ describe("push with plugins", () => {
       const raw = sent() as unknown as Record<string, unknown>;
       expect(raw["plugins"]).toEqual([]);
       expect(raw["unreachablePlugins"]).toEqual([]);
-      // The servers' half, in the order and the bytes it was sent before plugins were, then the two lists.
+      // The servers' half, in the order and the bytes it was sent before plugins were, then the two lists, then the three of plugins' servers.
       const serversHalf = JSON.stringify({
         project: raw["project"],
         ref: raw["ref"],
@@ -264,7 +283,7 @@ describe("push with plugins", () => {
         servers: raw["servers"],
         unreachable: raw["unreachable"],
       });
-      expect(received[0]!.body).toBe(`${serversHalf.slice(0, -1)},"plugins":[],"unreachablePlugins":[]}`);
+      expect(received[0]!.body).toBe(`${serversHalf.slice(0, -1)},"plugins":[],"unreachablePlugins":[],"pluginServers":[],"unreachablePluginServers":[],"pluginCodeServers":[]}`);
       expect(run.stdout).toContain("· web · 1 server(s) · reading");
       expect(run.stderr).not.toContain("does not record plugins");
     },

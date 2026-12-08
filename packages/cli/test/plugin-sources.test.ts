@@ -198,6 +198,10 @@ describe("the fetch layer's limits", () => {
       "https://tools.localhost/acme/tools.git",
       "ssh://git@127.0.0.1/acme/tools.git",
       "git@127.0.0.1:acme/tools.git",
+      // A metadata service by its name, which git would resolve itself, and a host with a trailing dot.
+      "http://metadata.google.internal/computeMetadata/v1/x.git",
+      "git@metadata.google.internal:acme/tools.git",
+      "https://localhost./acme/tools.git",
     ]) {
       expect(gitRemote(url, false), url).toMatchObject({ ok: false, reason: expect.stringMatching(/loopback, link-local or metadata/) });
     }

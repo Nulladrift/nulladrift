@@ -16,8 +16,10 @@ import type { Change, Severity } from "../diff/types";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
 import { instructionPassages } from "../instructions/scan";
 import { floatingDependenciesLine, floatingLine } from "./floating";
+import { hasOutsideSources, outsideSourceFiles } from "./outside";
 import { undeclaredLine } from "./undeclared";
 import { checkedLine, isPluginName } from "./subjects";
+import { codeReadLines } from "./plugin-code";
 
 const MARK: Record<Severity, string> = { high: "🔴", medium: "🟠", low: "⚪" };
 
@@ -193,7 +195,7 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
       "",
       ...report.unreachable.map(
         (failure) =>
-          `- ${code(failure.server)} · ${failure.subject === "plugin" || isPluginName(failure.server) ? "could not be pinned" : AUDIT_FAILURE_LABEL[failure.kind]}: ${plain(failure.reason)}`,
+          `- ${code(failure.server)} · ${failure.subject === "plugin" || isPluginName(failure.server) ? "could not be pinned" : failure.notStarted ? "not started" : AUDIT_FAILURE_LABEL[failure.kind]}: ${plain(failure.reason)}`,
       ),
       "",
       "</details>",
@@ -263,6 +265,24 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
     );
   }
 
+  /*
+   * The same rule: a plugin's servers that run its own code are never started, and the plugin's
+   * files pin that code, so this says the same thing on every run.
+   */
+  const pluginCode = report.pluginCodeServers ?? [];
+  if (pluginCode.length > 0) {
+    lines.push(
+      `<details><summary>${pluginCode.length} server${pluginCode.length === 1 ? "" : "s"} a plugin brings run${pluginCode.length === 1 ? "s" : ""} code from the plugin</summary>`,
+      "",
+      "Never started here: the plugin's files pin that code, and a change to them fails the check as a change to the plugin. It did not affect the result.",
+      "",
+      ...pluginCode.flatMap((entry) => [`- ${code(entry.server)}: ${plain(entry.reason)}`, ...codeReadLines(entry).map((line) => `  - ${plain(line)}`)]),
+      "",
+      "</details>",
+      "",
+    );
+  }
+
   // The same rule.
   const floatingDependencies = report.floatingDependencies ?? [];
   if (floatingDependencies.length > 0) {
@@ -304,6 +324,48 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
       ...(unread.length > 10 ? [`- ${unread.length - 10} more not read`] : []),
       ...(instructions.stopped !== undefined ? [`- ${plain(`The scan ${instructions.stopped}`)}`] : []),
       ...(unread.length > 0 || instructions.stopped !== undefined ? [""] : []),
+      "</details>",
+      "",
+    );
+  }
+
+  /*
+   * The same rule: what the project names from outside the repository is the same on every run
+   * until a pull request changes it, so on its own it would comment on every pull request.
+   */
+  const outside = report.outsideSources;
+  if (hasOutsideSources(outside)) {
+    const files = outsideSourceFiles(outside);
+    const items = [
+      ...outside.zedExtensions.map((entry) => {
+        const total = entry.extensions.length + (entry.more ?? 0);
+        const shown = entry.extensions.slice(0, 20);
+        const more = total - shown.length;
+        return `- ${code(entry.file)}: Zed installs ${total === 1 ? "this extension" : `these ${total} extensions`} by name, each at its latest version, and keeps ${total === 1 ? "it" : "them"} updated: ${shown.map((name) => code(name)).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+      }),
+      ...outside.geminiRemoteAgents.flatMap((entry) => [
+        ...entry.agents.slice(0, 20).map(
+          (agent) =>
+            `- ${code(entry.file)}: Gemini CLI remote agent ${agent.name !== undefined ? code(agent.name) : "(name not read)"}, ${agent.host !== undefined ? `whose agent card is fetched from ${code(agent.host)}` : "whose agent card's host could not be read"}`,
+        ),
+        ...(entry.agents.length + (entry.more ?? 0) > 20 ? [`- ${code(entry.file)}: ${entry.agents.length + (entry.more ?? 0) - 20} more remote agents`] : []),
+      ]),
+      ...(outside.skillsLock !== undefined
+        ? [`- ${code(outside.skillsLock.file)}: a lockfile of its own, which pins ${outside.skillsLock.skills} skill${outside.skillsLock.skills === 1 ? "" : "s"} by commit and content hash, so it is left to the skills CLI`]
+        : []),
+    ];
+    lines.push(
+      files > 0
+        ? `<details><summary>${files} file${files === 1 ? " here names" : "s here name"} content from outside the repository that the lock does not pin</summary>`
+        : "<details><summary>Files that can name content from outside the repository were not all read</summary>",
+      "",
+      "A name or a URL is all these files hold, so there is nothing to pin, or another lockfile already pins it. It did not affect the result.",
+      "",
+      ...items,
+      ...outside.notRead.slice(0, 10).map((entry) => `- ${code(entry.file)} ${plain(entry.reason)}`),
+      ...(outside.notRead.length > 10 ? [`- ${outside.notRead.length - 10} more not read`] : []),
+      ...(outside.stopped !== undefined ? [`- ${plain(`The scan ${outside.stopped}`)}`] : []),
+      "",
       "</details>",
       "",
     );

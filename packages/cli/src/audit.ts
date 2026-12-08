@@ -11,8 +11,10 @@ import { carriedForward, fileArtifact, floatingRequest, launchPinned, referenceO
 import { fetchedElsewhere, installedCopy, machineSettings } from "./lock/source";
 import type { Lockfile, LockedLaunch, LockedMcpServer, LockedPlugin, LockedProvenance, LockedSubject, LockedUnaudited, LockPolicy } from "./lock/types";
 import type { ConfiguredServer } from "./config/types";
-import { isMcpServer, isPlugin, LOCKFILE_VERSION, lockfileVersionFor, PLUGIN_KEY_PREFIX } from "./lock/types";
+import { withCodeSignals, type PluginCodeServer } from "./plugins/code";
+import { isMcpServer, isPlugin, isPluginServerKey, LOCKFILE_VERSION, lockfileVersionFor, PLUGIN_KEY_PREFIX, pluginOfServerKey, profileKey } from "./lock/types";
 import { capturePlugins, type PluginCaptureOptions } from "./plugins/capture";
+import { planPluginServers, pluginsWithServers } from "./plugins/servers";
 import type { PluginDiscovery } from "./plugins/settings";
 import { captureSurface } from "./mcp/capture";
 import { DEFAULT_TIMEOUT_MS } from "./mcp/connect";
@@ -54,7 +56,37 @@ export interface CaptureOptions {
   plugins?: boolean;
   /** How plugins are fetched: a timeout, and for tests, local sources. See `capturePlugins`. */
   pluginFetch?: Pick<PluginCaptureOptions, "timeoutMs" | "localSources" | "env">;
+  /**
+   * Which of the MCP servers a pinned plugin brings are started (`plugins/servers.ts`).
+   *
+   * - `approved`, the default and `check`'s: one the lock pins, read from plugin files that hash as
+   *   the lock's pin of the plugin does. Any other is read, not started, and not audited, so a
+   *   plugin update cannot run a new command in CI before a person has read it.
+   * - `all`: `init` and `review`, which a person runs.
+   * - `control-plane`: `push`, which reads no lock. One whose plugin's definition files hash as the
+   *   pin a person stood behind in the control plane (`pluginPins`), else read, not started, and
+   *   not audited, for the same reason as `approved`.
+   * - `none`: nothing of them is read or started.
+   */
+  pluginServers?: "approved" | "all" | "control-plane" | "none";
+  /**
+   * For `control-plane`: asked once the plugins are pinned and before any of their servers starts,
+   * with the pinned plugins. Answers the pins to start against, as a lock of plugins; the install-time
+   * settings to fill from the environment; and, for a plugin with no pin, why. Throwing, or a
+   * plugin left out, starts none of that plugin's servers.
+   */
+  pluginPins?: (plugins: Readonly<Record<string, LockedPlugin>>) => Promise<PluginPins>;
   onServerDone?: (name: string, outcome: "captured" | "failed") => void;
+}
+
+/** What the control plane says a push may start a plugin's servers against. See `CaptureOptions.pluginPins`. */
+export interface PluginPins {
+  /** Each plugin a person stood behind, with the files of that pin. */
+  previous: Lockfile;
+  /** `plugin key -> { SETTING: VARIABLE }`, as `mcp.lock`'s policy names them. */
+  pluginUserConfig: Record<string, Record<string, string>>;
+  /** For a plugin with no pin to start against, why, in a few words. */
+  held: Record<string, string>;
 }
 
 export interface CaptureResult {
@@ -122,6 +154,12 @@ export interface CaptureResult {
   pluginNotes: string[];
   /** The settings files read for plugins, and what they enable; `filesRead` and `problems` cover Devin's and Codex's files too. */
   plugins?: PluginDiscovery;
+  /**
+   * Servers a plugin brings that run code from the plugin, by subject key, with why. Never started:
+   * the plugin's files pin that code. Said as information, never as an unfinished audit, with how
+   * that code was read as text; its passages are in `pluginSignals`.
+   */
+  pluginCodeServers: PluginCodeServer[];
 }
 
 interface Established {
@@ -269,11 +307,74 @@ async function mapWithLimit<T, R>(items: T[], limit: number, worker: (item: T) =
   return results;
 }
 
+type Captured =
+  | {
+      name: string;
+      entry: LockedMcpServer;
+      unverified: boolean;
+      reasons: string[];
+      displaced: Established["displaced"];
+      floating: FloatingServer | undefined;
+      floatingDependencies: FloatingDependencies | undefined;
+    }
+  | {
+      name: string;
+      failure: Unreachable;
+      provenance: LockedProvenance | undefined;
+      launch: LockedLaunch | undefined;
+      displaced: Established["displaced"];
+      floating: FloatingServer | undefined;
+      floatingDependencies: FloatingDependencies | undefined;
+    };
+
+/** One server: what it runs, read before it starts, then its surface. The same for a plugin's server as for a configured one. */
+async function captureOne(server: ConfiguredServer, options: CaptureOptions): Promise<Captured> {
+  let established: Established | undefined;
+  let floating: FloatingServer | undefined;
+  let floatingDependencies: FloatingDependencies | undefined;
+  try {
+    /*
+     * What the server runs is read before it runs. Hashed after, a local file could put the
+     * approved bytes back over itself once loaded, and the lock pinned the file it no longer was.
+     */
+    established = await establish(server, options);
+    floating = floatingOf(server, established.provenance, options.projectRoot);
+    floatingDependencies = floatingDependenciesOf(server, established, options.projectRoot);
+    const { provenance, launch, unverified, reasons, displaced } = established;
+    // An image runs by the digest it was pinned at; see launchPinned. The lock keeps the config as written.
+    const byDigest = server.transport.type === "stdio" ? launchPinned(server.transport, provenance) : undefined;
+    const surface = await captureSurface(byDigest ? { ...server, transport: byDigest } : server, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    const entry = buildLockedServer(server, surface, options.policy);
+    options.onServerDone?.(server.name, "captured");
+    const pinned = { ...entry, ...(provenance ? { provenance } : {}), ...(launch ? { launch } : {}) };
+    return { name: server.name, entry: pinned, unverified, reasons, displaced, floating, floatingDependencies };
+  } catch (error) {
+    options.onServerDone?.(server.name, "failed");
+    // Cleaned first: a key cut in half by the bound would no longer match the key.
+    const reason = boundReason(withoutSecrets(error instanceof UnreachableServerError ? error.message : (error as Error).message, server));
+    const kind = authFailureKind(error) ?? "unreachable";
+    // Kept: what it runs can be compared with a pin even when it would not answer.
+    return {
+      name: server.name,
+      failure: { server: server.name, reason, kind } satisfies Unreachable,
+      provenance: established?.provenance,
+      launch: established?.launch,
+      displaced: established?.displaced,
+      floating,
+      floatingDependencies,
+    };
+  }
+}
+
 export async function captureAll(options: CaptureOptions): Promise<CaptureResult> {
   const discovery = await discoverServers(options.projectRoot, options.configFiles, { userConfigs: options.userConfigs === true });
   // Each credential profile the committed policy names is one more reading of a configured server.
   const taken = new Set([...discovery.servers.map((server) => server.name), ...discovery.skipped.map((skipped) => skipped.serverName), ...discovery.conflicts.map((conflict) => conflict.name)]);
-  const profiles = profileServers(discovery.servers, options.policy?.credentials, process.env, options.projectRoot, taken);
+  // A profile of a plugin's server is read once that server is: see below.
+  const credentials = Object.entries(options.policy?.credentials ?? {});
+  const configuredCredentials = credentials.filter(([name]) => !isPluginServerKey(name));
+  const pluginCredentials = credentials.filter(([name]) => isPluginServerKey(name));
+  const profiles = profileServers(discovery.servers, configuredCredentials.length > 0 ? Object.fromEntries(configuredCredentials) : undefined, process.env, options.projectRoot, taken);
   /*
    * `plugin:` names a plugin in the lock, so a server may not be called that: a config defining
    * `plugin:formatter@acme-tools` would otherwise be pinned under a plugin's key. Refused, not
@@ -284,43 +385,71 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   // Plugins are fetched while the servers start: neither waits on the other.
   const pluginsRead = options.plugins === false ? undefined : capturePlugins({ projectRoot: options.projectRoot, ...options.pluginFetch });
 
-  const captured = await mapWithLimit(servers, options.concurrency ?? 4, async (server) => {
-    let established: Established | undefined;
-    let floating: FloatingServer | undefined;
-    let floatingDependencies: FloatingDependencies | undefined;
+  const captured = await mapWithLimit(servers, options.concurrency ?? 4, (server) => captureOne(server, options));
+
+  /*
+   * The servers the pinned plugins bring, read from the files fetched for each pin, started through
+   * the same `captureOne` as a configured server: the same environment, timeouts, process groups,
+   * OAuth and refusals. Which are started is `pluginServers`' to say.
+   */
+  const plugins = pluginsRead ? await pluginsRead : undefined;
+  /*
+   * `push`'s pins, asked for only once there is a plugin whose servers could start. A control plane
+   * that cannot say leaves every plugin without one, so none of their servers starts.
+   */
+  let pins: PluginPins | undefined;
+  const asking = plugins !== undefined && options.pluginServers === "control-plane" ? pluginsWithServers(plugins.definitions) : [];
+  if (plugins !== undefined && asking.length > 0) {
+    // Only the plugins that bring a server: the rest have nothing a pin would start.
+    const subjects = Object.fromEntries(Object.entries(plugins.subjects).filter(([key]) => asking.includes(key)));
     try {
-      /*
-       * What the server runs is read before it runs. Hashed after, a local file could put the
-       * approved bytes back over itself once loaded, and the lock pinned the file it no longer was.
-       */
-      established = await establish(server, options);
-      floating = floatingOf(server, established.provenance, options.projectRoot);
-      floatingDependencies = floatingDependenciesOf(server, established, options.projectRoot);
-      const { provenance, launch, unverified, reasons, displaced } = established;
-      // An image runs by the digest it was pinned at; see launchPinned. The lock keeps the config as written.
-      const byDigest = server.transport.type === "stdio" ? launchPinned(server.transport, provenance) : undefined;
-      const surface = await captureSurface(byDigest ? { ...server, transport: byDigest } : server, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-      const entry = buildLockedServer(server, surface, options.policy);
-      options.onServerDone?.(server.name, "captured");
-      const pinned = { ...entry, ...(provenance ? { provenance } : {}), ...(launch ? { launch } : {}) };
-      return { name: server.name, entry: pinned, unverified, reasons, displaced, floating, floatingDependencies };
+      pins = options.pluginPins ? await options.pluginPins(subjects) : undefined;
     } catch (error) {
-      options.onServerDone?.(server.name, "failed");
-      // Cleaned first: a key cut in half by the bound would no longer match the key.
-      const reason = boundReason(withoutSecrets(error instanceof UnreachableServerError ? error.message : (error as Error).message, server));
-      const kind = authFailureKind(error) ?? "unreachable";
-      // Kept: what it runs can be compared with a pin even when it would not answer.
-      return {
-        name: server.name,
-        failure: { server: server.name, reason, kind } satisfies Unreachable,
-        provenance: established?.provenance,
-        launch: established?.launch,
-        displaced: established?.displaced,
-        floating,
-        floatingDependencies,
-      };
+      const why = `the control plane could not say: ${(error as Error).message}`;
+      pins = { previous: { lockfileVersion: 3, subjects: {} }, pluginUserConfig: {}, held: Object.fromEntries(asking.map((key) => [key, why])) };
     }
-  });
+  }
+  const pluginServers =
+    plugins !== undefined && options.pluginServers !== "none"
+      ? await planPluginServers(plugins.definitions, {
+          projectRoot: options.projectRoot,
+          ...(options.pluginServers === "control-plane"
+            ? { policy: { pluginUserConfig: pins?.pluginUserConfig ?? {} }, previous: pins?.previous ?? { lockfileVersion: 3, subjects: {} }, controlPlane: { held: pins?.held ?? {} } }
+            : { ...(options.policy ? { policy: options.policy } : {}), ...(options.previous ? { previous: options.previous } : {}) }),
+          env: process.env,
+          startUnapproved: options.pluginServers === "all",
+        })
+      : undefined;
+  /*
+   * A credential profile of a plugin's server, `policy.credentials["<plugin key> › <server>"]`, is
+   * read only when that server is started: a profile is the approved definition read with another
+   * credential the lock names, never a definition of its own.
+   */
+  const pluginProfiles: ReturnType<typeof profileServers> = { servers: [], problems: [] };
+  if (pluginServers !== undefined && pluginCredentials.length > 0) {
+    const held = new Map(pluginServers.held.map((entry) => [entry.key, entry]));
+    const taken = new Set([...pluginServers.start.map((server) => server.name), ...held.keys(), ...pluginServers.inPlugin.map((entry) => entry.server)]);
+    const readable = pluginCredentials.filter(([name]) => !held.has(name));
+    if (readable.length > 0) {
+      const read = profileServers(pluginServers.start, Object.fromEntries(readable), { ...process.env, CLAUDE_PROJECT_DIR: options.projectRoot }, options.projectRoot, taken);
+      pluginProfiles.servers.push(...read.servers);
+      pluginProfiles.problems.push(...read.problems);
+    }
+    for (const [name, named] of pluginCredentials) {
+      const base = held.get(name);
+      if (base === undefined) continue;
+      for (const profile of Object.keys(named)) {
+        pluginProfiles.problems.push({
+          server: profileKey(name, profile),
+          reason: `not read: the server it reads with another credential was not audited either (${base.reason})`,
+          ...(base.transport ? { transport: base.transport } : {}),
+        });
+      }
+    }
+  }
+  const pluginCaptured = pluginServers
+    ? await mapWithLimit([...pluginServers.start, ...pluginProfiles.servers], options.concurrency ?? 4, (server) => captureOne(server, options))
+    : [];
 
   const subjects: Record<string, LockedSubject> = {};
   const unreachable: Unreachable[] = [];
@@ -332,8 +461,8 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   const unauditedLaunch: Record<string, LockedLaunch> = {};
   const floating: FloatingServer[] = [];
   const floatingDependencies: FloatingDependencies[] = [];
-  const configured = new Map(servers.map((server) => [server.name, server]));
-  for (const result of captured) {
+  const configured = new Map([...servers, ...(pluginServers?.start ?? []), ...pluginProfiles.servers].map((server) => [server.name, server]));
+  for (const result of [...captured, ...pluginCaptured]) {
     if (result.floating) floating.push(result.floating);
     if (result.floatingDependencies) floatingDependencies.push(result.floatingDependencies);
     if ("entry" in result && result.entry) {
@@ -386,10 +515,27 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   }
 
   /*
+   * A plugin's server read and not started, or one this tool cannot start: not audited, exactly as
+   * a configured server that did not answer, and recorded as it is reached so that an agreement to
+   * leave it unaudited can be checked. A file of definitions that could not be read is an unfinished
+   * audit with nothing to agree to, like a config file that could not be read.
+   */
+  for (const held of pluginServers?.held ?? []) {
+    unreachable.push({ server: held.key, reason: boundReason(held.reason), kind: "unreachable", ...(held.notStarted ? { notStarted: true as const } : {}) });
+    setOwn(unaudited, held.key, held.transport ? { transport: held.transport } : {});
+  }
+  for (const problem of pluginServers?.problems ?? []) {
+    unreachable.push({ server: problem.server, reason: boundReason(problem.reason), kind: "unreachable" });
+  }
+  for (const problem of pluginProfiles.problems) {
+    unreachable.push({ server: problem.server, reason: boundReason(problem.reason), kind: "unreachable" });
+    if (own(unaudited, problem.server) === undefined) setOwn(unaudited, problem.server, problem.transport ? { transport: problem.transport } : {});
+  }
+
+  /*
    * Plugins. One that could not be pinned leaves the audit incomplete, as an unreachable server does,
    * and is recorded by how it is sourced so that an agreement to leave it unpinned can be checked.
    */
-  const plugins = pluginsRead ? await pluginsRead : undefined;
   for (const [key, entry] of Object.entries(plugins?.subjects ?? {})) setOwn(subjects, key, entry);
   for (const failure of plugins?.failures ?? []) {
     unreachable.push({ server: failure.key, reason: boundReason(failure.reason), kind: "unreachable", subject: "plugin" });
@@ -421,10 +567,12 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
       .sort((a, b) => a.server.localeCompare(b.server)),
     floating: floating.sort((a, b) => a.server.localeCompare(b.server)),
     floatingDependencies: floatingDependencies.sort((a, b) => a.server.localeCompare(b.server)),
-    pluginSignals: plugins?.signals ?? {},
+    // The code a plugin's own servers run is read for passages as its skills are, and listed with them.
+    pluginSignals: withCodeSignals(plugins?.signals ?? {}, pluginServers?.codeSignals ?? {}),
     pluginGaps: plugins?.gaps ?? {},
-    pluginNotes: plugins?.notes ?? [],
+    pluginNotes: [...(plugins?.notes ?? []), ...(pluginServers?.notes ?? [])],
     ...(plugins ? { plugins: plugins.discovery } : {}),
+    pluginCodeServers: pluginServers?.inPlugin ?? [],
   };
 }
 
@@ -566,9 +714,16 @@ function unreadPin(name: string, pinned: LockedMcpServer, now: LockedUnaudited, 
  * - A pinned server that could not be read: how it is reached and what it runs, not its surface.
  */
 export function compareWithLock(committed: Lockfile, result: CaptureResult): Change[] {
-  // A pin that could not be read this time is not gone; see `unreadPin` and `unreadPlugin`.
+  /*
+   * A pin that could not be read this time is not gone; see `unreadPin` and `unreadPlugin`. Nor is
+   * the server of a plugin that could not be read: what it brings is unknown, not empty, and the
+   * plugin's own failure already leaves the audit unfinished.
+   */
+  const unreadPlugins = new Set(result.unreachable.filter((failure) => failure.subject === "plugin").map((failure) => failure.server));
   const changes = diffLockfiles(committed, result.lock).filter(
-    (change) => !((change.kind === "server.removed" || change.kind === "plugin.removed") && own(result.unaudited, change.server) !== undefined),
+    (change) =>
+      !((change.kind === "server.removed" || change.kind === "plugin.removed") && own(result.unaudited, change.server) !== undefined) &&
+      !(change.kind === "server.removed" && unreadPlugins.has(pluginOfServerKey(change.server) ?? "")),
   );
   for (const moved of result.displaced) {
     const was = `${moved.previous.name}${moved.previous.version ? `@${moved.previous.version}` : ""}`;

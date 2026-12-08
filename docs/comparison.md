@@ -229,7 +229,8 @@ intent.
 
 ⁶ `policy export`, since 0.16.0: the servers `mcp.lock` approves, written as Claude Code's managed
 settings, Copilot's `managed-settings.json`, Cursor's allowlist and Codex's `requirements.toml`,
-which each client enforces. `--wrap` (0.17.0) allows a stdio server only when it is started through
+which each client enforces. From 0.24.0 it also writes the marketplaces approved plugins come from
+into Claude Code's, Copilot's and Codex's. `--wrap` (0.17.0) allows a stdio server only when it is started through
 `nulladrift run`, and control plane 0.5.0 offers the same allowlists, built from the
 organization's approvals, on its Policy page. No other tool's source contains a key of any of those formats. The
 allowlists heldfast (`heldfast.org-policy/1`), RugSnare (`policies.json`) and MCPTrust keep are

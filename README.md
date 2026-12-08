@@ -81,6 +81,11 @@ can read the environment of the step that started it, so give that step only wha
 the servers themselves ([SECURITY.md](SECURITY.md)). A secret your workflow sets for a server is
 filled as written.
 
+`check` also starts the MCP servers that the plugins your settings enable bring, and pins their
+tools, but only a definition `mcp.lock` already approved: one a plugin update changed is reported
+and not started until somebody runs `review`, and one that runs the plugin's own code is never
+started (see [Plugins from outside the repository](#plugins-from-outside-the-repository)).
+
 When it fails, see what moved and decide:
 
 ```bash
@@ -134,10 +139,13 @@ in Devin Desktop, which share them: `mcp_config.json` since Devin v3000.3, and `
 `config.json` before it. Devin fills `${env:VAR}`; a `${file:/path}` would put a file's contents
 in the config, and its server is reported as not audited rather than read from a file the config
 names. A project with both of Devin's files runs the servers of both, and a name the two define
-differently is a conflict, as it is between any two files. Servers from Zed, Codex, Gemini
-CLI, Roo Code, Kiro, Amazon Q, Cline and Devin are recorded in `mcp.lock` as `"client": "generic"`
-for now, with `file` naming the config they came from, so a lock stays readable by CLI 0.20.1 and
-the GitHub Action pinned to it.
+differently is a conflict, as it is between any two files. In Windsurf's
+`~/.codeium/windsurf/mcp_config.json` a remote server's address is `serverUrl`, as Windsurf
+writes it, or `url`; a server that sets the two to different addresses is reported as not
+audited. Each server is recorded in `mcp.lock`, and sent by `push`,
+under its client's own name (`"client": "zed"`, `"codex"`, `"gemini-cli"`, `"roo-code"`, `"kiro"`,
+`"amazon-q"`, `"cline"`, `"devin"`). CLI 0.21.0 and control plane 0.7.0 and later accept them;
+CLI 0.20.1, the GitHub Action pinned to it, and control planes up to 0.6.3 refuse them.
 JetBrains AI Assistant keeps its servers in IDE settings, with no file to read. For any other
 client, name its JSON file with `--config <file>`.
 
@@ -191,6 +199,22 @@ These files are not pinned: a reviewed pull request covers them. This did not ch
 verdict; a project documenting its own workflow has the same shape as an attack.
 ```
 
+`init` and `check` also name content from outside the repository that a committed file asks for
+and `mcp.lock` does not pin (see
+[plugins from outside the repository](#plugins-from-outside-the-repository)), in a section of its
+own on every run that finds some:
+
+```text
+3 file(s) here name content from outside the repository that mcp.lock does not pin:
+  .devcontainer/devcontainer.json
+      Zed installs 2 extension(s) by name, each at its latest version, and keeps them updated: vue, ruby
+  .gemini/agents/research.md
+      Gemini CLI remote agent research: its card is fetched from agents.example.com
+  skills-lock.json
+      A lockfile of its own: it pins 3 skill(s) by commit and content hash, so it is left to the skills CLI.
+  Reported only: this never changes the exit code, and nothing about it is written to mcp.lock.
+```
+
 Two more runs, finding lines only. Schema drift, a tool that accepts an argument it did not
 before:
 
@@ -227,7 +251,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.23.0
+      - uses: Nulladrift/nulladrift@v0.24.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -241,7 +265,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.23.0
+      - uses: Nulladrift/nulladrift@v0.24.0
         with:
           args: --comment
         env:
@@ -252,7 +276,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.23.0
+      - uses: Nulladrift/nulladrift@v0.24.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -298,7 +322,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.23.0
+      - uses: Nulladrift/nulladrift@v0.24.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif
@@ -362,11 +386,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.23.0
+      - uses: Nulladrift/nulladrift@v0.24.0
         id: check
         with:
           report: nulladrift-report.json
-      - uses: Nulladrift/nulladrift@v0.23.0
+      - uses: Nulladrift/nulladrift@v0.24.0
         if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
         with:
           command: issue
@@ -400,7 +424,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.23.0
+      - uses: Nulladrift/nulladrift@v0.24.0
         id: check
         with:
           report: nulladrift-report.json
@@ -420,7 +444,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: nulladrift-report
-      - uses: Nulladrift/nulladrift@v0.23.0
+      - uses: Nulladrift/nulladrift@v0.24.0
         with:
           command: issue
           args: --report nulladrift-report.json
@@ -450,7 +474,7 @@ nulladrift-drift:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.23.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.24.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" check --json > nulladrift-report.json'
   artifacts:
     when: always
@@ -466,7 +490,7 @@ nulladrift-issue:
     action: prepare
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.23.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.24.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" issue --report nulladrift-report.json'
 ```
 
@@ -496,7 +520,7 @@ nulladrift:
   script:
     # From registry.npmjs.org into a fresh directory, with no .npmrc and no install scripts
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.23.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.24.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - nulladrift="$tool/node_modules/.bin/nulladrift"
     - '"$nulladrift" check --code-quality > gl-code-quality.json || status=$?'
     - '"$nulladrift" check --junit > nulladrift.xml || true'
@@ -529,7 +553,7 @@ to the lock. On GitHub, in `.github/CODEOWNERS`:
 ```text
 # Approving a change to what the agents can reach
 mcp.lock                         @acme/mcp-approvers
-# Skills and instructions committed here, and the settings that enable plugins
+# Skills and instructions committed here, the settings that enable plugins, and other outside content
 /.claude/skills/                 @acme/mcp-approvers
 /.agents/skills/                 @acme/mcp-approvers
 /.github/skills/                 @acme/mcp-approvers
@@ -542,6 +566,10 @@ mcp.lock                         @acme/mcp-approvers
 /.codex/config.toml              @acme/mcp-approvers
 /.agents/plugins/                @acme/mcp-approvers
 /.claude-plugin/                 @acme/mcp-approvers
+/.devcontainer/                  @acme/mcp-approvers
+/.devcontainer.json              @acme/mcp-approvers
+/.gemini/agents/                 @acme/mcp-approvers
+/skills-lock.json                @acme/mcp-approvers
 AGENTS.md                        @acme/mcp-approvers
 CLAUDE.md                        @acme/mcp-approvers
 # ...and the files that decide whether that check runs at all
@@ -553,7 +581,10 @@ Then turn on "Require review from Code Owners" in the branch's ruleset or protec
 `mcp.lock` matches every lockfile in the repository, so a monorepo needs one line. Skills and
 instruction files in the repository are not pinned: a reviewed pull request already covers them,
 and these lines make sure the right person reviews it. The settings files are listed because
-enabling a plugin from outside the repository is a one-line edit to them. The last two lines
+enabling a plugin from outside the repository is a one-line edit to them. The dev container
+configs, Gemini CLI's agent files and `skills-lock.json` are listed for the same reason: a line in
+any of them changes what reaches the agent from outside the repository (see
+[plugins from outside the repository](#plugins-from-outside-the-repository)). The last two lines
 matter: without them, a pull request could change who reviews the lock, or stop the check from
 running.
 
@@ -599,8 +630,9 @@ turn red when `check` fails, which is the job's own status to show.
 
 A failing `check` stops an unapproved server being merged. It does not stop a developer starting
 one locally. Claude Code, GitHub Copilot (including VS Code), Cursor and Codex each enforce an MCP
-allowlist when an administrator deploys one, so `policy export` writes the servers `mcp.lock`
-approves in their formats:
+allowlist when an administrator deploys one, and Claude Code, Copilot and Codex a plugin
+marketplace allowlist, so `policy export` writes the servers and plugins `mcp.lock` approves in
+their formats:
 
 ```sh
 npx nulladrift policy export                # all clients, into ./nulladrift-policy
@@ -620,11 +652,32 @@ The client enforces the policy; nothing of Nulladrift runs alongside your agents
 and a remote server by its URL. No client compares a tool's definition, so a server that changes a
 tool under the same name still starts, and `check` in CI remains what catches that.
 
+**Plugins are allowed by marketplace.** None of these clients keeps a list of plugins, only of the
+marketplaces plugins may come from, so each approved plugin adds its marketplace's source, written
+as the repository declares it: `strictKnownMarketplaces` for Claude Code and Copilot, and
+`[marketplaces]` rules for Codex. With no plugin approved, the list is empty and every marketplace
+is refused, the official ones included. Approving one plugin lets a developer install any other
+from the same marketplace by hand; its MCP servers are still refused unless approved. No file ever
+force-enables a plugin. Claude Code's file also sets `disableCommandPluginSources`, which refuses a
+plugin whose marketplace entry is a command that runs every session and can't be pinned. Devin's
+plugin policy lives in its web app, so Devin plugins are named as left out.
+
+**The servers a plugin brings** are allowed with their plugin, by command or URL, as any server is:
+Claude Code and Copilot check every server a plugin adds against the managed allowlist. Codex lists
+them under the plugin's own `[plugins."<plugin>".mcp_servers]`. A client's allowlist can't say which
+plugin a server came with, so the same command or URL configured by hand is allowed too.
+
 **What gets left out of a policy:**
 - A server whose command holds a credential the lock redacted, or a variable, can't be named
-  exactly, so it is left out with the reason. Pass the credential through `env` instead.
+  exactly, so it is left out with the reason. Pass the credential through `env` instead. This
+  leaves out a plugin's server that runs a file in the plugin (`${CLAUDE_PLUGIN_ROOT}`), whose
+  folder differs on every machine, so clients refuse it.
+- A marketplace kept in the repository can be named only by an absolute path, which differs per
+  checkout, so it is left out; add a `pathPattern` for where your checkouts live.
 - A command that leaves the version to the registry (`npx -y pkg`) is reported, because it allows
-  every future release; `--strict` fails on it.
+  every future release, and so is a marketplace that follows a branch, or a plugin source that isn't
+  a commit or an exact version. `--strict` fails on either. Declare a marketplace with a full commit
+  as its `ref` to pin it.
 
 To keep a deployed copy honest, run `policy check --client <client> --deployed <file>` in the
 repository where your policies live. It fails when the deployed file allows anything `mcp.lock`
@@ -680,7 +733,7 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "--prefix=/", "nulladrift@0.23.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+  "args": ["-y", "--prefix=/", "nulladrift@0.24.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
@@ -714,6 +767,8 @@ npx nulladrift policy export --wrap --wrap-lock /etc/nulladrift/mcp.lock
 ```
 
 Each stdio server is then allowed only in its wrapped form, so a client refuses the bare command.
+A plugin decides how its own stdio server starts, which can't go through the wrapper, so a wrapped
+policy refuses it and says so; a plugin's remote server keeps its URL.
 Deploy the lock to the `--wrap-lock` path on every machine, beside the policy. `--wrapper "<command>"`
 changes how nulladrift itself is started, for example where it is installed globally (the default is
 `npx -y --prefix=/ nulladrift@<version>`). `policy export` refuses to write through a symbolic
@@ -994,6 +1049,94 @@ the same: name an exact version in the marketplace entry. A plugin enabled in se
 lock does not pin is `plugin.added`, so the first `check` after upgrading fails in a repository
 that already enables plugins, until `review` pins them.
 
+**What is reported, not pinned.** Three more kinds of outside content can be named in a committed
+file. Two hold a name or a URL and nothing to pin, and the third is a lockfile already, so `init`
+and `check` list them as information: they never change the exit code, and nothing about them is
+written to `mcp.lock`.
+
+| Client | File | What it names | Why it is not pinned |
+| --- | --- | --- | --- |
+| Zed | `.devcontainer/devcontainer.json`, `.devcontainer.json`, `.devcontainer/<folder>/devcontainer.json` | `customizations.zed.extensions`: extension ids | A name is all the file holds. Zed installs each at its latest version when it opens the container, and updates it when Zed starts |
+| Gemini CLI | `.gemini/agents/*.md` | A remote subagent: `agent_card_url` in the front matter | The card is fetched from the URL when Gemini CLI loads the agent. Only its host is reported; nothing is fetched |
+| `skills` CLI | `skills-lock.json` | The skills it installs into `.agents/skills/` | It is a lockfile already, with each skill's commit and content hash. `check` says how many skills it pins, and leaves it to that CLI |
+
+Each file is read as its client reads it (JSON with comments for a dev container config, YAML
+front matter for an agent), only if it is a regular file of at most 1 MB, and a symbolic link only
+while it stays in the repository. Names and hosts are printed with hidden and bidirectional
+characters made visible. `--json` carries the list as `outsideSources`
+([docs/lockfile.md](docs/lockfile.md#3-what-is-deliberately-not-pinned)), and the pull request
+comment lists it, collapsed, when it has something else to say.
+
+**The MCP servers a plugin brings.** Hashing a plugin pins *how* its servers are reached: the
+URL, or the launch line. It does not pin what they offer. A remote server can change its tools
+while its URL stays the same, and `npx -y some-server@latest` is the same line in the plugin while
+the package behind it changes. So `init`, `check` and `review` also start the servers a pinned
+plugin brings and pin their tools, as they do for the servers your configs define: same
+environment, timeouts, OAuth and credential refusals, same change kinds, and the same steering
+scan of their descriptions.
+
+- **Read from the plugin's files, as each client reads them.** Nothing new is downloaded. Claude
+  Code: `.mcp.json` and the `mcpServers` of `.claude-plugin/plugin.json`. Copilot CLI: its manifest's
+  `mcpServers`, `.mcp.json` and `.github/mcp.json`, else the marketplace entry. Codex: the
+  manifest's `mcpServers` instead of `.mcp.json`. Devin: `.mcp.json`, then its manifest's
+  `mcpServers`. An Agent Plugins plugin's root `mcp.json` for Copilot, Codex and Devin.
+- **Started: a remote server, or a stdio server that names nothing in the plugin** (`npx`, `uvx`,
+  `docker`, a binary on `PATH`). One that names `${CLAUDE_PLUGIN_ROOT}`, `${PLUGIN_ROOT}`,
+  `${CLAUDE_PLUGIN_DATA}`, `${PLUGIN_DATA}`, a relative `cwd` or a file in the plugin runs the
+  plugin's own code, which its files already pin. It is never started (that would mean writing the
+  plugin to disk and running it in CI), and is said as information, never as an unfinished audit.
+- **Its code is read as text instead.** The files such a definition runs, and the plugin files
+  those plainly load (a quoted relative path such as `"./tools.json"` or `"$here/server.mjs"`, one
+  level deep), get the steering scan a plugin's skills get, from the bytes already fetched for the
+  pin: nothing is downloaded again, written to disk or run. Its passages are listed with the
+  plugin's at `init`, and in `check` when the file changed, beside `plugin.code.changed`; they never
+  change the exit code and nothing of them reaches the lock. Every read is bounded (4 MB of one
+  file, 16 MB of one plugin's code, 20 passages kept per file, 16 files followed from one), and a
+  bound that stops a read is said with the file, as is a binary or compressed file, which is not
+  read. It sees text written plainly in the source, not text built at run time, encoded or
+  compressed.
+- **Not at a loopback, link-local or metadata address.** A plugin's server is at an address a third
+  party chose, so it is held to the rules a plugin's own download is: `localhost`, `127.0.0.1`,
+  `169.254.169.254`, `metadata.google.internal`, `[::ffff:a9fe:a9fe]` and the like are refused as
+  written, and a name is refused when the connection's own lookup resolves it to one, so a name
+  cannot resolve one way for the check and another for the connection. Such a server is not
+  connected to, and is not audited (exit 2) until it is agreed to in `unaudited` by how it is
+  reached. A server your own config defines is not held to this: you chose its address.
+- **`check` starts one only as a person approved it**: pinned in `mcp.lock`, from plugin files that
+  hash exactly as the lock's pin of the plugin does. A plugin update that changes a server's
+  definition is `plugin.code.changed`, and the server is reported as `not started` (exit 2), so a
+  new command never runs in CI, with CI's secrets, before anybody has read it. `init` and `review`,
+  which a person runs, start it.
+- **Keyed under the plugin**: `plugin:linear@codex:openai-curated › linear`, with `source.plugin`
+  naming the plugin. Drift reads as it does for any server:
+
+  ```
+    high   plugin:linear@acme-tools › linear › search_issues  tool.description.changed
+  ```
+
+  When the clients that enable a plugin read one server differently, each reading is pinned on its
+  own, keyed with the first client that reads it so: `… › linear (copilot)`.
+- **A server that needs a sign-in, a token or a setting** is handled as a configured server is:
+  `nulladrift login '<key>'`, CI variables or credential profiles named by its key, and otherwise
+  not audited (exit 2) unless agreed to in `unaudited`. A Claude Code plugin's install-time
+  settings, `${user_config.KEY}`, come from an environment variable the lock names, names only:
+
+  ```json
+  "policy": { "pluginUserConfig": { "plugin:alloydb@claude-plugins-official": { "project_id": "ALLOYDB_PROJECT" } } }
+  ```
+
+  The lock keeps the placeholder, never the value. A setting it names no variable for leaves the
+  server unaudited, and the report says which.
+- **Sent by `push` in lists of their own, and started there only as a person approved its plugin**
+  in the control plane (see [the hosted control plane](#the-hosted-control-plane)). **`policy export`
+  writes it, with its plugin,** into the client allowlists (see
+  [Enforce approvals on developer machines](#enforce-approvals-on-developer-machines)).
+
+**Version 4.** A lock that holds a server a plugin brings is written as `lockfileVersion: 4`, and
+`init` and `review` say it needs nulladrift 0.24.0 or later. CLIs 0.21.0 to 0.23.0 would read such
+a server as one a config defines, find no config that does and report it removed; they refuse
+version 4 with "Upgrade nulladrift" instead. A lock without one stays at 3 or 2, byte for byte.
+
 **Version 3.** A lock that pins a plugin is written as `lockfileVersion: 3`, and `init` and
 `review` say so the first time: "This lock pins plugins and needs nulladrift 0.21.0 or later.
 Raise the version your CI runs as well." An older CLI refuses a version 3 lock and says to
@@ -1004,8 +1147,9 @@ and `review` say that instead: 0.21.0 reads the lock, but not Devin's or Codex's
 in the repository's own marketplace needs 0.23.0 or later, and they say that: 0.22.0 reads the
 lock but does not pin those plugins, so its `check` reports them as `plugin.removed`. `push` sends
 plugins too, which control plane 0.8.0 or later records (see
-[the hosted control plane](#the-hosted-control-plane)). `policy export`, `run` and
-`deniedCapabilities` apply to MCP servers only.
+[the hosted control plane](#the-hosted-control-plane)). `run` and
+`deniedCapabilities` apply to MCP servers only; `deniedCapabilities` covers the servers a plugin
+brings. `policy export` writes plugins by the marketplace each comes from.
 
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:
@@ -1086,6 +1230,19 @@ has no plugins, so the control plane can tell a project whose last plugin was re
 taken by a collector that does not read plugins. A reading holds at most 500 plugins, and `push`
 refuses more before sending anything.
 
+**The servers plugins bring.** `push` reads no lock, so before it starts any server a plugin brings
+it asks the control plane which pin of the plugin a person stood behind: the plugin approved, or a
+change to it accepted. It starts a server only when the files its definition is read from hash as
+that pin's, so a plugin update cannot run a new command in CI before somebody has approved it. A
+plugin nobody has approved, one denied, one whose definition changed since, and one the control
+plane cannot answer for start nothing. An install-time setting (`${user_config.KEY}`) is filled from
+the build variable the organization's policy names for it (**Plugin settings** on the policy page),
+names only. Audited servers go in `pluginServers`, shaped as servers and named by their lock key;
+the rest in `unreachablePluginServers` with why, which the control plane counts under its
+`allowUnreachable` rule; ones that run a file in the plugin in `pluginCodeServers`, as information.
+None ever goes in `servers`. The three lists need control plane 0.10.0 or later: an older one drops
+them unread, and `push` exits 2 rather than pass an audit nobody recorded.
+
 ### Proving which build sent a reading
 
 A reading names its own ref and commit, so the collector token alone lets whoever holds it report
@@ -1118,7 +1275,7 @@ nulladrift:
       aud: nulladrift
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.23.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.24.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" push'
 ```
 

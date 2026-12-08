@@ -6,13 +6,16 @@ import { captureAll, unauditedToRecord } from "../audit";
 import { countRedacted } from "../lock/credentials";
 import { floatingDependenciesLine, floatingLine } from "../report/floating";
 import { redactedLine } from "../report/redacted";
+import { renderOutsideSources } from "../report/outside";
+import { scanOutsideSources } from "../outside/scan";
 import { undeclaredLine } from "../report/undeclared";
 import { newReaderNotice, writeLockfile, writtenReader } from "../lock/io";
-import { isMcpServer, isPlugin, type LockedPlugin } from "../lock/types";
+import { isMcpServer, isPlugin, isPluginServer, pluginOfServerKey, type LockedPlugin } from "../lock/types";
 import { PLUGIN_FILES } from "../plugins/capture";
 import { EXIT_CLEAN, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls, visibleLines } from "../lib/ui";
 import { maybeOfferTelemetry } from "./telemetry";
+import { codeReadLines } from "../report/plugin-code";
 import type { CommonOptions } from "./options";
 
 export interface InitOptions extends CommonOptions {
@@ -83,12 +86,16 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
   }
 
   const before = options.force ? await writtenReader(options.lockPath) : undefined;
+  // Read while the servers start, and never part of what is pinned: said beside it, as `check` says it.
+  const outside = scanOutsideSources(options.projectRoot);
   const result = await captureAll({
     projectRoot: options.projectRoot,
     configFiles: options.configFiles,
     timeoutMs: options.timeoutMs,
     provenance: options.provenance,
     userConfigs: options.userConfigs,
+    // A person is running this, and is about to approve what it pins: every plugin's servers start.
+    pluginServers: "all",
   });
 
   const allNames = Object.keys(result.lock.subjects);
@@ -105,6 +112,7 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
         dim("Nothing was written. `nulladrift check` needs a lockfile, so it will fail until a"),
         dim("config declaring at least one server exists."),
         "",
+        ...renderOutsideSources(await outside),
       ].join("\n"),
     );
     return EXIT_CLEAN;
@@ -146,7 +154,8 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     const entry = floatingDependencies.get(name);
     return entry ? [`      ${yellow(floatingDependenciesLine(entry))}`] : [];
   };
-  for (const name of names) {
+  const serverLines = (name: string): string[] => {
+    const lines: string[] = [];
     const subject = result.lock.subjects[name];
     const entry = isMcpServer(subject) ? subject : undefined;
     const counts = [
@@ -212,11 +221,19 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
       if (fields.length > 4) lines.push(`        ${dim(`+${fields.length - 4} more field(s)`)}`);
       lines.push(`        ${dim("A signal to read, not a verdict. It never fails a build.")}`);
     }
-  }
+    return lines;
+  };
 
+  // Configured servers first, then each plugin with the servers it brings under it.
+  for (const name of names.filter((candidate) => !isPluginServer(result.lock.subjects[candidate]))) lines.push(...serverLines(name));
   for (const name of pluginNames) {
     const entry = result.lock.subjects[name];
     if (isPlugin(entry)) lines.push(...describePluginPin(name, entry, result.pluginSignals[name] ?? {}, result.pluginGaps[name] ?? []));
+    for (const server of names.filter((candidate) => result.lock.subjects[candidate]?.source.plugin === name)) lines.push(...serverLines(server));
+    for (const code of result.pluginCodeServers.filter((candidate) => pluginOfServerKey(candidate.server) === name)) {
+      lines.push(`  ${dim("◦")} ${bold(visibleControls(code.server))}  ${dim("not started")}`, `      ${dim(visibleLines(code.reason, "      "))}`);
+      for (const line of codeReadLines(code)) lines.push(`      ${dim(visibleLines(line, "      "))}`);
+    }
   }
   // Named, and not installed by its client: nothing to pin, and said so, so nobody thinks it was.
   for (const note of result.pluginNotes) lines.push(dim(visibleControls(`  note: ${note}`)));
@@ -256,7 +273,14 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     lines.push(dim(visibleControls(`  note: "${shadow.name}" is defined in both ${shadow.keptFrom} and ${shadow.alsoIn}; kept the first.`)));
   }
 
-  const notice = pinnedSomething ? newReaderNotice(before, result.lock.subjects) : undefined;
+  /*
+   * At the moment of approving what is pinned, what is not: content the project names from outside
+   * the repository that the lock cannot hold, or that another lockfile already does.
+   */
+  const outsideLines = renderOutsideSources(await outside);
+  if (outsideLines.length > 0) lines.push("", ...outsideLines.slice(0, -1));
+
+  const notice = pinnedSomething ? newReaderNotice(before, result.lock.subjects, unaudited) : undefined;
   if (notice !== undefined) lines.push("", yellow(notice));
 
   lines.push(

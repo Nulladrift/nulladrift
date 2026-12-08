@@ -23,18 +23,15 @@ import type { DeclaredMarketplace, EnabledPlugin, PluginDiscovery } from "./sett
 import { hashTree, insidePath, MAX_PLUGIN_BYTES, MAX_PLUGIN_FILES, under, type TreeEntry } from "./tree";
 import type { LockClient } from "../lock/types";
 import { createHash } from "node:crypto";
+import { isObject, PLUGIN_CLIENTS, type PluginClient } from "./clients";
+import { readPluginCode, type CodeFile } from "./code";
+import { pluginCodeFiles } from "./servers";
+
+// Defined in `clients.ts`, so that reading server definitions needs nothing from this module; exported here as they always were.
+export { isObject, localSourcesAllowed, PLUGIN_CLIENTS, type PluginClient } from "./clients";
 
 /** Claude Code's clone timeout. */
 export const PLUGIN_FETCH_TIMEOUT_MS = 120_000;
-
-/**
- * Lets git read `file://` repositories and downloads go to `http://127.0.0.1`. For tests, which
- * must not reach the network, and nothing else: a lock that names a path on one machine is not a
- * lock anybody else can check. Set by the test suite, or by `NULLADRIFT_TEST_LOCAL_SOURCES=1`.
- */
-export function localSourcesAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env["NULLADRIFT_TEST_LOCAL_SOURCES"] === "1";
-}
 
 /**
  * Marketplaces a client knows without being told, each confirmed from the client's own docs:
@@ -58,6 +55,24 @@ const MARKETPLACE_FILES: Record<string, readonly string[]> = {
 
 /** Where each client looks for a plugin's own manifest, for its `version`. */
 export const MANIFEST_FILES = [".claude-plugin/plugin.json", "plugin.json", ".plugin/plugin.json", ".github/plugin/plugin.json"];
+
+/**
+ * What the MCP servers a pinned plugin brings are read from: the plugin's files as this run hashed
+ * them, the text kept of its JSON files, its marketplace entry, and the clients that enable it.
+ * Nothing new is fetched for them, and nothing is written to disk.
+ */
+export interface PluginDefinitionFiles {
+  clients: PluginClient[];
+  /** Every file the pin holds, by path, with its hash: what `check` compares with the lock's pin. */
+  files: Readonly<Record<string, string>>;
+  texts: Readonly<Record<string, string>>;
+  /** JSON files whose text was not kept, being too large; see `hashTree`. */
+  textsNotKept: readonly string[];
+  /** The marketplace's entry for the plugin, where it has one. */
+  entry?: Readonly<Record<string, unknown>>;
+  /** The files its servers run, read as text when the pin was sealed, by path (`code.ts`). */
+  code?: Readonly<Record<string, CodeFile>>;
+}
 
 export interface PluginFailure {
   key: string;
@@ -84,10 +99,12 @@ export interface ReaderResult {
   filesRead: string[];
   /** Said beside the verdict and never part of it: something named that the client does not install, so nothing was pinned. */
   notes: string[];
+  /** For each pinned plugin, what its MCP servers are read from. */
+  definitions: Record<string, PluginDefinitionFiles>;
 }
 
 export function emptyReaderResult(): ReaderResult {
-  return { subjects: {}, failures: [], signals: {}, gaps: {}, problems: [], filesRead: [], notes: [] };
+  return { subjects: {}, failures: [], signals: {}, gaps: {}, problems: [], filesRead: [], notes: [], definitions: {} };
 }
 
 /** What every fetch in one run shares. */
@@ -106,10 +123,6 @@ export class Unpinned extends Error {
   ) {
     super(reason);
   }
-}
-
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export const str = (value: unknown): string | undefined => (typeof value === "string" && value.length > 0 ? value : undefined);
@@ -585,10 +598,16 @@ export interface Sealed {
   entry: LockedPlugin;
   signals: Record<string, SteeringSignal[]>;
   gaps: string[];
-  /** The text of the plugin's manifests, for a reader that needs more from them than the version. */
+  /** The text of the plugin's manifests and JSON files, for a reader that needs more from them than the version. */
   texts: Record<string, string>;
+  /** JSON files whose text was not kept; see `hashTree`. */
+  textsNotKept: string[];
+  /** The marketplace's entry for the plugin, where it has one. */
+  marketplaceEntry?: Record<string, unknown>;
   /** Every path the pin holds. */
   paths: ReadonlySet<string>;
+  /** The files its own servers run, and those they plainly load, read as text for the steering scan. */
+  code: Record<string, CodeFile>;
 }
 
 /** Hashes a fetched plugin's files and writes its pin. The same for every client from here on. */
@@ -613,6 +632,13 @@ export async function sealPlugin(parts: PinParts): Promise<Sealed> {
   const gaps = [...hashed.gaps];
   if (entry !== undefined && typeof entry["headersHelper"] === "string") gaps.push("its marketplace entry sets a headersHelper command, which is never run here");
   const version = versionOf(hashed.texts, entry ?? {}, parts.manifests);
+  /*
+   * The files a server of the plugin runs, as any client reads its definitions, read as text from
+   * the bytes just hashed: nothing is fetched again, written or run (`code.ts`). Here, because the
+   * bytes are at hand only until the pin is sealed.
+   */
+  const run = pluginCodeFiles({ clients: [], files: hashed.files, texts: hashed.texts, textsNotKept: hashed.textsNotKept, ...(entry !== undefined ? { entry } : {}) });
+  const code = run.length > 0 ? await readPluginCode(parts.fetched.entries, hashed.files, run) : {};
   const pinned: LockedPlugin = {
     kind: "plugin",
     source: parts.source,
@@ -622,7 +648,16 @@ export async function sealPlugin(parts: PinParts): Promise<Sealed> {
     files: sorted,
     digest: "",
   };
-  return { entry: reseal(pinned), signals: hashed.signals, gaps, texts: hashed.texts, paths: new Set(Object.keys(sorted)) };
+  return {
+    entry: reseal(pinned),
+    signals: hashed.signals,
+    gaps,
+    texts: hashed.texts,
+    textsNotKept: hashed.textsNotKept,
+    ...(entry !== undefined ? { marketplaceEntry: entry } : {}),
+    paths: new Set(Object.keys(sorted)),
+    code,
+  };
 }
 
 /** A plugin enabled in `.claude/settings.json` or `.github/copilot/settings.json`, through its marketplace. */
@@ -664,11 +699,44 @@ export function failureOf(key: string, error: unknown): PluginFailure {
   return { key, reason: unpinned.message, ...(unpinned.whence ? { whence: unpinned.whence } : {}) };
 }
 
-/** Records a sealed pin in a reader's result. */
-export function record(result: ReaderResult, key: string, sealed: Pick<Sealed, "entry" | "signals" | "gaps">): void {
+/**
+ * Records a sealed pin in a reader's result, with what its MCP servers are read from when the
+ * clients that enable it are given.
+ */
+export function record(
+  result: ReaderResult,
+  key: string,
+  sealed: Pick<Sealed, "entry" | "signals" | "gaps"> & Partial<Pick<Sealed, "texts" | "textsNotKept" | "marketplaceEntry" | "code">>,
+  clients?: readonly PluginClient[],
+): void {
   Object.defineProperty(result.subjects, key, { value: sealed.entry, enumerable: true, writable: true, configurable: true });
   if (Object.keys(sealed.signals).length > 0) Object.defineProperty(result.signals, key, { value: sealed.signals, enumerable: true, writable: true, configurable: true });
   if (sealed.gaps.length > 0) Object.defineProperty(result.gaps, key, { value: sealed.gaps, enumerable: true, writable: true, configurable: true });
+  if (clients !== undefined && clients.length > 0) {
+    const definitions: PluginDefinitionFiles = {
+      clients: [...clients],
+      files: sealed.entry.files,
+      texts: sealed.texts ?? {},
+      textsNotKept: sealed.textsNotKept ?? [],
+      ...(sealed.marketplaceEntry !== undefined ? { entry: sealed.marketplaceEntry } : {}),
+      ...(sealed.code !== undefined && Object.keys(sealed.code).length > 0 ? { code: sealed.code } : {}),
+    };
+    Object.defineProperty(result.definitions, key, { value: definitions, enumerable: true, writable: true, configurable: true });
+  }
+}
+
+/**
+ * The clients that enable a plugin the settings files name. `.claude/settings.json` is read by
+ * Claude Code and by Copilot CLI, which reads both files and merges them; `.github/copilot/settings.json`
+ * by Copilot alone.
+ */
+export function settingsClients(files: readonly string[]): PluginClient[] {
+  const clients = new Set<PluginClient>();
+  for (const file of files) {
+    if (file === ".claude/settings.json") clients.add("claude-code").add("copilot");
+    else clients.add("copilot");
+  }
+  return PLUGIN_CLIENTS.filter((client) => clients.has(client));
 }
 
 /** Every plugin `.claude/settings.json` and `.github/copilot/settings.json` enable, pinned or reported. */
@@ -678,7 +746,7 @@ export async function pinSettingsPlugins(discovery: PluginDiscovery, fetches: Fe
   result.filesRead.push(...discovery.filesRead);
   for (const plugin of discovery.enabled) {
     try {
-      record(result, plugin.key, await pinOne(plugin, discovery, fetches, options));
+      record(result, plugin.key, await pinOne(plugin, discovery, fetches, options), settingsClients(plugin.files));
     } catch (error) {
       result.failures.push(failureOf(plugin.key, error));
     }

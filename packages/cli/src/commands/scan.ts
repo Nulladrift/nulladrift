@@ -23,7 +23,7 @@ import { VERSION } from "../lib/version";
 import { lockTransport } from "../lock/build";
 import { readLockfile } from "../lock/io";
 import type { LockedTransport } from "../lock/types";
-import { mcpServers } from "../lock/types";
+import { isPluginServerKey, mcpServers } from "../lock/types";
 
 export interface ScanOptions {
   projectRoot: string;
@@ -67,8 +67,10 @@ export async function scanServers(options: Omit<ScanOptions, "format">): Promise
     approvedByKey.set(key, [...(approvedByKey.get(key) ?? []), name]);
   };
   // MCP servers only: a plugin is not started from any client's MCP config, so nothing here can match one.
-  for (const [name, subject] of mcpServers(lock)) approve(name, subject.transport);
-  for (const [name, agreed] of Object.entries(lock.unaudited ?? {})) approve(name, agreed.transport);
+  // Nor a server a plugin brings: it is approved for its plugin, not as a server configured on its own. `policy export`
+  // writes its command or URL only because a client's allowlist cannot say which plugin a server came with.
+  for (const [name, subject] of mcpServers(lock)) if (subject.source.plugin === undefined) approve(name, subject.transport);
+  for (const [name, agreed] of Object.entries(lock.unaudited ?? {})) if (!isPluginServerKey(name)) approve(name, agreed.transport);
 
   // Every location, user files included: they are what this command is for.
   const discovery = await discoverServers(options.projectRoot, options.configFiles, { userConfigs: true });

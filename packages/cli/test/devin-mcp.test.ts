@@ -116,9 +116,9 @@ describe("Devin's project file, .devin/mcp_config.json, read by default", () => 
     expect(transport && "oauth" in transport ? transport.oauth : undefined).toBeUndefined();
   });
 
-  it("writes a Devin server to the lock as generic, the name the Devin plugin reader's client is read as", () => {
-    expect(buildLockedServer(servers["devin-http"]!, surface()).source).toEqual({ client: "generic", file: ".devin/mcp_config.json", scope: "project" });
-    expect(lockClient("devin")).toBe("generic");
+  it("writes a Devin server to the lock as devin, the name a Devin plugin is written with too", () => {
+    expect(buildLockedServer(servers["devin-http"]!, surface()).source).toEqual({ client: "devin", file: ".devin/mcp_config.json", scope: "project" });
+    expect(lockClient("devin")).toBe("devin");
   });
 });
 
@@ -331,7 +331,7 @@ describe("init with only .devin/mcp_config.json", () => {
   }
 
   it(
-    "pins its servers with no flags, as generic, with the file that says they are Devin's",
+    "pins its servers with no flags, under Devin's name",
     async () => {
       const root = await temporary("nulladrift-devin-init-");
       await mkdir(join(root, ".devin"), { recursive: true });
@@ -343,7 +343,7 @@ describe("init with only .devin/mcp_config.json", () => {
       const { result: code } = await withEnv({ HOME: join(root, "home") }, () => quietly(() => runInit(options(root))));
       expect(code).toBe(EXIT_CLEAN);
       const lock = await readLockfile(join(root, "mcp.lock"));
-      expect(serverIn(lock, "wire")?.source).toEqual({ client: "generic", file: ".devin/mcp_config.json", scope: "project" });
+      expect(serverIn(lock, "wire")?.source).toEqual({ client: "devin", file: ".devin/mcp_config.json", scope: "project" });
       expect(serverIn(lock, "wire")?.tools?.length).toBeGreaterThan(0);
     },
     60_000,

@@ -4,8 +4,9 @@
  * and with only the placeholders its client fills. Fixtures are under `fixtures/clients/`, one per
  * client and scope.
  *
- * And the lock: a server from one of them is written as `generic`, because CLI 0.20.1 and control
- * planes up to 0.6.3 refuse any other new name, while this version reads any name.
+ * And the lock: a server from one of them, or from Devin, is written under its client's own name,
+ * which CLI 0.21.0 and control plane 0.7.0 read; 0.21.0 to 0.23.0 wrote it as `generic`. A name this
+ * version does not know is still read, as `generic`.
  */
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
@@ -35,7 +36,7 @@ import type { ConfiguredServer } from "../src/config/types";
 import { EXIT_CLEAN } from "../src/lib/exit";
 import { buildLockedServer, lockTransport } from "../src/lock/build";
 import { readLockfile, serializeLockfile } from "../src/lock/io";
-import { lockClient, type ClientKind } from "../src/lock/types";
+import { LOCK_CLIENTS, lockClient, type ClientKind } from "../src/lock/types";
 import { configured, lockWith, stdio, surface, serverIn } from "./helpers";
 
 const FIXTURES = fileURLToPath(new URL("./fixtures/clients/", import.meta.url));
@@ -511,7 +512,7 @@ describe("where each client's user file is", () => {
   });
 });
 
-describe("the lock and a new client", () => {
+describe("the lock and each client", () => {
   let validate: (data: unknown) => boolean;
   beforeAll(async () => {
     const ajv = new Ajv2020({ allErrors: true, strict: false });
@@ -521,34 +522,83 @@ describe("the lock and a new client", () => {
     validate = (data) => compiled(data) as boolean;
   });
 
-  it("writes a new client's server as generic, with the file that says which client it was", () => {
+  // One file per client added since 0.20.1, in its own format: Devin's from its own fixtures.
+  const FILES: Array<[ClientKind, string]> = [
+    ["zed", join(PROJECT, ".zed", "settings.json")],
+    ["codex", join(PROJECT, ".codex", "config.toml")],
+    ["gemini-cli", join(PROJECT, ".gemini", "settings.json")],
+    ["roo-code", join(PROJECT, ".roo", "mcp.json")],
+    ["kiro", join(PROJECT, ".kiro", "settings", "mcp.json")],
+    ["amazon-q", join(PROJECT, ".amazonq", "mcp.json")],
+    ["cline", join(HOME, ".cline", "data", "settings", "cline_mcp_settings.json")],
+    ["devin", fileURLToPath(new URL("./fixtures/devin/project/.devin/mcp_config.json", import.meta.url))],
+  ];
+
+  for (const [client, fixture] of FILES) {
+    it(`${client}: writes its servers under the client's own name, and reads the lock back as written`, async () => {
+      const { discovery } = await discoverOne(client, await readFile(fixture, "utf8"));
+      const server = discovery.servers[0]!;
+      expect(server.source.client).toBe(client);
+      const locked = buildLockedServer(server, surface());
+      expect(locked.source).toEqual({ ...server.source, client });
+
+      const dir = await temporary("nulladrift-lock-");
+      const text = serializeLockfile(lockWith({ [server.name]: { config: server, surface: surface() } }));
+      expect(text).toContain(`"client": ${JSON.stringify(client)}`);
+      expect(validate(JSON.parse(text))).toBe(true);
+      await writeFile(join(dir, "mcp.lock"), text, "utf8");
+      const lock = await readLockfile(join(dir, "mcp.lock"));
+      expect(serverIn(lock, server.name)?.source.client).toBe(client);
+      expect(lockClient(serverIn(lock, server.name)!.source.client)).toBe(client);
+      // Version 2, as before: a client's name is not a new subject or field.
+      expect(lock.lockfileVersion).toBe(2);
+    });
+  }
+
+  it("keeps the file that says which client it was, and leaves the digest alone", () => {
     const zed: ConfiguredServer = { ...configured("docs", stdio()), source: { client: "zed", file: ".zed/settings.json", scope: "project" } };
-    expect(buildLockedServer(zed, surface()).source).toEqual({ client: "generic", file: ".zed/settings.json", scope: "project" });
-    const codex: ConfiguredServer = { ...configured("docs", stdio()), source: { client: "codex", file: "~/.codex/config.toml", scope: "user" } };
-    expect(buildLockedServer(codex, surface()).source).toEqual({ client: "generic", file: "~/.codex/config.toml", scope: "user" });
-    // The names 0.20.1 knows are written as they always were.
+    expect(buildLockedServer(zed, surface()).source).toEqual({ client: "zed", file: ".zed/settings.json", scope: "project" });
     const vscode: ConfiguredServer = { ...configured("docs", stdio()), source: { client: "vscode", file: ".vscode/mcp.json" } };
     expect(buildLockedServer(vscode, surface()).source.client).toBe("vscode");
-    // Outside the digest, as `source` always was: the same server from another client's file is the same server.
+    // Outside the digest, as `source` always was: the same server from another client's file, or a lock 0.23.0 wrote as `generic`, is the same server.
     expect(buildLockedServer(zed, surface()).digest).toBe(buildLockedServer(vscode, surface()).digest);
+    const generic: ConfiguredServer = { ...zed, source: { ...zed.source, client: "generic" } };
+    expect(buildLockedServer(zed, surface()).digest).toBe(buildLockedServer(generic, surface()).digest);
+  });
+
+  it("lists in the JSON Schema every name it writes", async () => {
+    const schema = JSON.parse(await readFile(fileURLToPath(new URL("../../../schema/mcp.lock.schema.json", import.meta.url)), "utf8")) as {
+      $defs: { server: { properties: { source: { properties: { client: { anyOf: Array<{ enum?: string[] }> } } } } } };
+    };
+    expect(schema.$defs.server.properties.source.properties.client.anyOf[0]?.enum).toEqual([...LOCK_CLIENTS]);
   });
 
   it("reads a lock whose source.client names a client it does not know, and treats it as generic", async () => {
     const dir = await temporary("nulladrift-lock-");
-    const text = serializeLockfile(lockWith({ docs: { surface: surface() } })).replace('"client": "claude-code"', '"client": "zed"');
-    expect(text).toContain('"client": "zed"');
+    const text = serializeLockfile(lockWith({ docs: { surface: surface() } })).replace('"client": "claude-code"', '"client": "something-new"');
+    expect(text).toContain('"client": "something-new"');
     await writeFile(join(dir, "mcp.lock"), text, "utf8");
     const lock = await readLockfile(join(dir, "mcp.lock"));
-    expect(serverIn(lock, "docs")?.source.client).toBe("zed");
+    expect(serverIn(lock, "docs")?.source.client).toBe("something-new");
     expect(lockClient(serverIn(lock, "docs")!.source.client)).toBe("generic");
     expect(validate(JSON.parse(text))).toBe(true);
     // The JSON Schema still lists the names written today, and takes them.
     expect(validate(JSON.parse(serializeLockfile(lockWith({ docs: { surface: surface() } }))))).toBe(true);
   });
 
+  it("reads a lock 0.21.0 to 0.23.0 wrote, with a new client's server as generic, as it was written", async () => {
+    const dir = await temporary("nulladrift-lock-");
+    const zed: ConfiguredServer = { ...configured("docs", stdio()), source: { client: "zed", file: ".zed/settings.json", scope: "project" } };
+    const text = serializeLockfile(lockWith({ docs: { config: zed, surface: surface() } })).replace('"client": "zed"', '"client": "generic"');
+    expect(text).toContain('"client": "generic"');
+    await writeFile(join(dir, "mcp.lock"), text, "utf8");
+    expect(serverIn(await readLockfile(join(dir, "mcp.lock")), "docs")?.source).toEqual({ client: "generic", file: ".zed/settings.json", scope: "project" });
+  });
+
   it("maps only names outside the list", () => {
-    for (const name of ["claude-code", "claude-desktop", "vscode", "cursor", "copilot", "windsurf", "generic", "manual"]) expect(lockClient(name)).toBe(name);
-    for (const name of ["zed", "codex", "gemini-cli", "roo-code", "kiro", "amazon-q", "cline", "something-new", ""]) expect(lockClient(name)).toBe("generic");
+    for (const name of LOCK_CLIENTS) expect(lockClient(name)).toBe(name);
+    for (const name of ["zed", "codex", "gemini-cli", "roo-code", "kiro", "amazon-q", "cline", "devin"]) expect(lockClient(name)).toBe(name);
+    for (const name of ["something-new", "jetbrains", "Zed", ""]) expect(lockClient(name)).toBe("generic");
   });
 });
 
@@ -575,7 +625,7 @@ describe("init and push with only a new client's file", () => {
   }
 
   it(
-    "pins the servers in .zed/settings.json and .codex/config.toml with no flags, as generic",
+    "pins the servers in .zed/settings.json and .codex/config.toml with no flags, under the client's own name",
     async () => {
       for (const [file, text] of [
         [".zed/settings.json", `// Zed\n{ "context_servers": { "wire": { "command": ${JSON.stringify(process.execPath)}, "args": [${JSON.stringify(SERVER)}], }, }, }`],
@@ -587,7 +637,7 @@ describe("init and push with only a new client's file", () => {
         const code = await withEnv({ HOME: join(root, "home") }, () => quietly(() => runInit(options(root))));
         expect(code).toBe(EXIT_CLEAN);
         const lock = await readLockfile(join(root, "mcp.lock"));
-        expect(serverIn(lock, "wire")?.source).toEqual({ client: "generic", file, scope: "project" });
+        expect(serverIn(lock, "wire")?.source).toEqual({ client: file.startsWith(".zed") ? "zed" : "codex", file, scope: "project" });
         expect(serverIn(lock, "wire")?.tools?.length).toBeGreaterThan(0);
       }
     },
@@ -613,7 +663,7 @@ describe("init and push with only a new client's file", () => {
     afterAll(() => new Promise<void>((done) => server.close(() => done())));
 
     it(
-      "sends a Zed server as generic, which control planes up to 0.6.3 accept",
+      "sends a Zed server as zed, which control planes from 0.7.0 accept",
       async () => {
         const root = await temporary("nulladrift-push-");
         await mkdir(join(root, ".zed"), { recursive: true });
@@ -622,7 +672,7 @@ describe("init and push with only a new client's file", () => {
           quietly(() => runPush({ ...options(root), apiUrl: origin, token: "ndft_test", project: "web" })),
         );
         const sent = JSON.parse(bodies.at(-1)!) as { servers: Array<{ client: string; sourceFile: string }> };
-        expect(sent.servers.map((entry) => [entry.client, entry.sourceFile])).toEqual([["generic", ".zed/settings.json"]]);
+        expect(sent.servers.map((entry) => [entry.client, entry.sourceFile])).toEqual([["zed", ".zed/settings.json"]]);
       },
       30_000,
     );

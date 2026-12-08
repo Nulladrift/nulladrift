@@ -1,8 +1,10 @@
 import type { CapabilityViolation, ServerSteering } from "@nulladrift/core";
 import type { Change } from "../diff/types";
 import type { InstructionScan } from "../instructions/scan";
+import type { OutsideSources } from "../outside/scan";
 import type { FloatingRequest } from "../lock/provenance";
 import type { UndeclaredServer } from "./undeclared";
+import type { PluginCodeServer } from "../plugins/code";
 
 /**
  * A server whose configuration names a registry package with no exact version. `floating` in
@@ -50,6 +52,11 @@ export interface Unreachable {
    * not be read. Absent for a server. `push` sends these in `unreachablePlugins`, not `unreachable`.
    */
   subject?: "plugin";
+  /**
+   * A server a plugin brings that `check` read and did not start, because the lock has not approved
+   * the definition it would start: new, or changed upstream since. `review` starts it.
+   */
+  notStarted?: true;
 }
 
 /** Which of the three it was, in words, wherever a reader is told: the next step differs for each. */
@@ -105,6 +112,13 @@ export interface AuditReport {
    */
   instructionFiles?: InstructionScan;
   /**
+   * Content from outside the repository that the project's committed files name and the lock does
+   * not pin: Zed's dev container extensions, Gemini CLI's remote subagents, and a `skills-lock.json`
+   * (a lockfile of its own, counted and left alone). Never affects the exit code, and never written
+   * to the lock.
+   */
+  outsideSources?: OutsideSources;
+  /**
    * Servers read, but not in full, and why. Fails the audit (exit 2) unless `--allow-partial`,
    * since a clean comparison against part of a surface says nothing about the rest of it.
    */
@@ -122,6 +136,12 @@ export interface AuditReport {
    * of the plugin, a command never run. Never affects the exit code.
    */
   pluginGaps?: Record<string, string[]>;
+  /**
+   * Servers a plugin brings that run code from the plugin, with why: never started, since the
+   * plugin's files pin that code. With how that code was read as text for passages to the model,
+   * which are listed with the plugin's steering. Information only; never affects the exit code.
+   */
+  pluginCodeServers?: PluginCodeServer[];
   lockPath: string;
   /**
    * The project the audit ran in. SARIF locations have to be expressed relative to it: GitHub
