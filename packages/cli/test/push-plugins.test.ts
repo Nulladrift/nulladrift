@@ -254,7 +254,7 @@ describe("push with plugins", () => {
       const raw = sent() as unknown as Record<string, unknown>;
       expect(raw["plugins"]).toEqual([]);
       expect(raw["unreachablePlugins"]).toEqual([]);
-      // The servers' half, in the order and the bytes it was sent before plugins were, then the two lists.
+      // The servers' half, in the order and the bytes it was sent before plugins were, then the two lists, then the three of plugins' servers.
       const serversHalf = JSON.stringify({
         project: raw["project"],
         ref: raw["ref"],
@@ -264,7 +264,7 @@ describe("push with plugins", () => {
         servers: raw["servers"],
         unreachable: raw["unreachable"],
       });
-      expect(received[0]!.body).toBe(`${serversHalf.slice(0, -1)},"plugins":[],"unreachablePlugins":[]}`);
+      expect(received[0]!.body).toBe(`${serversHalf.slice(0, -1)},"plugins":[],"unreachablePlugins":[],"pluginServers":[],"unreachablePluginServers":[],"pluginCodeServers":[]}`);
       expect(run.stdout).toContain("· web · 1 server(s) · reading");
       expect(run.stderr).not.toContain("does not record plugins");
     },

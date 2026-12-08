@@ -8,7 +8,8 @@
  */
 import { createHash } from "node:crypto";
 import { redactIssuerFormats } from "@nulladrift/core";
-import { captureAll } from "../audit";
+import { z } from "zod";
+import { captureAll, type PluginPins } from "../audit";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, green, red, visibleControls, yellow } from "../lib/ui";
 import { describeRefusal } from "../report/push-error";
@@ -18,7 +19,8 @@ import { isPluginName } from "../report/subjects";
 import { acquireBuildToken, acquireReadingToken, BUILD_TOKEN_HEADER, READING_TOKEN_HEADER, readingAudience, readingAudienceBase } from "../lib/build-token";
 import { VERSION } from "../lib/version";
 import { readingOrigin } from "../lib/origin";
-import { isPluginServerKey, lockClient, mcpServers, plugins as lockedPlugins } from "../lock/types";
+import { isPluginServerKey, lockClient, mcpServers, plugins as lockedPlugins, type LockedPlugin } from "../lock/types";
+import { pluginSettingsSchema } from "../lock/schema";
 import { boundReason } from "../mcp/types";
 import type { CommonOptions } from "./options";
 
@@ -63,7 +65,36 @@ interface IngestResponseBody {
    * which drops `plugins` and `unreachablePlugins` unread.
    */
   plugins?: { recorded: number };
+  /**
+   * How many of the servers the reading's plugins bring were recorded. Absent from a control plane
+   * before 0.10.0, which drops the three lists unread.
+   */
+  pluginServers?: { recorded: number };
 }
+
+/*
+ * What a control plane answers when asked which pin of each plugin to start its servers against
+ * (`POST /api/v1/ingest/plugin-pins`). Read as strictly as the lock reads a plugin's files and its
+ * settings: this decides what runs here, so an answer that does not hold together starts nothing.
+ */
+const SHA256 = /^sha256:[0-9a-f]{64}$/;
+const pinsAnswer = z.object({
+  plugins: z.record(
+    z.string(),
+    z.object({
+      files: z.record(z.string(), z.string().regex(SHA256)).nullable(),
+      held: z.enum(["unknown", "pending", "denied"]).optional(),
+      userConfig: z.unknown().optional(),
+    }),
+  ),
+});
+
+/** Why a plugin has no pin to start against, in the words the reading and the job log carry. */
+const HELD: Record<"unknown" | "pending" | "denied", string> = {
+  unknown: "it has not seen the plugin",
+  pending: "nobody has approved the plugin or accepted a change to it",
+  denied: "the plugin is denied",
+};
 
 /*
  * A control plane's limits on a reading's plugins, checked here so that a project past them is
@@ -71,11 +102,68 @@ interface IngestResponseBody {
  */
 const MAX_PLUGINS = 500;
 const MAX_PLUGIN_KEY = 300;
+/** `<plugin key> › <server>`, and a file of definitions named the same way: up to 300, 3 and 128, with a client after. */
+const MAX_PLUGIN_SERVER_KEY = 500;
 const MAX_PLUGIN_REASON = 2_000;
 
 /** Said for a control plane that answers as one from before plugins. */
 const PLUGINS_NOT_RECORDED = "this control plane does not record plugins yet";
 const PLUGINS_NEED = "That needs control plane 0.8.0 or later.";
+const PLUGIN_SERVERS_NEED = "That needs control plane 0.10.0 or later.";
+
+/**
+ * Which pin of each plugin a person stood behind, from the control plane, as `captureAll` takes it.
+ * Sent the plugin entries the reading will carry; nothing is recorded by asking. A plugin the answer
+ * leaves out, or whose files do not read as a pin, starts none of its servers.
+ */
+async function askForPins(
+  apiUrl: string,
+  token: string,
+  project: string,
+  plugins: Readonly<Record<string, LockedPlugin>>,
+  timeoutMs: number,
+  notes: string[],
+): Promise<PluginPins> {
+  const response = await fetch(`${apiUrl}/api/v1/ingest/plugin-pins`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      project,
+      plugins: Object.entries(plugins).map(([name, entry]) => ({ name, client: lockClient(entry.source.client), sourceFile: entry.source.file, digest: entry.digest, surface: entry })),
+    }),
+    // A redirect would carry the token wherever it points, as for the reading.
+    redirect: "error",
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!response.ok) {
+    throw new Error(
+      response.status === 404 ? `it answered 404, as a control plane before plugins' servers does. ${PLUGIN_SERVERS_NEED}` : describeRefusal(response.status, await response.text()).text,
+    );
+  }
+  const parsed = pinsAnswer.safeParse(await response.json().catch(() => undefined));
+  if (!parsed.success) throw new Error("its answer did not say which pin of each plugin to start against");
+
+  const pins: PluginPins = { previous: { lockfileVersion: 3, subjects: {} }, pluginUserConfig: {}, held: {} };
+  for (const [name, entry] of Object.entries(plugins)) {
+    const pin = Object.hasOwn(parsed.data.plugins, name) ? parsed.data.plugins[name] : undefined;
+    if (pin === undefined) {
+      pins.held[name] = "it did not answer for this plugin";
+      continue;
+    }
+    if (pin.userConfig !== undefined) {
+      const settings = pluginSettingsSchema.safeParse(pin.userConfig);
+      if (settings.success) Object.defineProperty(pins.pluginUserConfig, name, { value: settings.data, enumerable: true });
+      else notes.push(`the control plane's settings for ${name} are not names of environment variables, so they were not used`);
+    }
+    if (pin.files === null) {
+      pins.held[name] = pin.held ? HELD[pin.held] : "it has no pin of it";
+      continue;
+    }
+    // The plugin as pinned now, with the files of the pin a person stood behind: what each definition is compared with.
+    Object.defineProperty(pins.previous.subjects, name, { value: { ...entry, files: pin.files }, enumerable: true });
+  }
+  return pins;
+}
 
 /**
  * Why a plugin could not be pinned, as the reading carries it. The reason can quote an address from
@@ -201,6 +289,13 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     process.stderr.write(`${yellow("note:")} --token is visible to other processes on this machine; prefer NULLADRIFT_TOKEN.\n`);
   }
 
+  /*
+   * The project the pins are asked for: the reading's own, worked out as the reading works it out.
+   * Its bounds are checked below, before anything is sent; a name the control plane refuses here
+   * only means no plugin's server starts.
+   */
+  const asked = readingOrigin(options.projectRoot, { project: options.project, ref: options.ref, commit: options.commit });
+  const pinNotes: string[] = [];
   const result = await captureAll({
     projectRoot: options.projectRoot,
     configFiles: options.configFiles,
@@ -215,12 +310,17 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
      */
     plugins: true,
     /*
-     * The servers a plugin brings are not sent in this phase (DESIGN-PLUGIN-SERVERS.md, decision 6):
-     * the control plane would take one for an ordinary server and put it in client allowlists. So
-     * they are not started either, which is also one less thing a CI step with a token runs.
+     * The servers a plugin brings (DESIGN-PLUGIN-SERVERS-APP.md, decision 8). `push` reads no lock,
+     * so it asks the control plane which pin of each plugin a person stood behind, and starts a
+     * server only when the files its definition is read from hash as that pin's: a plugin update
+     * cannot run a new command in CI, with CI's environment, before a person has approved it. A
+     * plugin nobody approved, one that changed since, and one the control plane cannot answer for
+     * start nothing, and their servers are sent as not audited.
      */
-    pluginServers: "none",
+    pluginServers: "control-plane",
+    pluginPins: (plugins) => askForPins(apiUrl, token, asked.project, plugins, options.timeoutMs, pinNotes),
   });
+  for (const note of pinNotes) process.stderr.write(`${yellow("note:")} ${visibleControls(note)}\n`);
   // What is sent is the locked transport, so a credential left out of the lock is left out of the reading too.
   for (const note of redactedNotes(result.lock)) process.stderr.write(`${yellow("note:")} ${note}\n`);
   // Said whatever the control plane decides: the verdict is its call, and this is advice about the config, not a finding.
@@ -244,12 +344,16 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    *
    * A plugin counts, pinned or not: a reading of plugins alone is a reading.
    */
-  // Configured servers only: a plugin's server is never sent in this phase, even from a capture that read one.
+  // Configured servers only: a plugin's server goes in a list of its own, never in `servers`, where it would be taken for one the project configured.
   const pinnedServers = mcpServers(result.lock).filter(([, entry]) => entry.source.plugin === undefined);
   const serverFailures = result.unreachable.filter((failure) => failure.subject !== "plugin" && !isPluginServerKey(failure.server));
+  const pinnedPluginServers = mcpServers(result.lock).filter(([, entry]) => entry.source.plugin !== undefined);
+  // Every plugin's server read and not audited, and every file of definitions that could not be read, by `<plugin key> › …`.
+  const pluginServerFailures = result.unreachable.filter((failure) => failure.subject !== "plugin" && isPluginServerKey(failure.server));
   const pinnedPlugins = lockedPlugins(result.lock);
   // A plugin that could not be pinned, by its key, or a settings file read for plugins that could not be read, by its path.
   const pluginFailures = result.unreachable.filter((failure) => failure.subject === "plugin");
+  // A plugin's server never comes without its plugin, so the plugins' lists are enough to say there is something to send.
   if (pinnedServers.length === 0 && serverFailures.length === 0 && pinnedPlugins.length === 0 && pluginFailures.length === 0) {
     const read = [...new Set([...result.discovery.filesRead, ...(result.plugins?.filesRead ?? [])])];
     const looked = read.length > 0 ? read.join(", ") : "no client config files exist for this project";
@@ -288,6 +392,32 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    */
   const unreachablePlugins = pluginFailures.map((failure) => ({ plugin: cutLabel(failure.server, MAX_PLUGIN_KEY), reason: sentPluginReason(failure.reason) }));
   /*
+   * The servers plugins bring, in three lists of their own: the audited ones shaped as servers, by
+   * their lock key with `source.plugin` in the surface; the ones not audited, with why, never the
+   * server's stderr; and the ones that run a file in the plugin, which are never started.
+   */
+  const pluginServers = pinnedPluginServers.map(([name, entry]) => ({
+    name,
+    transport: entry.transport.type,
+    protocolEra: entry.protocol.era,
+    protocolVersion: entry.protocol.version,
+    client: lockClient(entry.source.client),
+    sourceFile: cutLabel(entry.source.file, MAX_PLUGIN_SERVER_KEY),
+    serverInfo: entry.serverInfo,
+    digest: entry.digest,
+    toolCount: entry.tools?.length ?? 0,
+    resourceCount: entry.resources?.length ?? 0,
+    promptCount: entry.prompts?.length ?? 0,
+    surface: entry,
+  }));
+  const unreachablePluginServers = pluginServerFailures.map((failure) => ({
+    server: cutLabel(failure.server, MAX_PLUGIN_SERVER_KEY),
+    reason: sentPluginReason(failure.reason.split("\n  server stderr:")[0] ?? failure.reason),
+  }));
+  const pluginCodeServers = result.pluginCodeServers.map((entry) => ({ server: cutLabel(entry.server, MAX_PLUGIN_SERVER_KEY), reason: sentPluginReason(entry.reason) }));
+  // What a control plane that drops the lists unread has failed to record: anything audited or not. The code-only ones are information.
+  const pluginServersSent = pluginServers.length > 0 || unreachablePluginServers.length > 0;
+  /*
    * Both lists are always sent, empty when the project has no plugin. To the control plane, a
    * reading without them is from a collector that does not read plugins, and leaves every plugin's
    * presence as it was; so a project that removed its last plugin would never see it marked removed.
@@ -296,9 +426,27 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
   // Whether anything is in them: what a control plane that drops them unread has failed to record.
   const pluginsSent = plugins.length > 0 || unreachablePlugins.length > 0;
 
-  const tooMany = plugins.length > MAX_PLUGINS ? `enables ${plugins.length} plugins` : unreachablePlugins.length > MAX_PLUGINS ? `has ${unreachablePlugins.length} plugins that could not be pinned` : undefined;
+  const tooMany =
+    plugins.length > MAX_PLUGINS
+      ? `enables ${plugins.length} plugins`
+      : unreachablePlugins.length > MAX_PLUGINS
+        ? `has ${unreachablePlugins.length} plugins that could not be pinned`
+        : pluginServers.length > MAX_PLUGINS
+          ? `has ${pluginServers.length} servers its plugins bring`
+          : unreachablePluginServers.length > MAX_PLUGINS
+            ? `has ${unreachablePluginServers.length} servers its plugins bring that were not audited`
+            : pluginCodeServers.length > MAX_PLUGINS
+              ? `has ${pluginCodeServers.length} servers that run code from its plugins`
+              : undefined;
   if (tooMany) {
     process.stderr.write(`${red("push refused:")} this project ${tooMany}, and a control plane accepts at most ${MAX_PLUGINS} in one reading. Nothing was sent.\n`);
+    return EXIT_INCOMPLETE;
+  }
+  const longServer = pluginServers.find((server) => server.name.length > MAX_PLUGIN_SERVER_KEY);
+  if (longServer) {
+    process.stderr.write(
+      `${red("push refused:")} the plugin's server ${visibleControls(longServer.name.slice(0, 80))}… is named with ${longServer.name.length} characters, and a control plane accepts at most ${MAX_PLUGIN_SERVER_KEY}. Nothing was sent.\n`,
+    );
     return EXIT_INCOMPLETE;
   }
   const longKey = plugins.find((plugin) => plugin.name.length > MAX_PLUGIN_KEY);
@@ -368,6 +516,10 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     })),
     plugins,
     unreachablePlugins,
+    // Always sent, empty when there are none, so the control plane can tell a plugin's last server gone.
+    pluginServers,
+    unreachablePluginServers,
+    pluginCodeServers,
   };
 
   /*
@@ -458,7 +610,7 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    */
   const shown = (text: unknown) => visibleControls(String(text ?? ""));
   const heading = notEnforced && verdict.verdict !== "clean" ? `${bold(shown(verdict.verdict))}${dim(", not enforced")}` : bold(shown(verdict.verdict));
-  const counted = `${servers.length} server(s)${plugins.length > 0 ? ` and ${plugins.length} plugin(s)` : ""}`;
+  const counted = `${servers.length} server(s)${plugins.length > 0 ? ` and ${plugins.length} plugin(s)` : ""}${pluginServers.length > 0 ? `, with ${pluginServers.length} server(s) of their own` : ""}`;
   lines.push(`${mark} ${heading} ${dim(`· ${shown(origin.project)} · ${counted} · reading ${shown(verdict.readingId).slice(0, 8)}`)}`);
   // Where the record says this came from, so a reading with neither is noticed here and not in an audit.
   if (origin.ref || origin.commit) lines.push(`  ${dim(`at ${shown(origin.ref ?? "a detached commit")}${origin.commit ? ` @ ${shown(origin.commit).slice(0, 7)}` : ""}`)}`);
@@ -493,6 +645,13 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
       } not audited. Whether that fails the build is the control plane's policy.\n`,
     );
   }
+  if (pluginServerFailures.length > 0) {
+    process.stderr.write(
+      `${yellow("not audited:")} ${pluginServerFailures.map((failure) => visibleControls(failure.server)).join(", ")}, ${
+        pluginServerFailures.length === 1 ? "a server" : "servers"
+      } a plugin brings. The reason for each is in the reading. Whether that fails the build is the control plane's policy.\n`,
+    );
+  }
   if (pluginFailures.length > 0) {
     process.stderr.write(
       `${yellow("not pinned:")} ${pluginFailures.map((failure) => visibleControls(failure.server)).join(", ")} could not be pinned, so ${
@@ -507,6 +666,16 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    */
   if (pluginsSent && verdict.plugins === undefined) {
     process.stderr.write(`${yellow("note:")} ${PLUGINS_NOT_RECORDED}, so the plugins in this reading were not recorded. ${PLUGINS_NEED}\n`);
+  }
+  /*
+   * Unlike plugins, not a note. A plugin's server the control plane dropped unread is one nobody
+   * audited, as far as the record goes, and a build that passes on that has passed without looking.
+   */
+  if (pluginServersSent && verdict.pluginServers === undefined) {
+    process.stderr.write(
+      `${red("incomplete:")} this control plane does not record the servers plugins bring, so the ${pluginServers.length + unreachablePluginServers.length} in this reading were not recorded. ${PLUGIN_SERVERS_NEED}\n`,
+    );
+    return EXIT_INCOMPLETE;
   }
 
   /*
