@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.23.0] - 2026-12-08
+
 ### Added
 
 - **`check --json` and the pull request comment say which servers name no exact version.** The
@@ -95,7 +99,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   0.22.0 already recorded. 0.22.0 parses such a lock but does not pin these plugins, so its `check`
   reports them as `plugin.removed`; `init` and `review` say a lock that pins one needs nulladrift
   0.23.0 or later the first time they write it, so raise the version your CI runs as well.
-
 ## [0.22.0] - 2026-12-07
 
 ### Added
