@@ -186,3 +186,4 @@ Codex's source at commit `04710249`, read 8 December 2026):
 | Devin Desktop (formerly Windsurf) | Team allowlists exist, but the format was not checked. Plugin policy (`forbiddenPlugins`, `requiredPlugins`, `optionalPlugins`) is a manifest edited in Devin's web app, with no file to deploy, and it fails open when the manifest can't be fetched; `policy export` names Devin plugins as left out |
 | Claude Desktop | Allowlists extensions, not MCP servers by command |
 | Zed, Continue | No central MCP control found |
+| Roo Code, Kiro, Amazon Q Developer, Cline | Their MCP configs are read (from 0.21.0), but no policy is written for them, and this page has not recorded whether each has a central MCP allowlist |

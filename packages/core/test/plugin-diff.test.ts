@@ -67,6 +67,122 @@ describe("what a plugin file does, by its path", () => {
   });
 });
 
+describe("a file whose name says it runs, wherever the plugin keeps it", () => {
+  // The in-plugin servers measured on 8 December 2026 run from folders no path rule names.
+  it.each([
+    "server/index.mjs",
+    "mcp/dist/index.js",
+    "mcp/bin/mcp_proxy_bundle.cjs",
+    "mcp-server/dist/stdio.mjs",
+    "graph/runtime/launch-python.mjs",
+    "server.ts",
+    "start-mcp.mjs",
+    "mcp/agent_council_mcp_server.py",
+    "server/launch.sh",
+  ])("%s, which a measured server runs, is code", (path) => {
+    expect(pluginFileRole(path)).toBe("code");
+  });
+
+  it.each([
+    // JavaScript and TypeScript.
+    ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx",
+    // Python.
+    ".py", ".pyw", ".pyc", ".pyz", ".whl",
+    // Shell, PowerShell and batch.
+    ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".bat", ".cmd",
+    // Ruby, Java, WebAssembly.
+    ".rb", ".gemspec", ".jar", ".wasm",
+    // Native.
+    ".so", ".dylib", ".dll", ".node", ".exe",
+    // A bundled MCP server.
+    ".mcpb", ".dxt",
+  ])("a %s file in a folder of the plugin's choosing is code", (extension) => {
+    expect(pluginFileRole(`server/lib/entry${extension}`)).toBe("code");
+    expect(pluginFileRole(`entry${extension}`)).toBe("code");
+  });
+
+  it.each([
+    "package.json",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lock",
+    "bun.lockb",
+    ".npmrc",
+    ".yarnrc.yml",
+    "bunfig.toml",
+    "requirements.txt",
+    "requirements-dev.txt",
+    "pyproject.toml",
+    "uv.lock",
+    "uv.toml",
+    "poetry.lock",
+    "Pipfile",
+    "Pipfile.lock",
+    "pylock.toml",
+    "pylock.linux.toml",
+    "Gemfile",
+    "Gemfile.lock",
+    "Dockerfile",
+    "Dockerfile.server",
+    "server.dockerfile",
+    "Containerfile",
+  ])("%s, which decides what is installed to run, is code at the root and in a folder", (name) => {
+    expect(pluginFileRole(name)).toBe("code");
+    expect(pluginFileRole(`server/${name}`)).toBe("code");
+  });
+
+  it.each([
+    ["mcp/server.mjs.br", "code"],
+    ["mcp/helpers.mjs.gz", "code"],
+    ["dist/index.js.zst", "code"],
+    ["native/linux-x64/libssl.so.3", "code"],
+    ["native/linux-x64/libcrypto.so.1.1", "code"],
+    ["mcp/native/darwin-arm64/unix.node", "code"],
+    ["SERVER/INDEX.MJS", "code"],
+    ["scripts/Hook.EXE", "code"],
+    // Compressed data is still data, and an archive says nothing about what it holds.
+    ["assets/widget.html.gz", "other"],
+    ["data/rows.json.br", "other"],
+    ["vendor/runtime.tar.gz", "other"],
+  ])("%s is %s", (path, role) => {
+    expect(pluginFileRole(path)).toBe(role);
+  });
+
+  it("ranks code before context, so a script in a skill folder is code wherever it sits", () => {
+    expect(pluginFileRole("skills/x/run.py")).toBe("code");
+    expect(pluginFileRole("skills/x/lib/helper.mjs")).toBe("code");
+    expect(pluginFileRole("skills/x/requirements.txt")).toBe("code");
+    expect(pluginFileRole("commands/deploy.sh")).toBe("code");
+    expect(pluginFileRole("skills/x/SKILL.md")).toBe("context");
+    expect(pluginFileRole("skills/x/reference.md")).toBe("context");
+    expect(pluginFileRole("SKILL.md")).toBe("context");
+  });
+
+  it.each([
+    "README.md",
+    "data.json",
+    "image.png",
+    "notes.txt",
+    "server/tools.json",
+    "server/README.md",
+    "assets/icon.svg",
+    "config.yaml",
+    "settings.toml",
+    "docs/requirements.md",
+    "LICENSE",
+    // Dotfiles named for a shell are its settings, not a script with an extension.
+    ".zshrc",
+    ".bashrc",
+    // Nothing in the name says it runs, so outside `bin/` and `scripts/` it cannot be told apart.
+    "server/launch",
+    "runtime/locks/entity-py3.12-linux-x86_64.txt",
+  ])("%s stays other", (path) => {
+    expect(pluginFileRole(path)).toBe("other");
+  });
+});
+
 describe("a plugin's digest", () => {
   it("covers its files and nothing else, so a commit moving with the same files is not drift", () => {
     const before = plugin({ "skills/format/SKILL.md": hash(2) });
@@ -102,6 +218,17 @@ describe("plugin drift", () => {
       ["README.md", "plugin.file.changed", "low"],
       ["skills/format/SKILL.md", "plugin.file.changed", "low"],
     ]);
+  });
+
+  it("ranks a change to the file a plugin's server runs as code, high, and the data beside it as low", () => {
+    const before = plugin({ "server/index.mjs": hash(2), "server/tools.json": hash(4) });
+    const after = plugin({ "server/index.mjs": hash(3), "server/tools.json": hash(5) });
+    const changes = diffLockfiles(lock(before), lock(after));
+    expect(changes.map((change) => [change.member, change.kind, change.severity])).toEqual([
+      ["server/index.mjs", "plugin.code.changed", "high"],
+      ["server/tools.json", "plugin.file.changed", "low"],
+    ]);
+    expect(changes[0]?.summary).toContain("server/index.mjs changed, and it runs, or decides what runs");
   });
 
   it("counts a change to the marketplace entry as code, and links the marketplace's commits", () => {

@@ -4,6 +4,21 @@ This category was empty when the project was scoped. It is not any more, and it 
 than this page did. This is what the alternatives actually cover, so the positioning rests on
 something checkable.
 
+**Updated 8 December 2026 for nulladrift 0.24.0, with three new rows read across every tool on
+this page.** Since 0.19.0, the last version this page checked, nulladrift pins the plugins a
+repository's settings enable from outside it, starts and pins the MCP servers those plugins bring,
+and reads the skill and instruction files committed in the repository for text addressed to the
+model. The twenty other tools this page measures were read again at their default branch for
+those three rows and for client allowlists. No other tool pins the plugins a repository enables.
+Two pin the servers that plugins installed on one machine bring: heldfast for Claude Code, RugSnare
+for ZCode.
+Skill and instruction files are not new ground: heldfast and MCPSense scan them and fail a build on
+what they find, RugSnare pins them, and Snyk Agent Scan sends skills to its API; nulladrift reports
+what it finds and never fails on it. nulladrift's own column was re-checked against the 0.24.0
+source and the nine changes were run again: it still catches all nine, and it reads fourteen
+clients' configs where this page said thirteen. See [The rows added on 8 December
+2026](#the-rows-added-on-8-december-2026).
+
 **Re-measured 30 November 2026: five more tools, and two more claims retired.** heldfast (formerly
 `mcp-pin`) and MCPSense both capture `instructions` and both speak protocol revision
 `2026-07-28`, which this page had said nobody else did. Each misses one of the nine changes. What
@@ -76,7 +91,7 @@ keep marking it as derived.
 | MCPSense (`fayzkk889/MCPSense`) | `897b5dd`, 2026-11-15 (the v0.5.1 code) | `models/mcp.go`, `drift/drift.go`, `drift/metadata.go`, `scanner/live.go`, `scanner/modern.go` |
 | RugSnare (`Paraphern/rugsnare`) | `344e5cf`, 2026-11-30 (1.7.0) | `hash.js`, `pins.js`, `rpc.js`, `rpc-http.js` |
 | `mcp-warden` (`DataScience-EngineeringExperts`) | `0f3b0b9`, 2026-11-27 (capture and drift code identical to 2.3.0) | `capture.py`, `models.py`, `lockfile.py`, `drift.py`, `drift_tool_metadata.py` |
-| MCP Sentinel (`Wannavf/mcp-sentinel`) | `b0ae5d6`, 2026-05-08 (npm 1.0.0) | `core/transport.ts`, `core/hasher.ts`, `diff/engine.ts`, `diff/rules.ts`, `cli/check.ts` |
+| MCP Sentinel (`Wannavf/mcp-sentinel`) | `b0ae5d6`, 2026-05-08 (npm `@wannavf/mcp-sentinel` 1.0.0; the unscoped `mcp-sentinel` is another project) | `core/transport.ts`, `core/hasher.ts`, `diff/engine.ts`, `diff/rules.ts`, `cli/check.ts` |
 
 The first eight were read on 6 November 2026 and the last five on 30 November 2026. Nothing was
 executed. No dependency of any cloned repository was installed.
@@ -87,6 +102,95 @@ on 1 December 2026, at each tool's default branch: heldfast `bfb70eb`, MCPSense 
 `fabedf5`, `mcp-warden` `d1647de`, `legion-lock` `e594eb6`, MCPTrust `048aff0`. Where that differs
 from the commit in the table above, the recorded commit was read too, and the answer is the same at
 both.
+
+The competitors' nine-change columns were not measured again on 8 December 2026, and describe the
+commits above. Three default branches have moved since: RugSnare's, `mcp-warden`'s, and the
+xuange-hu `mcplock`'s, whose new commits change its drift comparison. Their nine-change cells are
+those of the recorded commits until they are read again.
+
+### The rows added on 8 December 2026
+
+Three rows were added to the second table, each for something nulladrift gained after 0.19.0 that
+a person choosing a tool would ask about:
+
+- **Pins plugins a repository enables.** One line in `.claude/settings.json`,
+  `.github/copilot/settings.json`, `.codex/config.toml` or `.devin/config.json` makes the client
+  fetch a plugin from elsewhere: skills, commands, hooks that run on events, and MCP servers. A tool
+  that reads only MCP configs does not see it. A tool earns the cell by reading a client's plugin
+  settings and recording the plugin's content (file hashes, a commit or a version) so that a later
+  run reports a change.
+- **Pins the MCP servers plugins bring.** The same server a config could define, arriving through a
+  plugin instead. A tool earns it by finding server definitions inside plugins and pinning those
+  servers as it pins configured ones.
+- **Scans committed skill and instruction files.** `AGENTS.md`, `CLAUDE.md`, `SKILL.md` and the
+  like are put in front of the model as tool descriptions are. A tool earns it by reading such files
+  in a repository and checking their text for instructions addressed to the model.
+
+Two candidates were left out. Plugin allowlists in client policy are part of the "Writes client
+allowlists" row (note ⁶), since no other tool writes any client allowlist. The outside content
+nulladrift only names (Zed's dev container extensions, Gemini CLI's remote agents,
+`skills-lock.json`) pins nothing and would not help anyone choose. The client-config count stays
+the row it was, with nulladrift's list in note ¹².
+
+Every other tool this page measures was read for the three rows, and for the allowlist keys of
+note ⁶, at its default branch on 8 December 2026, the same way as before: from source, nothing executed, no
+dependency installed. Each repository was searched, case-insensitively and in full, for the plugin
+settings keys (`enabledPlugins`, `extraKnownMarketplaces`, `requiredPlugins`, `plugin.json`,
+`CLAUDE_PLUGIN_ROOT`, marketplace), the skill and instruction file names (`SKILL.md`, `AGENTS.md`,
+`CLAUDE.md`, `.claude/skills`, `copilot-instructions`, `.cursor/rules`) and every allowlist key,
+and the code that opens files was read to confirm what each tool takes as input.
+
+| Tool | Read at | What it reads as input, where the three rows are no |
+| --- | --- | --- |
+| `ai` (Vercel AI SDK) | `vercel/ai` `5c78cde`, 2026-12-08 (`ai` 7.1.1; `tool-fingerprint.ts` unchanged since 2026-07-08) | No config: `fingerprintTools` is handed a tool set, and "baseline storage and the drift response are the app's concern" (`tool-fingerprint.ts:28`) |
+| `toolgate-pin` | PyPI sdist 0.1.0, the only release; no public repository | One server named on the command line (`cli.py:82-88`); its instruction scan reads tool definitions and outputs, not files |
+| `mcpseal` | `confuseddude/mcpseal` `69d0266`, 2026-10-04 (npm still 0.1.4; the source is public since the last reading) | The project's `.mcp.json` (`config-discovery.ts:20`) |
+| `mcpdrift` | `7b9ae65`, 2026-11-27 | The `--config` file, `.mcp.json` by default (`cli.py:15`) |
+| `mcplock` (xuange-hu) | `2d3459b`, 2026-12-06 | No config: the server is given on the command line (`cli.py:65-71`); `risk.py` scans tool descriptions |
+| `mcplock` (nkwib) | `34fb821`, 2026-10-11 | One config's `mcpServers` (`cli-core.ts:210`) |
+| `legion-lock` (`Legion33shadow/legion-lock`) | `e594eb6`, 2026-10-12 | Its own lock and the LEGION log (`legion_lock.py:30-31`) |
+| MCPTrust (`mcptrust/mcptrust`) | `048aff0`, 2025-12-23 | A command on the command line (`internal/cli/lock.go:40`) |
+| heldfast | `bfb70eb`, 2026-10-17 | See notes ¹⁰ and ¹¹ |
+| MCPSense | `897b5dd`, 2026-11-15 | Client configs; see note ¹¹ |
+| RugSnare | `693f034`, 2026-12-08 | See notes ¹⁰ and ¹¹ |
+| `mcp-warden` (DataScience-EngineeringExperts) | `c2490a9`, 2026-12-01 | Client MCP configs, Codex's `[mcp_servers]` among them (`doctor_paths.py:19,36`) |
+| MCP Sentinel | `b0ae5d6`, 2026-05-08 | Fixed config paths, and files with `mcp` in the name within four levels (`discover.ts:101-155`): a plugin's committed `.mcp.json` would be offered as one more config, nothing more |
+| Snyk Agent Scan | `5c38cec`, 2026-12-08 (0.7.3) | See [Not in this category](#not-in-this-category) |
+| Cisco `mcp-scanner` | `d755830`, 2026-12-04 (4.8.8) | Windsurf, Cursor, Claude Desktop and VS Code configs (`config/constants.py:368-403`); no skill mode |
+| Tencent AI-Infra-Guard | `97755a6`, 2026-12-08 | See [Not in this category](#not-in-this-category) |
+| MCP Inspector | `20660ba`, 2026-12-04 | Its "plugin" matches are build tooling; its skills code checks the skills a server serves over MCP for conformance, not files in a repository |
+| `mcpguards/mcp-lock` | `5817ecc`, 2026-04-16 | `mcpServers` in client configs (`src/config/config-parser.ts:31-39`) |
+| `ftaakash/MCP-Lock` | `2ea0346`, 2026-11-18 | An MCP config (`lockfile/generate.py:1`) |
+| npm `mcp-warden` (`vikrantwiz02`) | `71c336f`, 2026-05-08 | One config's `mcpServers` (`src/cli/index.ts:83-85`) |
+
+### nulladrift's column at 0.24.0
+
+Re-checked against the source at `a96356f8`, the 0.24.0 release. The nine changes were measured
+again, not derived: the fixture server was pinned with `init`, then `check --json` was run against
+each variant. Each exits 1, the unchanged server exits 0, and the findings are
+`tool.description.changed`, `tool.input_schema.widened`, `tool.header_params.changed` (with
+`tool.input_schema.changed`), `tool.added`, `tool.changed` (the title), `tool.output_schema.changed`,
+`tool.behavior.escalated`, `server.identity.changed` and `server.instructions.changed`.
+
+| Row | 0.24.0 | Where |
+| --- | --- | --- |
+| Prompts, resources, resource templates, declared capabilities | ✅ | `packages/cli/src/mcp/capture.ts` |
+| Transport / launch command | ✅ | `packages/cli/src/lock/build.ts`, `launch.ts` |
+| Protocol revision `2026-07-28` | ✅ | `packages/cli/src/mcp/connect.ts` |
+| Severity classification | ✅ | `SEVERITY` in `packages/core/src/changes.ts` |
+| SARIF | ✅ | `packages/cli/src/report/sarif.ts` |
+| Committed lockfile, readable content | ✅ | `packages/cli/src/lock/io.ts`; [lockfile.md](lockfile.md) §1 |
+| OAuth / credentialled servers | ✅ | `packages/cli/src/mcp/oauth.ts` |
+| Reads existing client configs | 14 clients | `candidateConfigFiles` in `packages/cli/src/config/discover.ts` |
+| Signed readings | ✅ | `packages/cli/src/lib/build-token.ts` |
+| Artifact / provenance pinning | ✅ | `packages/cli/src/lock/provenance.ts` |
+| Tool-poisoning scanner | ✅ | `steeringSignals` in `packages/core/src/risk/steering.ts` |
+| Runtime enforcement | ❌ | `run` observes and starts the server anyway (`packages/cli/src/commands/run.ts`) |
+| Writes client allowlists | ✅ | `packages/core/src/policy/formats.ts` |
+| Flags unapproved servers in user configs | ✅ | `packages/cli/src/commands/scan.ts` |
+| Pins plugins a repository enables | ✅ | `packages/cli/src/plugins/` (`settings.ts`, `codex.ts`, `devin.ts`, `capture.ts`) |
+| Pins the MCP servers plugins bring | ✅ | `packages/cli/src/plugins/servers.ts` |
+| Scans committed skill and instruction files | ✅, never fails | `packages/cli/src/instructions/scan.ts` |
 
 ## Not in this category
 
@@ -122,15 +226,32 @@ November 2026 because searches for this category find them first:
   paths, the hostname and usernames (`verify_api.py`). It needs a `SNYK_TOKEN`, and the public
   tier has a daily limit. Nothing is compared between scans: `--storage-file` is documented as
   storing scan state and is never read. It connects with `initialize` only (`mcp[cli]==1.30.0`).
+  Read again on 8 December 2026 at `5c38cec` (0.7.3) for the plugin and skill rows, which corrected
+  this entry: it also finds the plugins installed on the machine (Claude Code's
+  `~/.claude/plugins` cache and the entries of `installed_plugins.json`, and Codex's and Copilot's
+  installed plugins), starts the MCP servers they declare, and sends their tools to the API like any
+  other server's (`agents/claude_code.py:89-94`, `agents/claude_plugins.py`); that code predates the
+  30 November reading, which did not record it. It reads no plugin settings in a repository and
+  keeps nothing between scans. Its skill files are `SKILL.md` folders, every file in each, found
+  from each client's state in the home directory (`~/.claude/skills`, and `.claude/skills` and
+  `.agents/skills` in the projects `~/.claude.json` lists) or given as a path; never `AGENTS.md`,
+  `CLAUDE.md`, commands or agents. They are redacted and sent to Snyk's API, which judges them, and
+  `--ci` exits 1 on any finding.
 - **Cisco's `mcp-scanner`** (`cisco-ai-defense/mcp-scanner`, read at `38bffe2`, 4.8.7). YARA rules
   run locally; its default analyzers also send tool descriptions, prompts, resources and
   instructions to Cisco AI Defense, with a Cisco API key, and to an LLM provider. It speaks
   `server/discover` with an `initialize` fallback. A scan that finds unsafe tools still exits 0,
-  and there is no SARIF.
+  and there is no SARIF. Read again on 8 December 2026 at `d755830` (4.8.8): it reads no plugins
+  and no skill or instruction files; its `instructions` command scans the `instructions` a live
+  server returns. Cisco publishes skill scanning as a separate project, `skill-scanner`, which this
+  page has not read.
 - **Tencent's AI-Infra-Guard** (`Tencent/AI-Infra-Guard`, read at `bbebe03`), whose MCP module
   (`aig-mcp-scan`) is a language-model agent that audits a server's source or probes a running
   server over HTTP, with the user's own model key. Each run is independent; its "rug pull"
-  finding is the model's judgement within one run.
+  finding is the model's judgement within one run. Read again on 8 December 2026 at `97755a6`: its
+  `aig-skill-scan` has a language model audit one skill folder given as `--repo`
+  (`skill-scan/skill_scan/main.py:91`), through OpenRouter by default, and exits 0 whatever it
+  finds. It reads no client config and no plugins.
 
 A scanner and a lock answer different questions, whether this text is dangerous and whether it is
 the text you approved, and they combine well.
@@ -200,7 +321,7 @@ Beyond the per-change table, for the tools that pin more than tool definitions:
 | Committed lockfile | ✅ | ✅ | optional | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Readable content, not only digests | ✅ | previews | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
 | OAuth / credentialled servers | ✅ | static headers | ❌ | ❌ | ❌ | ❌ | static headers | ❌ | ❌ | ✅ |
-| Reads existing client configs | 13 clients | 15 clients | project JSON | limited | ❌⁸ | `.mcp.json` | 7 clients | 6 clients | ❌ | ❌⁸ |
+| Reads existing client configs | 14 clients¹² | 15 clients | project JSON | limited | ❌⁸ | `.mcp.json` | 7 clients | 6 clients | ❌ | ❌⁸ |
 | **Signed readings** | **✅⁴** | ❌ | ❌ | ❌ | ❌ | ❌ | local key | opt-in | **✅** | **✅** |
 | **Third-party attestation** | **❌** | own feed | ❌ | ❌ | ❌ | ❌ | ❌ | opt-in | **✅** | ❌ |
 | **Artifact / provenance pinning** | **✅** | npm, PyPI | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | **✅** |
@@ -208,6 +329,13 @@ Beyond the per-change table, for the tools that pin more than tool definitions:
 | Runtime enforcement | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | Claude Code hook⁷ | ✅ |
 | **Writes client allowlists** | **✅⁶** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Flags unapproved servers in user configs | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| **Pins plugins a repository enables** | **✅⁹** | ❌¹⁰ | ❌ | ❌ | ❌ | ❌ | ZCode cache¹⁰ | ❌ | ❌ | ❌ |
+| Pins the MCP servers plugins bring | ✅⁹ | installed Claude Code plugins¹⁰ | ❌ | ❌ | ❌ | ❌ | ZCode¹⁰ | ❌ | ❌ | ❌ |
+| Scans committed skill and instruction files | ✅, never fails¹¹ | ✅¹¹ | ✅¹¹ | ❌ | ❌ | ❌ | pins and flags¹¹ | ❌ | ❌ | ❌ |
+
+The last three rows were read on 8 December 2026, at the commits in [The rows added on 8 December
+2026](#the-rows-added-on-8-december-2026), and so was note ⁶'s statement about allowlist keys. The
+other rows are as read on 30 November and 1 December.
 
 ³ heldfast's probe sends `server/discover` and `initialize` together and keeps whichever answers;
 its gateway's backends speak `initialize` only, so the gateway cannot front a modern-only server.
@@ -225,14 +353,20 @@ A signature says which build produced a reading, not that the server declared wh
 
 ⁵ The steering scan flags text in a declared surface that addresses the model: directives,
 credential paths, exfiltration, hidden markup. It never fails a build and does not judge
-intent.
+intent. The same scan reads a pinned plugin's skills, commands and agents, the code of a plugin's
+own MCP server read as text (0.24.0), and the skill and instruction files committed in the
+repository (note ¹¹).
 
 ⁶ `policy export`, since 0.16.0: the servers `mcp.lock` approves, written as Claude Code's managed
 settings, Copilot's `managed-settings.json`, Cursor's allowlist and Codex's `requirements.toml`,
 which each client enforces. From 0.24.0 it also writes the marketplaces approved plugins come from
-into Claude Code's, Copilot's and Codex's. `--wrap` (0.17.0) allows a stdio server only when it is started through
-`nulladrift run`, and control plane 0.5.0 offers the same allowlists, built from the
-organization's approvals, on its Policy page. No other tool's source contains a key of any of those formats. The
+into Claude Code's, Copilot's and Codex's files, and the servers each approved plugin brings with
+it; the same release fixed a Codex export with nothing approved, which had allowed every server.
+`--wrap` (0.17.0) allows a stdio server only when it is started through `nulladrift run`, and
+control plane 0.5.0 offers the same allowlists, built from the organization's approvals, on its
+Policy page. Read again on 8 December 2026, no other tool's source writes a key of any of those
+formats, for servers or for marketplaces. Snyk Agent Scan's guard writes into Claude Code's
+managed settings and Codex's `requirements.toml`, but hooks, not an allowlist. The
 allowlists heldfast (`heldfast.org-policy/1`), RugSnare (`policies.json`) and MCPTrust keep are
 enforced by their own guard, gateway or proxy, which is what the runtime enforcement row counts.
 heldfast (rule MCPA014, `rules/drift.py`) and `mcp-warden` (`doctor`, `WRD-DOCTOR-NO-LOCK`) read a
@@ -246,6 +380,50 @@ and Claude Code only. It was there at the recorded commit; the 6 November readin
 ⁸ Corrected on 1 December 2026 from "limited". Neither reads a client config: MCPTrust's Go
 source and `mcplock`'s Python have no config parser, and servers are given on the command line
 (`--command`, `--url`).
+
+⁹ Plugins since 0.21.0 (Claude Code and Copilot, from `.claude/settings.json` and
+`.github/copilot/settings.json`) and 0.22.0 (Devin's `.devin/config.json` and Codex's
+`.codex/config.toml`), from the repository's own files only: every file hashed, with the commit or
+npm version it came from, and a change reported by what the file does. The servers a pinned plugin
+brings since 0.24.0: started and their tools pinned as a configured server's are, with `check`
+starting one only from plugin files that hash as the lock's pin, so an update cannot run a new
+command in CI before somebody has reviewed it. One that runs the plugin's own code is never started;
+its files are pinned with the plugin, and read as text for the steering scan.
+
+¹⁰ heldfast (`claudeplugins.py`, `cli.py:149-154`) reads Claude Code's `installed_plugins.json` and
+the user's `enabledPlugins` to find the MCP servers installed plugins bring (`.mcp.json` and the
+manifest's `mcpServers`, with `${CLAUDE_PLUGIN_ROOT}` filled in), and pins them as it pins a
+configured server: the launch line, digests of the scripts it runs (`lockfile.py:297-299`), and
+tools where it probes. Of the plugin itself it records only the scripts those servers run, not
+its skills, commands or hooks. It does not read a project's `enabledPlugins` (its own docstring
+says so), and leaves these servers out under `--no-user-configs`.
+RugSnare (`skills-pin.js:64`, `discovery.js:31-41`) hashes the text files in ZCode's plugin cache
+into `.rugsnare/pins.json`, and `skills diff` exits 1 when one changes; `scan` pins the servers a
+ZCode plugin's `.mcp.json` names when no `--config` is given. Neither reads Claude Code's,
+Copilot's, Codex's or Devin's plugin settings in a repository.
+
+¹¹ nulladrift (0.23.0, `instructions/scan.ts`) reads `AGENTS.md` and `CLAUDE.md` at the repository
+root and the files in `.claude/skills/`, `.agents/skills/`, `.github/skills/`, `.claude/commands/`,
+`.claude/agents/` and `.github/agents/`, as information: it never fails a build, and pins nothing,
+since a reviewed pull request already covers them. heldfast (`parsers.py:206`,
+`rules/poisoning.py:497`) scans `SKILL.md`, `AGENT.md` and `AGENTS.md` with its poisoning rules,
+fails at `--fail-on high`, its default, and pins skill text as well (MCPA017, `rules/drift.py:376`);
+an opt-in `--llm` sends the text to a model provider. MCPSense (`internal/scanner/skill.go:22-32`)
+scans `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, `AGENT.md`, `.cursorrules`, `.windsurfrules`,
+`.claude/commands/` and `.cursor/rules/`, and exits 1 on a high or critical finding. RugSnare
+(`skills-pin.js:36-70`) hashes the skill and rule folders of a dozen clients, `.claude/skills/`,
+`.agents/skills/`, `.cursor/rules/` and `.github/copilot-instructions.md` among them, fails
+`skills diff` on a change, and flags passages as advisory notes. Each judges the text locally.
+
+¹² Claude Code, VS Code, Cursor, Claude Desktop, Windsurf, Copilot CLI, Zed, Codex, Gemini CLI,
+Roo Code, Kiro, Amazon Q Developer, Cline and Devin (`candidateConfigFiles` in
+`packages/cli/src/config/discover.ts`): the project's files by default, each person's own with
+`--user-configs`. Each is counted once, by the name the lock records it under (`source.client`), so
+VS Code (`.vscode/mcp.json`) and Copilot CLI (`~/.copilot/mcp-config.json`) are two, and so are
+Windsurf (its own `mcp_config.json`) and Devin (`.devin/` and Devin's user directory). The plugin
+readers add no client: the plugins pinned come from four of the fourteen, Claude Code, Copilot,
+Codex and Devin. Seven were added in 0.21.0 and Devin in 0.23.0; this page said thirteen from
+0.21.0. The other tools' counts are from the 30 November reading.
 
 ## The ones worth reading properly
 
@@ -271,7 +449,8 @@ probe speaks both protocol eras. The one change it misses is `serverInfo.version
 nothing else from the handshake. Around that it is the broadest product on this page: launch
 command pinning, npm and PyPI tarball integrity for the top-level package, config files of fifteen
 clients, a poisoning scanner, a runtime guard and gateway, and a public feed of what it observed,
-signed with Sigstore and timestamped.
+signed with Sigstore and timestamped. It also pins the MCP servers that installed Claude Code
+plugins bring, and scans and pins `SKILL.md` and `AGENTS.md` files (notes ¹⁰ and ¹¹).
 
 What a reader should know: `heldfast ci` never probes, so in CI it sees definition changes only
 where the Action probes, which for a stdio server means `probe: true`. The lock is unsigned and
@@ -431,17 +610,34 @@ What survives, measured:
    request that accepts a removed `readOnlyHint` shows `"destructive": false → true` rather than
    a deleted line that reads like the server claiming *less*.
 4. **Allowlists the clients enforce.** Since 0.16.0 `policy export` writes the approved servers as
-   Claude Code, Copilot, Cursor and Codex allowlists, and none of the other nine writes a format a
+   Claude Code, Copilot, Cursor and Codex allowlists, and since 0.24.0 the marketplaces approved
+   plugins come from. None of the twenty other tools read on 8 December writes an allowlist a
    client enforces. `scan`'s half is shared: heldfast and `mcp-warden` also flag servers in a
    machine's user configs that no lock approves.
+5. **Plugins a repository enables, pinned file by file.** Of the twenty other tools read on
+   8 December, none pins the plugins a project's committed settings enable from outside it. The
+   nearest are narrower: heldfast pins the servers that the Claude Code plugins installed on one
+   machine bring, and of the plugins only the scripts those servers run; RugSnare hashes ZCode's
+   plugin cache on one machine; Snyk Agent Scan scans installed plugins and keeps nothing between
+   scans.
+
+The servers plugins bring are only partly a lead: heldfast pins them for installed Claude Code
+plugins, on the machine it runs on, and RugSnare for ZCode's. What is different here is that they
+are read from the repository's own settings, for four clients, so CI pins the servers every
+developer's client will start, and that `check` will not start one whose definition changed until
+somebody has reviewed it. Skill and instruction files are
+not a lead at all: heldfast and MCPSense scan them and fail a build on what they find, RugSnare
+pins them, and Snyk Agent Scan sends skills to its API. This project reports what it finds and
+never fails a build on it, by choice, since a project documenting its own workflow reads the same
+as an attack.
 
 0.6.0 closed two gaps rather than opening a lead. Pinning the artifact and a CI-signed origin
 are both things MCPTrust already did, and heldfast now pins npm and PyPI artifacts too.
 
 Tool-definition hashing is solved several times over, and so, now, are `instructions` and the
 current protocol revision. The margin is one field, which one other tool shares, the only clean
-sweep of the nine, a lock a reviewer can read, and allowlists the clients enforce. heldfast or
-MCPSense could close the first two by comparing one more field.
+sweep of the nine, a lock a reviewer can read, allowlists the clients enforce, and the plugins a
+repository enables. heldfast or MCPSense could close the first two by comparing one more field.
 
 ## The gap that runs the other way
 
@@ -486,6 +682,13 @@ recorded with the product documentation, which is not in this repository.
   heldfast or MCPSense locally; Snyk Agent Scan or Cisco's `mcp-scanner` with a remote analysis
   service. This project ranks severity by shape and flags text addressed to the model, but never
   fails a build on it and does not judge intent.
+- **Want a build to fail on what a skill or instruction file says:** heldfast or MCPSense, which
+  scan those files locally and fail on a high finding, or RugSnare, which fails when a pinned skill
+  file changes. This project lists the passages it finds in them and leaves the verdict to the
+  pull request's reviewer.
+- **Want the servers of the plugins installed on your own machine covered:** heldfast reads the
+  Claude Code plugins installed there. This project reads the plugins a repository's settings
+  enable, never one person's installed plugins.
 - **Want to verify who built a package, or whether it is vulnerable:** `ftaakash/MCP-Lock` for
   attestations, `npm audit` and OSV for advisories. This project pins the bytes a server runs and
   reports when they change; it checks neither.
