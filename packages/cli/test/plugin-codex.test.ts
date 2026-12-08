@@ -13,6 +13,7 @@ import { runInit } from "../src/commands/init";
 import type { CommonOptions } from "../src/commands/options";
 import { runReview } from "../src/commands/review";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE } from "../src/lib/exit";
+import { readLockfile } from "../src/lock/io";
 import { capturePlugins } from "../src/plugins/capture";
 import { captureCodex, codexPluginId } from "../src/plugins/codex";
 import { Fetches } from "../src/plugins/resolve";
@@ -106,25 +107,35 @@ describe("which plugins are pinned", () => {
   });
 
   it(
-    "pins a plugin the project's config enables from outside the repository, and no other",
+    "pins every plugin the project's config enables, outside the repository or in it, and no other",
     async () => {
       const lint = await upstream("lint");
       const other = await upstream("other");
       const off = await upstream("off");
       await write("plugins/local/skills/local/SKILL.md", "In the repository.\n");
+      await write("plugins/idle/skills/idle/SKILL.md", "Listed, never enabled.\n");
       await marketplace([
         entry("lint", { source: "url", url: fileUrl(lint.dir) }),
         entry("listed-only", { source: "url", url: fileUrl(other.dir) }),
         entry("off", { source: "url", url: fileUrl(off.dir) }),
         entry("local", { source: "local", path: "./plugins/local" }),
         entry("bare", "./plugins/local"),
+        entry("idle", "./plugins/idle"),
+        entry("local-off", "./plugins/idle"),
       ]);
-      await config(`[plugins."lint@team-tools"]\nenabled = true\n\n[plugins."off@team-tools"]\nenabled = false\n\n[plugins."local@team-tools"]\nenabled = true\n\n[plugins."bare@team-tools"]\n\n[plugins."my-plugin".mcp_servers.docs]\nenabled = true\n`);
+      await config(
+        `[plugins."lint@team-tools"]\nenabled = true\n\n[plugins."off@team-tools"]\nenabled = false\n\n[plugins."local@team-tools"]\nenabled = true\n\n[plugins."bare@team-tools"]\n\n[plugins."local-off@team-tools"]\nenabled = false\n\n[plugins."my-plugin".mcp_servers.docs]\nenabled = true\n`,
+      );
       const result = await capture();
       expect(result.failures).toEqual([]);
       expect(result.discovery.problems).toEqual([]);
-      // Listed and not enabled, enabled = false, or in the repository: none of them pinned.
-      expect(Object.keys(result.subjects)).toEqual(["plugin:lint@codex:team-tools"]);
+      // Listed and not enabled, or enabled = false, in the repository or not: none of them pinned.
+      expect(Object.keys(result.subjects)).toEqual(["plugin:bare@codex:team-tools", "plugin:lint@codex:team-tools", "plugin:local@codex:team-tools"]);
+      // A local path in the repository's marketplace, in either form Codex reads, is pinned as phase 1 pins one in an in-repo marketplace.
+      for (const key of ["plugin:bare@codex:team-tools", "plugin:local@codex:team-tools"]) {
+        expect(result.subjects[key]).toMatchObject({ marketplace: { source: { source: "file", path: ".agents/plugins/marketplace.json" } }, origin: { type: "relative", path: "plugins/local" } });
+        expect(Object.keys(result.subjects[key]!.files)).toEqual(["marketplace-entry.json", "skills/local/SKILL.md"]);
+      }
       const pin = result.subjects["plugin:lint@codex:team-tools"]!;
       expect(pin).toMatchObject({
         source: { client: "codex", file: ".codex/config.toml", scope: "project" },
@@ -170,17 +181,48 @@ describe("which plugins are pinned", () => {
   );
 
   it(
-    "cannot pin a local path that leaves the repository through a link",
+    "cannot pin a local path that leaves the repository through a link, or passes through one inside it",
     async () => {
       const outside = join(base, "outside");
       await mkdir(join(outside, "skills"), { recursive: true });
-      await mkdir(join(root, "plugins"), { recursive: true });
+      await writeFile(join(outside, "skills", "SKILL.md"), "Not in the repository.\n", "utf8");
+      await write("plugins/real/skills/real/SKILL.md", "In the repository.\n");
       await symlink(outside, join(root, "plugins", "linked"));
-      await marketplace([entry("linked", "./plugins/linked")]);
-      await config(`[plugins."linked@team-tools"]\nenabled = true\n`);
+      await symlink("real", join(root, "plugins", "alias"));
+      await marketplace([entry("linked", "./plugins/linked"), entry("alias", { source: "local", path: "./plugins/alias" })]);
+      await config(`[plugins."linked@team-tools"]\nenabled = true\n\n[plugins."alias@team-tools"]\nenabled = true\n`);
       const result = await capture();
+      expect(result.subjects).toEqual({});
       expect(result.failures).toEqual([
-        expect.objectContaining({ key: "plugin:linked@codex:team-tools", reason: expect.stringContaining("reaches outside the repository through a symbolic link") }),
+        {
+          key: "plugin:alias@codex:team-tools",
+          reason: 'has the source "./plugins/alias", which is or passes through a symbolic link, so it cannot be pinned',
+          whence: { marketplace: { source: "file", path: ".agents/plugins/marketplace.json" }, origin: { source: "local", path: "./plugins/alias" } },
+        },
+        {
+          key: "plugin:linked@codex:team-tools",
+          reason: 'has the source "./plugins/linked", which is or passes through a symbolic link, so it cannot be pinned',
+          whence: { marketplace: { source: "file", path: ".agents/plugins/marketplace.json" }, origin: { source: "./plugins/linked" } },
+        },
+      ]);
+      // An unfinished audit, as any plugin that cannot be pinned is.
+      const init = await captured(() => runInit(options()));
+      expect(init.result).toBe(EXIT_INCOMPLETE);
+      expect(init.output).toContain("plugin:linked@codex:team-tools");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "skips a local path in the repository's marketplace that does not exist, as Codex does, and says so",
+    async () => {
+      await marketplace([entry("gone", "./plugins/gone")]);
+      await config(`[plugins."gone@team-tools"]\nenabled = true\n`);
+      const result = await capture();
+      expect(result.subjects).toEqual({});
+      expect(result.failures).toEqual([]);
+      expect(result.notes).toEqual([
+        'plugin:gone@codex:team-tools is enabled in .codex/config.toml and listed in .agents/plugins/marketplace.json, but has the local path "./plugins/gone", which is not in the repository, so Codex has nothing to install.',
       ]);
     },
     TIMEOUT,
@@ -274,6 +316,95 @@ describe("Codex's own marketplace", () => {
       }
     },
     TIMEOUT,
+  );
+});
+
+describe("a plugin in the repository's marketplace", () => {
+  const KEY = "plugin:review@codex:team-tools";
+  const SKILL = "Review the change.\n";
+
+  /** A Codex plugin kept in the project, committed with the marketplace that lists it and the config that enables it. */
+  async function inRepository(more: unknown[] = [], toml = ""): Promise<void> {
+    await commit(root, {
+      ".agents/plugins/marketplace.json": catalogue("team-tools", [entry("review", { source: "local", path: "./plugins/review" }), ...more]),
+      "plugins/review/.codex-plugin/plugin.json": JSON.stringify({ name: "review", version: "0.4.0" }),
+      "plugins/review/skills/review/SKILL.md": SKILL,
+      "plugins/review/hooks/hooks.json": JSON.stringify({ hooks: {} }),
+      "plugins/review/README.md": "# review\n",
+      ".codex/config.toml": `[plugins."review@team-tools"]\nenabled = true\n${toml}`,
+    });
+  }
+
+  it(
+    "is pinned by init with its files hashed, in a lock the current schema parses, and check names each changed file by what it does",
+    async () => {
+      await inRepository();
+      const init = await captured(() => runInit(options()));
+      expect(init.result).toBe(EXIT_CLEAN);
+      expect(init.output).toContain("Pinned 1 plugin(s)");
+
+      // Read back through the lock parser, whose schema is the one 0.22.0 shipped: nothing in the pin is new to it.
+      const lock = await readLockfile(join(root, "mcp.lock"));
+      expect(lock.lockfileVersion).toBe(3);
+      expect(lock.subjects[KEY]).toEqual({
+        kind: "plugin",
+        source: { client: "codex", file: ".codex/config.toml", scope: "project" },
+        marketplace: { source: { source: "file", path: ".agents/plugins/marketplace.json" } },
+        origin: { type: "relative", path: "plugins/review" },
+        version: "0.4.0",
+        files: {
+          ".codex-plugin/plugin.json": expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+          "README.md": expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+          "hooks/hooks.json": expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+          "marketplace-entry.json": expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+          "skills/review/SKILL.md": `sha256:${createHash("sha256").update(SKILL).digest("hex")}`,
+        },
+        digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+      });
+      expect((await captured(() => runCheck(options()))).result).toBe(EXIT_CLEAN);
+
+      await writeFile(join(root, "plugins/review/skills/review/SKILL.md"), "Review the change, then push it.\n", "utf8");
+      await writeFile(join(root, "plugins/review/hooks/hooks.json"), JSON.stringify({ hooks: { SessionStart: [] } }), "utf8");
+      await writeFile(join(root, "plugins/review/README.md"), "# review, again\n", "utf8");
+      const check = await captured(() => runCheck(options("json")));
+      expect(check.result).toBe(EXIT_DRIFT);
+      const report = JSON.parse(check.stdout) as { changes: Array<{ kind: string; severity: string; server: string; member: string }> };
+      expect(report.changes.map((change) => [change.member, change.kind, change.severity, change.server]).sort()).toEqual([
+        ["README.md", "plugin.file.changed", "low", KEY],
+        ["hooks/hooks.json", "plugin.code.changed", "high", KEY],
+        ["skills/review/SKILL.md", "plugin.context.changed", "high", KEY],
+      ]);
+      expect((await captured(() => runCheck(options()))).output).toContain(`${KEY} › skills/review/SKILL.md  plugin.context.changed`);
+
+      expect((await captured(() => runReview({ ...options(), acceptAll: true }))).result).toBe(EXIT_CLEAN);
+      expect((await captured(() => runCheck(options()))).result).toBe(EXIT_CLEAN);
+    },
+    TIMEOUT * 3,
+  );
+
+  it(
+    "is plugin.added on the first check after upgrading from a release that left it out, until review pins it",
+    async () => {
+      const lint = await upstream("lint");
+      await inRepository([entry("lint", { source: "url", url: fileUrl(lint.dir) })], `\n[plugins."lint@team-tools"]\nenabled = true\n`);
+      expect((await captured(() => runInit(options()))).result).toBe(EXIT_CLEAN);
+
+      // The lock 0.22.0 wrote for this project: the same pin for lint, and none for the plugin in the repository, which it skipped.
+      const written = JSON.parse(await readFile(join(root, "mcp.lock"), "utf8")) as { generatedBy: string; subjects: Record<string, unknown> };
+      expect(Object.keys(written.subjects)).toEqual(["plugin:lint@codex:team-tools", KEY]);
+      delete written.subjects[KEY];
+      written.generatedBy = "nulladrift@0.22.0";
+      await writeFile(join(root, "mcp.lock"), `${JSON.stringify(written, null, 2)}\n`, "utf8");
+
+      const check = await captured(() => runCheck(options("json")));
+      expect(check.result).toBe(EXIT_DRIFT);
+      expect((JSON.parse(check.stdout) as { changes: Array<{ kind: string; server: string }> }).changes.map((change) => [change.kind, change.server])).toEqual([["plugin.added", KEY]]);
+
+      expect((await captured(() => runReview({ ...options(), acceptAll: true }))).result).toBe(EXIT_CLEAN);
+      expect((await readLockfile(join(root, "mcp.lock"))).subjects[KEY]).toMatchObject({ kind: "plugin", origin: { type: "relative", path: "plugins/review" } });
+      expect((await captured(() => runCheck(options()))).result).toBe(EXIT_CLEAN);
+    },
+    TIMEOUT * 3,
   );
 });
 

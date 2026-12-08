@@ -863,9 +863,13 @@ user settings, for the reason user-level MCP configs are left out:
   `.cursor-plugin/marketplace.json`, as Codex reads them. A plugin is on unless its table says
   `enabled = false`, or says nothing while `[plugins._default]` says `enabled = false`. One listed
   in the marketplace and not enabled is not pinned. A `url`, `git-subdir` or `npm` source is
-  pinned; a local path in the repository's own marketplace is in the repository, where review
-  covers it, and is not. Codex's own `openai-curated` and `openai-api-curated` marketplaces are read
-  from `openai/plugins`. Codex does not install a `github` source, so one is not pinned: `init` and
+  pinned, and so is a local path in the repository's own marketplace: its files are hashed where
+  they sit, as for a Claude Code or Copilot marketplace kept in the repository, so a pull request
+  that edits one fails `check` until `review` accepts it. A local path that is or passes through a
+  symbolic link cannot be pinned, and one that does not exist installs nothing and is said in a
+  note.
+  Codex's own `openai-curated` and `openai-api-curated` marketplaces are read from
+  `openai/plugins`. Codex does not install a `github` source, so one is not pinned: `init` and
   `check` say so in a note, and it never fails a build.
 
 Cursor (now Grok Build) is not read: its documentation names no committed file that lists plugins.
@@ -953,9 +957,11 @@ Raise the version your CI runs as well." An older CLI refuses a version 3 lock a
 upgrade, rather than passing it while ignoring its plugins. A lock without plugins stays at
 version 2. A lock that pins a Devin or Codex plugin needs nulladrift 0.22.0 or later, and `init`
 and `review` say that instead: 0.21.0 reads the lock, but not Devin's or Codex's files, so its
-`check` reports those plugins as `plugin.removed` and fails. `push` sends plugins too, which
-control plane 0.8.0 or later records (see [the hosted control plane](#the-hosted-control-plane)).
-`policy export`, `run` and `deniedCapabilities` apply to MCP servers only.
+`check` reports those plugins as `plugin.removed` and fails. 0.22.0 does not pin a Codex plugin
+in the repository's own marketplace, so its `check` reports one that a later release pinned as
+`plugin.removed` as well. `push` sends plugins too, which control plane 0.8.0 or later records
+(see [the hosted control plane](#the-hosted-control-plane)). `policy export`, `run` and
+`deniedCapabilities` apply to MCP servers only.
 
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:

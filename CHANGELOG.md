@@ -30,6 +30,21 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   install is said as a note, as `check` says it. A plugin's change names its key and file as `check`
   does, `plugin:formatter@acme-tools › skills/format/SKILL.md`; a server's is printed as before.
 
+### Changed
+
+- **A Codex plugin kept in the repository's own marketplace is pinned.** 0.22.0 left a local path
+  in the repository's marketplace to review; `init` and `check` now pin it as they pin a plugin in
+  a Claude Code or Copilot marketplace kept in the repository, hashing each file where it sits, so
+  a pull request that edits one is `plugin.context.changed`, `plugin.code.changed` or
+  `plugin.file.changed` by what the file does, and fails `check` until `review` accepts it. **A
+  repository whose `.codex/config.toml` enables such a plugin gets `plugin.added` for it on the
+  first `check` after upgrading, which fails until `init` or `review` pins it.** A local path that
+  is or passes through a symbolic link cannot be pinned and leaves the audit incomplete (exit 2)
+  until acknowledged; one that does not exist is still skipped with a note. The lock format is
+  unchanged: the pin is a `relative` origin with the plugin's folder, under the marketplace file
+  0.22.0 already recorded. 0.22.0 parses such a lock but does not pin these plugins, so its `check`
+  reports them as `plugin.removed`: raise the version your CI runs as well.
+
 ## [0.22.0] - 2026-12-07
 
 ### Added

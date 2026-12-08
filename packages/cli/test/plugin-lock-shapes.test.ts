@@ -1,8 +1,9 @@
 /**
  * Every lock shape phase 2 writes for Devin's and Codex's plugins, read by the lock parser and the
- * published JSON Schema as they shipped in 0.21.0. Neither changed in phase 2 (`lockfileVersion`,
- * `schema.ts` and `schema/mcp.lock.schema.json` are untouched), so a lock this suite accepts is one
- * the published 0.21.0 CLI parses.
+ * published JSON Schema as they shipped in 0.21.0. Neither changed in phase 2 or since, when Codex's
+ * plugins in the repository's marketplace began to be pinned (`lockfileVersion`, `schema.ts` and
+ * `schema/mcp.lock.schema.json` are untouched), so a lock this suite accepts is one the published
+ * 0.21.0 and 0.22.0 CLIs parse.
  */
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -84,9 +85,14 @@ beforeAll(async () => {
       entry("fmt", { source: "npm", package: "fmt", version: "1.0.0", registry: origin }),
       entry("ranged", { source: "npm", package: "fmt", version: "^1.0.0", registry: origin }),
       entry("gh", { source: "github", repo: "acme/gh" }),
+      entry("local", { source: "local", path: "./plugins/local" }),
     ]),
   );
-  await write(".codex/config.toml", ['[plugins."notes@team-tools"]', '[plugins."sub@team-tools"]', '[plugins."fmt@team-tools"]', '[plugins."ranged@team-tools"]', '[plugins."gh@team-tools"]', ""].join("\n"));
+  await write("plugins/local/skills/local/SKILL.md", "In the repository.\n");
+  await write(
+    ".codex/config.toml",
+    ['[plugins."notes@team-tools"]', '[plugins."sub@team-tools"]', '[plugins."fmt@team-tools"]', '[plugins."ranged@team-tools"]', '[plugins."gh@team-tools"]', '[plugins."local@team-tools"]', ""].join("\n"),
+  );
   captured = await capturePlugins({ projectRoot: root, localSources: true, timeoutMs: 20_000, env: {} });
 
   const curatedRepo = join(base, "upstream", "openai-plugins");
@@ -123,11 +129,12 @@ function lock(): Lockfile {
 }
 
 describe("the locks phase 2 writes", () => {
-  it("cover every shape: each Devin and Codex source, a required plugin, alsoIn, Codex's own marketplace, and acknowledgements", () => {
+  it("cover every shape: each Devin and Codex source, a required plugin, alsoIn, Codex's own marketplace, a plugin in the repository's, and acknowledgements", () => {
     const subjects = lock().subjects;
     expect(Object.keys(subjects).sort()).toEqual([
       "plugin:base@devin:acme/base",
       "plugin:fmt@codex:team-tools",
+      "plugin:local@codex:team-tools",
       "plugin:notes@codex:team-tools",
       "plugin:notion@codex:openai-curated",
       `plugin:plain@devin:${join(base, "upstream", "plain")}`,
@@ -139,6 +146,7 @@ describe("the locks phase 2 writes", () => {
     expect([...new Set(shapes)].sort()).toEqual([
       "codex file git-subdir+path",
       "codex file npm",
+      "codex file relative+path",
       "codex file url+path",
       "codex github+builtIn relative+path",
       "devin settings git-subdir+path",
