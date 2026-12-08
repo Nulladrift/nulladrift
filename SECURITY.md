@@ -19,6 +19,7 @@ together, and you are credited unless you ask otherwise.
 
 - **A missed change.** Any edit to a server's declared surface that `check` reports as clean,
   or, for a stdio server whose artifact was established, a different artifact running behind it.
+  The same holds for a file in a pinned plugin, and for the surface of a server a plugin brings.
   Treat a false clean as the highest-severity class in this project.
 - **Credential material reaching the lock.** `mcp.lock` is committed. Environment values,
   headers, query strings and OAuth tokens are supposed to be reduced to names before they are
@@ -37,10 +38,19 @@ together, and you are credited unless you ask otherwise.
   read-only root and no network, after fetching them in another that runs none of their code; an
   escape from that, or a way for a package's code to run while it has the network, is in scope, as is any way a hostile server's responses
   can reach a shell, a file path, or the audit process itself.
+- **A plugin running, or reaching where it should not.** A plugin's files are fetched and hashed,
+  never run: a git source is read from a scratch repository with no checkout, so no hook, filter or
+  submodule runs, and a `command` source is never run. A plugin's download, and the address of a
+  server a plugin brings, are refused at a loopback, link-local or cloud-metadata address, as
+  written or as resolved; a git source, whose name git resolves itself, as written and by a
+  metadata service's name. `check` starts a plugin's server only when the lock pins it and the
+  plugin files that define it hash as the lock's pin, and never one that runs the plugin's own
+  code. A way around any of these is in scope.
 - **A generated policy that allows more than the lock approves.** Any server that a file from
-  `policy export` lets a client start, but that `mcp.lock` does not approve (an entry that turns
-  into a wildcard, or a command that joins into another), is in scope. So is `policy check`
-  reporting a match when the deployed file allows more.
+  `policy export` lets a client start, or any plugin marketplace it lets a client install from,
+  but that `mcp.lock` does not approve (an entry that turns into a wildcard, or a command that
+  joins into another), is in scope. So is `policy check` reporting a match when the deployed file
+  allows more.
 - **A checkout choosing what nulladrift runs or where it writes.** The project under audit must
   not be able to substitute the nulladrift that audits it or the command `run` starts (a
   committed `node_modules/nulladrift`, a project `.npmrc`, a program first on `PATH`), choose the

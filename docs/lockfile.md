@@ -264,8 +264,8 @@ rule ids, and as the `kind` field in opt-in telemetry.
 | `resource.*`, `resource_template.*`, `prompt.*` | `added`, `removed`, `changed`. Resources are keyed by `uri` and templates by `uriTemplate`, so a changed URI is reported as an add plus a remove, the URI *is* the capability, and pretending otherwise would hide a widened template. |
 | `plugin.added` / `plugin.removed` | A plugin enabled in a settings file and not in the lock, and one in the lock no longer enabled. Medium and low. See §15. |
 | `plugin.source.changed` | The marketplace or the plugin's source points somewhere else. High. |
-| `plugin.context.changed` | A file that reaches the model (a skill, command, agent or output style) was added or changed. High. `member` is the file's path. |
-| `plugin.code.changed` | A file that runs or decides what runs (a hook, MCP or LSP definition, monitor, `bin/` file, skill script, manifest, or the marketplace entry) was added or changed. High. |
+| `plugin.context.changed` | A file that reaches the model (a skill, command, agent or output style) was added or changed. High. `member` is the file's path. Which kind a file is follows `pluginFileRole` (§15). |
+| `plugin.code.changed` | A file that runs or decides what runs (a hook, an MCP or LSP definition, a manifest, a script, the marketplace entry, the code a plugin's own MCP server runs) was added or changed. High. |
 | `plugin.file.changed` | Any other file was added or changed, or any file was removed. Low. |
 
 **Every kind fails `check`.** The labels rank output and feed SARIF severity; they never
@@ -652,7 +652,7 @@ other there until it can hold both.
 
 ## 14. Fields not covered above
 
-- **`generatedBy`**: the tool and version that last wrote the file, such as `nulladrift@0.19.0`.
+- **`generatedBy`**: the tool and version that last wrote the file, such as `nulladrift@0.24.0`.
   Diagnostic only: it is never used to decide whether the file is valid.
 - **`protocol.supportedVersions`**: every protocol revision a server advertised through
   `server/discover`. Modern servers only.
@@ -733,7 +733,7 @@ for Codex's own. The entry is pinned as `marketplace-entry.json`, since a local 
 manifest takes its manifest from it.
 
 `source.client` is the client's own name (`claude-code`, `copilot`, `devin`, `codex`). Only a reader
-of version 3 sees a plugin subject, and every one reads any client name.
+of version 3 or later sees a plugin subject, and every one reads any client name.
 
 ```json
 "plugin:formatter@acme-tools": {
@@ -767,9 +767,9 @@ of version 3 sees a plugin subject, and every one reads any client name.
   are on GitHub, or gives the `npm diff` command for npm.
 
 Which change kind a file's change is depends on its path, by the layout the clients load. The
-lists are in `packages/core/src/plugins/paths.ts`, shared with the control plane. A component a
-manifest keeps outside its default folder is ranked by its path; the manifest change that moved it
-is `plugin.code.changed`, and every kind fails `check` whatever its severity.
+rules are `pluginFileRole` in `packages/core/src/plugins/paths.ts`, shared with the control plane.
+A component a manifest keeps outside its default folder is ranked by its path; the manifest change
+that moved it is `plugin.code.changed`, and every kind fails `check` whatever its severity.
 
 A plugin that cannot be pinned (a `command` source, never run; a marketplace or directory outside
 the repository; an npm range; a marketplace nobody declared; a plugin uploaded to Devin; a Devin
@@ -795,8 +795,7 @@ Hashing a plugin pins how its servers are reached, not what they offer: a remote
 its tools behind the same URL, and `npx -y some-server@latest` is the same line in the plugin while
 the package behind it changes. So the servers a pinned plugin brings are started and pinned as
 `mcp-server` subjects, and compared by the same diff as a configured server: every change kind
-in §6 applies, and the steering scan reads their descriptions. The design is
-`DESIGN-PLUGIN-SERVERS.md`; this section is what reaches the lock.
+in §6 applies, and the steering scan reads their descriptions.
 
 **Where the definitions are read.** From the plugin's files as fetched for its pin (§15), with
 nothing new downloaded. Each client that enables the plugin has its own reading:
@@ -833,8 +832,9 @@ its folder), and the plugin files those plainly load (a quoted relative path, or
 variable, one level deep), are read as text from the bytes fetched for the pin, each checked again
 against the hash just pinned, and given the steering scan. A `.env` that is only ever a property
 read (`process.env`) is not counted as a credential path. The passages join the plugin's own in
-`init` and in `check`'s `steering`, where a file's are listed when it is new or changed; nothing of
-them is written to the lock, and they never change the exit code. Each entry in `pluginCodeServers`
+`init` and in `check`'s `steering`, where a file's are listed when it is new or changed, beside
+that file's `plugin.code.changed` (high); nothing of them is written to the lock, and they never
+change the exit code. Each entry in `pluginCodeServers`
 carries `read`: every file read or not, as `{ "file", "passages", "more"?, "loadedBy"?, "note"? }`,
 where `note` says why a file was not read, or not in full: a binary or compressed file, a link, the
 4 MB read of one file, the 16 MB read of one plugin's code, or more than 16 files named by one.
