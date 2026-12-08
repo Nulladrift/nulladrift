@@ -12,6 +12,27 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Added
 
+- **`init` and `check` name content from outside the repository that a committed file asks for and
+  `mcp.lock` does not pin.** Three kinds, each read from the project's own files as its client
+  reads them: Zed's dev container extensions (`customizations.zed.extensions` in
+  `.devcontainer/devcontainer.json`, `.devcontainer.json` or `.devcontainer/<folder>/devcontainer.json`),
+  which Zed installs by name at their latest version and keeps updated, each named once per file;
+  Gemini CLI's remote subagents (a `.gemini/agents/*.md` whose front matter gives an
+  `agent_card_url`, one agent or a list), whose card Gemini CLI fetches when it loads the agent,
+  named with the URL's host only and never fetched; and `skills-lock.json`, the `skills` CLI's own
+  lockfile for `.agents/skills/`, which already records each skill's commit and content hash, so it
+  is said to be there with how many skills it pins and left alone. Information only: exit codes are
+  unchanged, nothing is written to `mcp.lock`, and a project with none of these prints nothing. The
+  human output of both commands lists each file with what it names; `check --json` adds
+  `outsideSources` (`zedExtensions`, `geminiRemoteAgents`, `skillsLock`, `notRead`, `stopped`), and
+  `comment --report` reads it back; the pull request comment lists it, collapsed, when it has
+  something else to say. A file is read only if it is a regular file of at most 1 MB (dev container
+  configs as JSON with comments and trailing commas), a symbolic link only while it stays in the
+  repository, and the scan stops after 1,000 entries in one folder, 1,000 files or 16 MB and says
+  where. Names and hosts are printed with hidden and bidirectional characters made visible. The
+  README's CODEOWNERS lines add `/.devcontainer/`, `/.devcontainer.json`, `/.gemini/agents/` and
+  `/skills-lock.json`.
+
 - **`init`, `check` and `review` start the MCP servers a plugin brings and pin their tools, as they
   do for the servers a config defines.** Hashing a plugin pinned how its servers are reached (a URL,
   a launch line), not what they offer, so a remote server could change a tool's description behind
@@ -46,11 +67,11 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   variable a new `policy.pluginUserConfig` names for each (`{ "<plugin key>": { "KEY": "VAR" } }`,
   names only, checked as credential profiles are); without one the server is not audited and the
   reason names the setting. The lock keeps placeholders and names, never a value. `push` sends them
-  only as the control plane says a person approved their plugin (below), `policy export` leaves them out of every policy and lists them
-  (its `--json` adds `pluginServers`), and `scan` does not count them as approving a server a config
-  defines. See DESIGN-PLUGIN-SERVERS.md and docs/lockfile.md §16.
+  only as the control plane says a person approved their plugin (below), `policy export` writes them
+  with their plugin (below), and `scan` does not count them as approving a server a config defines.
+  See docs/lockfile.md §16.
 - **`push` sends the MCP servers plugins bring, and starts them only as a person approved their
-  plugin in the control plane** (DESIGN-PLUGIN-SERVERS-APP.md). `push` reads no lock, so before it
+  plugin in the control plane**. `push` reads no lock, so before it
   starts any, it asks the control plane (`POST /api/v1/ingest/plugin-pins`) which pin of each plugin
   that brings a server a person stood behind, the plugin approved or a change to it accepted, and
   starts a server only when the files its definition is read from hash as that pin's: a plugin
@@ -71,8 +92,45 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   already is, so a plugin update cannot run a new command in CI before anybody has read it. `init`
   and `review`, which a person runs, start it.
 
+- **`policy export` writes plugin allowlists, and the servers a plugin brings.** None of the
+  clients keeps an allowlist of plugins, only of the marketplaces plugins may come from, so each
+  plugin `mcp.lock` pins, or agrees to leave unpinned, adds the source of its marketplace, written
+  exactly as the repository declares it so it matches what developers register:
+  `strictKnownMarketplaces` in Claude Code's drop-in and Copilot's managed settings, and
+  `[marketplaces] restrict_to_allowed_sources` with one rule per marketplace in Codex's
+  `requirements.toml`. With no plugin approved, the list is empty and every marketplace is refused,
+  the official ones included. No file force-enables a plugin (`enabledPlugins: true` would install
+  it on every machine), and Claude Code's sets `disableCommandPluginSources`, which refuses a plugin
+  whose marketplace entry is a command that runs every session and cannot be pinned. A marketplace
+  whose `ref` is not a full commit, or a plugin source that is not a commit or an exact version, is
+  reported as floating, and `--strict` fails on it, as it does for `npx -y pkg`. A marketplace kept
+  in the repository or declared inline in the settings, which an allowlist can only name by a path
+  that differs per checkout, and a Devin plugin, whose policy lives in Devin's web app, are left out
+  with the reason. The servers a plugin brings are now written with their plugin, by command or URL
+  as any server is: Claude Code and Copilot check every server a plugin adds against the managed
+  allowlist, so leaving them out refused the servers of every approved plugin. Codex lists them
+  under the plugin's own `[plugins."<plugin>".mcp_servers]`, which is what Codex applies to them,
+  and gives an approved plugin with no server to name an empty table, which keeps its filter on. A
+  server that runs a file in its plugin (`${CLAUDE_PLUGIN_ROOT}`) is still left out, since the folder
+  differs on every machine, and under `--wrap` so is a plugin's stdio server, which the plugin
+  starts itself. `policy check` compares the new keys: a deployed file without a marketplace
+  allowlist, with an extra marketplace, or missing a refusal fails. The input is built by one core
+  function, `policyInput(servers, refused, { approved, refused })`, which the control plane will call
+  with its rulings, so the CLI and the dashboard write the same bytes for the same approvals.
+
 ### Changed
 
+- **A server from Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q, Cline or Devin is written to
+  `mcp.lock`, and sent by `push`, under its client's own name**: `"client": "zed"`, `"codex"`,
+  `"gemini-cli"`, `"roo-code"`, `"kiro"`, `"amazon-q"`, `"cline"` or `"devin"`, where 0.21.0 to
+  0.23.0 wrote `generic` and let `file` say whose config it was. `push` also sends a Codex or Devin
+  plugin under its client's name, which the lock already wrote, rather than as `generic`. CLI
+  0.21.0 and later read any name in `source.client`, and control planes from 0.7.0 accept any name
+  in a reading, keeping one they do not know as `generic`; CLI 0.20.1, the GitHub Action pinned to
+  it, and control planes up to 0.6.3 refuse these names, which is why they waited. `lockfileVersion`
+  does not change. `source` is outside the digest, so nothing is drift: a lock an earlier version
+  wrote keeps `generic` for such a server until it is pinned again. The JSON Schema in `schema/`
+  lists the eight names.
 - **A lock that holds a server a plugin brings is written as `lockfileVersion: 4`**, and needs
   nulladrift 0.24.0 or later; `init` and `review` say so the first time. CLIs 0.21.0 to 0.23.0
   would take such a server for one a config defines and report it removed; they refuse version 4
@@ -83,8 +141,22 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   audited until it is agreed to with `init --allow-unreachable` or in `review`. The JSON Schema in
   `schema/` accepts version 4, `source.plugin` and `policy.pluginUserConfig`.
 
+- **`policy export --json` and the policy notes name a subject and its kind.** Each note and each
+  floating report has `subject` (a server's or plugin's key) and `kind` (`server`,
+  `plugin-server` or `plugin`) where it had `server`; the report gains `plugins: { approved,
+  refused }` and drops `pluginServers`, since those servers are now written. A policy deployed from
+  an earlier export fails `policy check` until it is exported again, because it has no marketplace
+  allowlist.
+
 ### Fixed
 
+- **Codex's policy refuses every server when nothing is approved.** With no server approved,
+  `policy export` wrote a `requirements.toml` with no `mcp_servers` table, which Codex reads as
+  allowing every MCP server, while the command said every file refused every server. `policy check`
+  reported even that file as "`mcp_servers` is not set, so Codex allows every MCP server". It now
+  writes `mcp_servers = {}`. When the only servers approved are ones plugins bring, it writes one
+  entry that matches nothing instead, at an `.invalid` address, because an empty table would
+  disable those too.
 - **A plugin's download or git source at a cloud metadata service's name is refused, as one at its
   address was.** `metadata.google.internal`, `metadata` and `instance-data` resolve to the metadata
   address only inside the cloud they belong to. A download's own lookup refused them there, but git

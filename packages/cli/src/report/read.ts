@@ -65,6 +65,18 @@ const reportSchema = z
         stopped: text.optional(),
       })
       .optional(),
+    // Absent from a report written before outside content was reported.
+    outsideSources: z
+      .object({
+        zedExtensions: z.array(z.object({ file: text, extensions: z.array(text), more: z.number().int().positive().optional() })),
+        geminiRemoteAgents: z.array(
+          z.object({ file: text, agents: z.array(z.object({ name: text.optional(), host: text.optional() })), more: z.number().int().positive().optional() }),
+        ),
+        skillsLock: z.object({ file: text, skills: z.number().int().nonnegative() }).optional(),
+        notRead: z.array(z.object({ file: text, reason: text })),
+        stopped: text.optional(),
+      })
+      .optional(),
   })
   // The rest of what `check --json` writes (tool, summary, unverifiedReasons) is not rendered.
   .passthrough();
@@ -86,6 +98,7 @@ export async function readCheckReport(path: string): Promise<{ report: AuditRepo
     ...(parsed.floating !== undefined ? { floating: parsed.floating } : {}),
     ...(parsed.floatingDependencies !== undefined ? { floatingDependencies: parsed.floatingDependencies } : {}),
     ...(parsed.instructionFiles !== undefined ? { instructionFiles: parsed.instructionFiles } : {}),
+    ...(parsed.outsideSources !== undefined ? { outsideSources: parsed.outsideSources } : {}),
     serversChecked: parsed.serversChecked,
     ...(parsed.pluginsChecked !== undefined ? { pluginsChecked: parsed.pluginsChecked } : {}),
     ...(parsed.pluginGaps !== undefined ? { pluginGaps: parsed.pluginGaps } : {}),

@@ -157,38 +157,41 @@ export function profileKey(server: string, profile: string): string {
   return `${server}#${profile}`;
 }
 
-/** The clients whose config files are read, each by its own rules. */
-export type ClientKind =
-  | "claude-code"
-  | "claude-desktop"
-  | "vscode"
-  | "cursor"
-  | "copilot"
-  | "windsurf"
-  | "zed"
-  | "codex"
-  | "gemini-cli"
-  | "roo-code"
-  | "kiro"
-  | "amazon-q"
-  | "cline"
-  | "devin"
-  | "generic"
-  | "manual";
-
 /**
- * The names a lock is written with in `source.client`.
+ * The names a lock is written with in `source.client`: every client whose config files are read,
+ * each by its own name, plus `generic` for a file named with `--config` and `manual` for a server
+ * the registry crawl reads.
  *
- * CLI 0.20.1, the GitHub Action pinned to it, and control planes up to 0.6.3 refuse a lock that
- * names any other client, so a server read from a client not listed here is written as `generic`,
- * and its `file` still says which client's config it came from. Readers from 0.21.0 accept any
- * name. Writing a client under its own name is a matter of adding it here, once the readers in use
- * are ones that accept it.
+ * CLIs 0.21.0 to 0.23.0 wrote a server from Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q,
+ * Cline or Devin as `generic`, because CLI 0.20.1, the GitHub Action pinned to it, and control
+ * planes up to 0.6.3 refuse a lock or a reading that names a client outside the first six here.
+ * Readers from CLI 0.21.0 and control plane 0.7.0 accept any name, and read one they do not know as
+ * `generic`, so a client is written as itself; `lockfileVersion` does not change for it.
  */
-export const LOCK_CLIENTS = ["claude-code", "claude-desktop", "vscode", "cursor", "copilot", "windsurf", "generic", "manual"] as const;
+export const LOCK_CLIENTS = [
+  "claude-code",
+  "claude-desktop",
+  "vscode",
+  "cursor",
+  "copilot",
+  "windsurf",
+  "zed",
+  "codex",
+  "gemini-cli",
+  "roo-code",
+  "kiro",
+  "amazon-q",
+  "cline",
+  "devin",
+  "generic",
+  "manual",
+] as const;
 export type LockClient = (typeof LOCK_CLIENTS)[number];
 
-/** The name written for a client, and the name a lock's `source.client` is read as: one not listed is `generic`. */
+/** The clients whose config files are read, each by its own rules. One list with the names written, so a client read is a client named. */
+export type ClientKind = LockClient;
+
+/** The name a lock's `source.client` is read as: one this version does not know, which a later version may write, is `generic`. */
 export function lockClient(client: string): LockClient {
   return (LOCK_CLIENTS as readonly string[]).includes(client) ? (client as LockClient) : "generic";
 }

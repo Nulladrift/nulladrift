@@ -366,7 +366,7 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     transport: entry.transport.type,
     protocolEra: entry.protocol.era,
     protocolVersion: entry.protocol.version,
-    // A lock a later version wrote may name a client control planes up to 0.6.3 refuse; it is read as `generic`.
+    // By its own name, which control planes from 0.7.0 accept. One a later version wrote, which this one does not know, is read as `generic`.
     client: lockClient(entry.source.client),
     // An absolute path, for a file named with --config outside the project and the home directory.
     sourceFile: cutLabel(entry.source.file, MAX_SOURCE_FILE),

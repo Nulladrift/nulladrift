@@ -90,6 +90,8 @@ export function renderJsonReport(report: AuditReport, exitCode: ExitCode): strin
       pluginCodeServers: report.pluginCodeServers ?? [],
       /** The steering scan over the skill and instruction files committed here: read, steering, notRead, stopped. Never part of the verdict. */
       instructionFiles: report.instructionFiles ?? { read: 0, steering: [], notRead: [] },
+      /** Content from outside the repository the project names and the lock does not pin: zedExtensions, geminiRemoteAgents, skillsLock, notRead, stopped. Never part of the verdict. */
+      outsideSources: report.outsideSources ?? { zedExtensions: [], geminiRemoteAgents: [], notRead: [] },
     },
     null,
     2,

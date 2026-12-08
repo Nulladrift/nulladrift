@@ -142,10 +142,10 @@ names. A project with both of Devin's files runs the servers of both, and a name
 differently is a conflict, as it is between any two files. In Windsurf's
 `~/.codeium/windsurf/mcp_config.json` a remote server's address is `serverUrl`, as Windsurf
 writes it, or `url`; a server that sets the two to different addresses is reported as not
-audited. Servers from Zed, Codex, Gemini
-CLI, Roo Code, Kiro, Amazon Q, Cline and Devin are recorded in `mcp.lock` as `"client": "generic"`
-for now, with `file` naming the config they came from, so a lock stays readable by CLI 0.20.1 and
-the GitHub Action pinned to it.
+audited. Each server is recorded in `mcp.lock`, and sent by `push`,
+under its client's own name (`"client": "zed"`, `"codex"`, `"gemini-cli"`, `"roo-code"`, `"kiro"`,
+`"amazon-q"`, `"cline"`, `"devin"`). CLI 0.21.0 and control plane 0.7.0 and later accept them;
+CLI 0.20.1, the GitHub Action pinned to it, and control planes up to 0.6.3 refuse them.
 JetBrains AI Assistant keeps its servers in IDE settings, with no file to read. For any other
 client, name its JSON file with `--config <file>`.
 
@@ -197,6 +197,22 @@ is listed on every run, in a section of its own, and a project where it finds no
 
 These files are not pinned: a reviewed pull request covers them. This did not change the
 verdict; a project documenting its own workflow has the same shape as an attack.
+```
+
+`init` and `check` also name content from outside the repository that a committed file asks for
+and `mcp.lock` does not pin (see
+[plugins from outside the repository](#plugins-from-outside-the-repository)), in a section of its
+own on every run that finds some:
+
+```text
+3 file(s) here name content from outside the repository that mcp.lock does not pin:
+  .devcontainer/devcontainer.json
+      Zed installs 2 extension(s) by name, each at its latest version, and keeps them updated: vue, ruby
+  .gemini/agents/research.md
+      Gemini CLI remote agent research: its card is fetched from agents.example.com
+  skills-lock.json
+      A lockfile of its own: it pins 3 skill(s) by commit and content hash, so it is left to the skills CLI.
+  Reported only: this never changes the exit code, and nothing about it is written to mcp.lock.
 ```
 
 Two more runs, finding lines only. Schema drift, a tool that accepts an argument it did not
@@ -537,7 +553,7 @@ to the lock. On GitHub, in `.github/CODEOWNERS`:
 ```text
 # Approving a change to what the agents can reach
 mcp.lock                         @acme/mcp-approvers
-# Skills and instructions committed here, and the settings that enable plugins
+# Skills and instructions committed here, the settings that enable plugins, and other outside content
 /.claude/skills/                 @acme/mcp-approvers
 /.agents/skills/                 @acme/mcp-approvers
 /.github/skills/                 @acme/mcp-approvers
@@ -550,6 +566,10 @@ mcp.lock                         @acme/mcp-approvers
 /.codex/config.toml              @acme/mcp-approvers
 /.agents/plugins/                @acme/mcp-approvers
 /.claude-plugin/                 @acme/mcp-approvers
+/.devcontainer/                  @acme/mcp-approvers
+/.devcontainer.json              @acme/mcp-approvers
+/.gemini/agents/                 @acme/mcp-approvers
+/skills-lock.json                @acme/mcp-approvers
 AGENTS.md                        @acme/mcp-approvers
 CLAUDE.md                        @acme/mcp-approvers
 # ...and the files that decide whether that check runs at all
@@ -561,7 +581,10 @@ Then turn on "Require review from Code Owners" in the branch's ruleset or protec
 `mcp.lock` matches every lockfile in the repository, so a monorepo needs one line. Skills and
 instruction files in the repository are not pinned: a reviewed pull request already covers them,
 and these lines make sure the right person reviews it. The settings files are listed because
-enabling a plugin from outside the repository is a one-line edit to them. The last two lines
+enabling a plugin from outside the repository is a one-line edit to them. The dev container
+configs, Gemini CLI's agent files and `skills-lock.json` are listed for the same reason: a line in
+any of them changes what reaches the agent from outside the repository (see
+[plugins from outside the repository](#plugins-from-outside-the-repository)). The last two lines
 matter: without them, a pull request could change who reviews the lock, or stop the check from
 running.
 
@@ -607,8 +630,9 @@ turn red when `check` fails, which is the job's own status to show.
 
 A failing `check` stops an unapproved server being merged. It does not stop a developer starting
 one locally. Claude Code, GitHub Copilot (including VS Code), Cursor and Codex each enforce an MCP
-allowlist when an administrator deploys one, so `policy export` writes the servers `mcp.lock`
-approves in their formats:
+allowlist when an administrator deploys one, and Claude Code, Copilot and Codex a plugin
+marketplace allowlist, so `policy export` writes the servers and plugins `mcp.lock` approves in
+their formats:
 
 ```sh
 npx nulladrift policy export                # all clients, into ./nulladrift-policy
@@ -628,11 +652,32 @@ The client enforces the policy; nothing of Nulladrift runs alongside your agents
 and a remote server by its URL. No client compares a tool's definition, so a server that changes a
 tool under the same name still starts, and `check` in CI remains what catches that.
 
+**Plugins are allowed by marketplace.** None of these clients keeps a list of plugins, only of the
+marketplaces plugins may come from, so each approved plugin adds its marketplace's source, written
+as the repository declares it: `strictKnownMarketplaces` for Claude Code and Copilot, and
+`[marketplaces]` rules for Codex. With no plugin approved, the list is empty and every marketplace
+is refused, the official ones included. Approving one plugin lets a developer install any other
+from the same marketplace by hand; its MCP servers are still refused unless approved. No file ever
+force-enables a plugin. Claude Code's file also sets `disableCommandPluginSources`, which refuses a
+plugin whose marketplace entry is a command that runs every session and can't be pinned. Devin's
+plugin policy lives in its web app, so Devin plugins are named as left out.
+
+**The servers a plugin brings** are allowed with their plugin, by command or URL, as any server is:
+Claude Code and Copilot check every server a plugin adds against the managed allowlist. Codex lists
+them under the plugin's own `[plugins."<plugin>".mcp_servers]`. A client's allowlist can't say which
+plugin a server came with, so the same command or URL configured by hand is allowed too.
+
 **What gets left out of a policy:**
 - A server whose command holds a credential the lock redacted, or a variable, can't be named
-  exactly, so it is left out with the reason. Pass the credential through `env` instead.
+  exactly, so it is left out with the reason. Pass the credential through `env` instead. This
+  leaves out a plugin's server that runs a file in the plugin (`${CLAUDE_PLUGIN_ROOT}`), whose
+  folder differs on every machine, so clients refuse it.
+- A marketplace kept in the repository can be named only by an absolute path, which differs per
+  checkout, so it is left out; add a `pathPattern` for where your checkouts live.
 - A command that leaves the version to the registry (`npx -y pkg`) is reported, because it allows
-  every future release; `--strict` fails on it.
+  every future release, and so is a marketplace that follows a branch, or a plugin source that isn't
+  a commit or an exact version. `--strict` fails on either. Declare a marketplace with a full commit
+  as its `ref` to pin it.
 
 To keep a deployed copy honest, run `policy check --client <client> --deployed <file>` in the
 repository where your policies live. It fails when the deployed file allows anything `mcp.lock`
@@ -722,6 +767,8 @@ npx nulladrift policy export --wrap --wrap-lock /etc/nulladrift/mcp.lock
 ```
 
 Each stdio server is then allowed only in its wrapped form, so a client refuses the bare command.
+A plugin decides how its own stdio server starts, which can't go through the wrapper, so a wrapped
+policy refuses it and says so; a plugin's remote server keeps its URL.
 Deploy the lock to the `--wrap-lock` path on every machine, beside the policy. `--wrapper "<command>"`
 changes how nulladrift itself is started, for example where it is installed globally (the default is
 `npx -y --prefix=/ nulladrift@<version>`). `policy export` refuses to write through a symbolic
@@ -1002,6 +1049,24 @@ the same: name an exact version in the marketplace entry. A plugin enabled in se
 lock does not pin is `plugin.added`, so the first `check` after upgrading fails in a repository
 that already enables plugins, until `review` pins them.
 
+**What is reported, not pinned.** Three more kinds of outside content can be named in a committed
+file. Two hold a name or a URL and nothing to pin, and the third is a lockfile already, so `init`
+and `check` list them as information: they never change the exit code, and nothing about them is
+written to `mcp.lock`.
+
+| Client | File | What it names | Why it is not pinned |
+| --- | --- | --- | --- |
+| Zed | `.devcontainer/devcontainer.json`, `.devcontainer.json`, `.devcontainer/<folder>/devcontainer.json` | `customizations.zed.extensions`: extension ids | A name is all the file holds. Zed installs each at its latest version when it opens the container, and updates it when Zed starts |
+| Gemini CLI | `.gemini/agents/*.md` | A remote subagent: `agent_card_url` in the front matter | The card is fetched from the URL when Gemini CLI loads the agent. Only its host is reported; nothing is fetched |
+| `skills` CLI | `skills-lock.json` | The skills it installs into `.agents/skills/` | It is a lockfile already, with each skill's commit and content hash. `check` says how many skills it pins, and leaves it to that CLI |
+
+Each file is read as its client reads it (JSON with comments for a dev container config, YAML
+front matter for an agent), only if it is a regular file of at most 1 MB, and a symbolic link only
+while it stays in the repository. Names and hosts are printed with hidden and bidirectional
+characters made visible. `--json` carries the list as `outsideSources`
+([docs/lockfile.md](docs/lockfile.md#3-what-is-deliberately-not-pinned)), and the pull request
+comment lists it, collapsed, when it has something else to say.
+
 **The MCP servers a plugin brings.** Hashing a plugin pins *how* its servers are reached: the
 URL, or the launch line. It does not pin what they offer. A remote server can change its tools
 while its URL stays the same, and `npx -y some-server@latest` is the same line in the plugin while
@@ -1053,9 +1118,9 @@ scan of their descriptions.
   The lock keeps the placeholder, never the value. A setting it names no variable for leaves the
   server unaudited, and the report says which.
 - **Sent by `push` in lists of their own, and started there only as a person approved its plugin**
-  in the control plane (see [the hosted control plane](#the-hosted-control-plane)). **Not written by
-  `policy export`:** a client's allowlist names a server by command or URL alone, which would allow
-  it whether or not its plugin is enabled. `policy export` says which it left out.
+  in the control plane (see [the hosted control plane](#the-hosted-control-plane)). **`policy export`
+  writes it, with its plugin,** into the client allowlists (see
+  [Enforce approvals on developer machines](#enforce-approvals-on-developer-machines)).
 
 **Version 4.** A lock that holds a server a plugin brings is written as `lockfileVersion: 4`, and
 `init` and `review` say it needs nulladrift 0.24.0 or later. CLIs 0.21.0 to 0.23.0 would read such
@@ -1072,9 +1137,9 @@ and `review` say that instead: 0.21.0 reads the lock, but not Devin's or Codex's
 in the repository's own marketplace needs 0.23.0 or later, and they say that: 0.22.0 reads the
 lock but does not pin those plugins, so its `check` reports them as `plugin.removed`. `push` sends
 plugins too, which control plane 0.8.0 or later records (see
-[the hosted control plane](#the-hosted-control-plane)). `policy export`, `run` and
+[the hosted control plane](#the-hosted-control-plane)). `run` and
 `deniedCapabilities` apply to MCP servers only; `deniedCapabilities` covers the servers a plugin
-brings, and `policy export` leaves those out.
+brings. `policy export` writes plugins by the marketplace each comes from.
 
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:

@@ -94,11 +94,15 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
   reliably than we can.
 - **`source`**, for digest purposes. The entry records which config file a server came from
   so a reviewer can find it, but moving a server from `.vscode/mcp.json` to `.mcp.json` is
-  not a capability change and does not break the digest. `source.client` is written as one of
-  the names the JSON Schema lists, which CLI 0.20.1 also reads; a server from a client added
-  since (Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q, Cline, Devin) is written as `generic`, and
-  its `file` says which client's config it came from. A reader takes any name there, and reads
-  one it does not know as `generic`, so a lock a later version writes stays readable.
+  not a capability change and does not break the digest. `source.client` names the client by its
+  own name, one of those the JSON Schema lists: `zed`, `codex`, `gemini-cli`, `roo-code`, `kiro`,
+  `amazon-q`, `cline` and `devin` as well as the six clients CLI 0.20.1 knows, `generic` and
+  `manual`. A reader takes any name there, and reads one it does not know as `generic`, so a lock
+  a later version writes stays readable. That is what CLI 0.21.0 and later do; 0.20.1, and the
+  GitHub Action pinned to it, refuse a lock that names one of the eight. CLIs 0.21.0 to 0.23.0
+  wrote a server from those eight clients as `generic`, with `file` saying whose config it came
+  from; a lock they wrote keeps `generic` for such a server until it is pinned again, which is
+  not drift, since `source` is outside the digest.
 - **Skill and instruction files committed in the repository.** `AGENTS.md`, `CLAUDE.md`, and the
   project's `.claude/skills/`, `.agents/skills/`, `.github/skills/`, `.claude/commands/`,
   `.claude/agents/` and `.github/agents/` change only through a pull request, which is reviewed,
@@ -125,6 +129,46 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
   over 1 MB, or one that is not a regular file. `stopped`, when present, says where a limit on the
   whole scan (10,000 folder entries, 1,000 files or 16 MB) stopped it. `comment --report` reads
   the field back, and accepts a report written before it existed.
+- **Content from outside the repository that a committed file names and nothing here can pin.**
+  `init` and `check` report three kinds, as information: it never affects the exit code and
+  nothing about it is written to the lock.
+  - Zed's dev container extensions: `customizations.zed.extensions` in
+    `.devcontainer/devcontainer.json`, `.devcontainer.json` or `.devcontainer/<folder>/devcontainer.json`
+    (the places Zed looks, read as JSON with comments and trailing commas). Zed installs each id
+    at its latest version when it opens the container, and updates installed extensions when it
+    starts. The file holds a name and nothing else, so there is nothing to pin.
+  - Gemini CLI's remote subagents: a Markdown file directly in `.gemini/agents/` (not starting
+    with `_`) whose YAML front matter gives an `agent_card_url`, for one agent or a list of them.
+    Gemini CLI fetches the card from that URL when it loads the agent, so what the agent offers can
+    change with no commit here. Only the URL's host is reported, never its path or query, and
+    nothing is fetched. An agent with an inline `agent_card_json` is not listed: the card is in the
+    file.
+  - `skills-lock.json` at the root, which the `skills` CLI writes for the skills it installs into
+    `.agents/skills/`. It already records each skill's source commit and a content hash, so it is
+    a lockfile of its own. `init` and `check` say it is there and how many skills it pins, and
+    leave it to that CLI, which checks the installed files against it.
+
+  The human output lists each file with what it names, and the pull request comment lists it,
+  collapsed, when it has something else to say. In `--json` it is `outsideSources`:
+
+  ```json
+  "outsideSources": {
+    "zedExtensions": [{ "file": ".devcontainer/devcontainer.json", "extensions": ["vue", "ruby"] }],
+    "geminiRemoteAgents": [{ "file": ".gemini/agents/research.md", "agents": [{ "name": "research", "host": "agents.example.com" }] }],
+    "skillsLock": { "file": "skills-lock.json", "skills": 3 },
+    "notRead": []
+  }
+  ```
+
+  Each list is sorted by file. An extension is named once per file, in the file's order, and at
+  most 50 extensions or agents are listed for one file, with `more` counting the rest; a name or
+  host longer than 200 characters is cut and ends in `…`. An agent whose name or URL could not be
+  read (a block or flow value in its front matter, a URL that is not absolute) is still listed,
+  without `name` or `host`. `skillsLock` is absent when there is no such file. `notRead` names the
+  files found and not read, with why: a link out of the repository, a file over 1 MB, one that is
+  not a regular file, or one that is not valid JSON. `stopped`, when present, says where a limit on
+  the whole scan (1,000 entries in one folder, 1,000 files or 16 MB) stopped it. `comment --report`
+  reads the field back, and accepts a report written before it existed.
 
 ## 4. `behavior`: resolving non-neutral defaults
 
@@ -867,13 +911,15 @@ credential, is refused when the lock is read. Neither a variable that happens to
 `user_config.KEY` nor the default the plugin's manifest offers is used. A setting with no variable
 named, or one whose variable is not set, leaves the server not audited, and the reason names it.
 
-**Sent by `push` in lists of their own, and left out of `policy export`.** `push` reads no lock: it
-asks the control plane which pin of each plugin a person stood behind and starts a plugin's server
-only when its definition files hash as that pin's, then sends it in `pluginServers` (control plane
-0.10.0 or later), which links it to its plugin rather than taking it for a server a project
-configured. A client's allowlist names a server by command or URL alone, so writing one there would
-allow it whether or not its plugin is enabled. `policy export` lists the ones it left out. `scan`
-does not count them as approving a server a config defines.
+**Sent by `push` in lists of their own.** `push` reads no lock: it asks the control plane which pin
+of each plugin a person stood behind and starts a plugin's server only when its definition files
+hash as that pin's, then sends it in `pluginServers` (control plane 0.10.0 or later), which links it
+to its plugin rather than taking it for a server a project configured. **`policy export` writes them
+with their plugin** (from 0.24.0): a plugin's server is allowed only when the lock also pins its
+plugin, which the export allows by its marketplace. Claude Code and Copilot check every server a
+plugin adds against the managed allowlist, so leaving them out refused them. A client's allowlist
+names a server by command or URL alone, so the same command or URL configured by hand is allowed
+too. `scan` does not count them as approving a server a config defines.
 
 ## Version 4: a lock that holds a plugin's server
 
