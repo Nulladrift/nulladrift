@@ -318,7 +318,15 @@ function floatsOf(key: string, source: LockedMarketplaceSource, origin: PluginPo
 
 /** Why an approved plugin cannot be allowed by any format this export writes, or nothing when it can. */
 function pluginProblem(source: PluginPolicySource, format: PluginFormat): string | undefined {
-  if (format === "devin") return "Devin's plugin policy is a manifest edited in Devin's web app, which this export does not write yet";
+  /*
+   * Devin's documentation, read on 9 December 2026: a manifest that cannot be fetched is not
+   * enforced for that session; whether its MCP allowlist covers a plugin's servers, and what a `sha`
+   * in an `optionalPlugins` entry allows, are not stated; and its pages disagree on whether
+   * `.devin/config.json` may hold plugin lists. See docs/policy-formats.md.
+   */
+  if (format === "devin") {
+    return "Devin's plugin policy is a manifest kept in Devin's web app, not a file this export can write, and Devin documents that a manifest it cannot fetch is not enforced for that session; Devin's plugins are not covered by any file here";
+  }
   const origin = source.origin;
   if (origin !== undefined && !isOrigin(origin) && (origin as { source?: unknown }).source === "command") {
     return "its marketplace entry has a `command` source, which runs again every session and cannot be pinned; Claude Code's `disableCommandPluginSources`, which this policy sets, refuses it";

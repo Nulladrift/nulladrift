@@ -661,9 +661,9 @@ npx nulladrift policy export --client claude-code --strict
 | Client | File | Deploy it to |
 |---|---|---|
 | Claude Code | `claude-code/managed-settings.d/50-nulladrift.json` | the `managed-settings.d/` directory beside `managed-settings.json` |
-| GitHub Copilot, VS Code | `copilot/managed-settings.json` | the organization's `.github-private` repository, or MDM |
+| GitHub Copilot, VS Code | `copilot/managed-settings.json` | the `.github-private` repository your enterprise reads Copilot settings from, or MDM |
 | Cursor (Enterprise) | `cursor/dashboard-allowlist.txt`, `cursor/permissions.json` | the dashboard's MCP Allowlist, or `~/.cursor/permissions.json` by MDM |
-| Codex | `codex/requirements.toml` | merged into your `requirements.toml` |
+| Codex (CLI, app, IDE extension) | `codex/requirements.toml` | merged into your `requirements.toml` |
 
 The client enforces the policy; nothing of Nulladrift runs alongside your agents.
 
@@ -676,15 +676,25 @@ marketplaces plugins may come from, so each approved plugin adds its marketplace
 as the repository declares it: `strictKnownMarketplaces` for Claude Code and Copilot, and
 `[marketplaces]` rules for Codex. With no plugin approved, the list is empty and every marketplace
 is refused, the official ones included. Approving one plugin lets a developer install any other
-from the same marketplace by hand; its MCP servers are still refused unless approved. No file ever
+from the same marketplace by hand; its MCP servers are still refused unless approved. Where a
+plugin's own files come from isn't checked either: Claude Code's list doesn't restrict entries
+inside an allowed marketplace, and Codex fetches a plugin's own repository or npm package without
+checking it against its rules. VS Code applies the list when a plugin is installed, so one
+installed before keeps loading until `enabledPlugins` refuses it by name. No file ever
 force-enables a plugin. Claude Code's file also sets `disableCommandPluginSources`, which refuses a
-plugin whose marketplace entry is a command that runs every session and can't be pinned. Devin's
-plugin policy lives in its web app, so Devin plugins are named as left out.
+plugin whose marketplace entry is a command that runs every session and can't be pinned.
+
+Devin plugins are named as left out. Devin's plugin policy is a manifest kept in its web app, not
+a file to deploy, and Devin documents that a manifest it can't fetch isn't enforced for that
+session. [`docs/policy-formats.md`](docs/policy-formats.md#devin-plugins) lists what Devin doesn't
+document.
 
 **The servers a plugin brings** are allowed with their plugin, by command or URL, as any server is:
 Claude Code and Copilot check every server a plugin adds against the managed allowlist. Codex lists
-them under the plugin's own `[plugins."<plugin>".mcp_servers]`. A client's allowlist can't say which
-plugin a server came with, so the same command or URL configured by hand is allowed too.
+them under the plugin's own `[plugins."<plugin>".mcp_servers]`, and checks a plugin's servers only
+once some plugin has such a table, so with no Codex plugin approved the file gives one to a plugin
+that doesn't exist. A client's allowlist can't say which plugin a server came with, so the same
+command or URL configured by hand is allowed too.
 
 **What gets left out of a policy:**
 - A server whose command holds a credential the lock redacted, or a variable, can't be named

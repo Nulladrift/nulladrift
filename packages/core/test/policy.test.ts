@@ -120,6 +120,9 @@ url = "https://mcp.example-payments.com/mcp"
 
 [marketplaces]
 restrict_to_allowed_sources = true
+
+[plugins."nulladrift-refuses-unlisted-plugin-servers@nulladrift"]
+mcp_servers = {}
 `,
     );
   });

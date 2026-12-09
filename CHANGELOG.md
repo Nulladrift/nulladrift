@@ -46,6 +46,46 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   `--no-sandbox` turns it off. `policy export` leaves a measured server out of every allowlist. The
   text scan of the plugin's code still runs.
 
+### Changed
+
+- **`docs/policy-formats.md` settles most of the client behaviours it had left open, read on 9
+  December 2026.** Codex keeps an empty `mcp_servers = {}` through the merge of its requirements
+  layers, which merge table by table, so servers another layer allows add to this file's; it
+  doesn't check a plugin's own `url`, `git-subdir` or `npm` source inside an allowed marketplace;
+  and its IDE extension reads the same requirements. VS Code compares a marketplace's `ref` exactly,
+  never matches an entry that names a `path`, reads `strictKnownMarketplaces` from Copilot's managed
+  settings only (its `ChatStrictMarketplaces` policy was removed), and applies it to installs, not
+  to plugins already installed. Still not documented, and claimed nowhere: whether Claude Code
+  substitutes `${CLAUDE_PLUGIN_ROOT}` before its allowlist check or matches a `serverName` entry to
+  a plugin's server, whether Copilot CLI compares `ref`, and which plugin keys a GitHub organization
+  can set. The README and the generated README say where Copilot's file goes as GitHub documents
+  it: the `.github-private` repository the enterprise reads Copilot settings from, not any
+  organization's.
+- **A Devin plugin's note says why no file covers it.** Devin's plugin policy is a manifest kept in
+  Devin's web app, not a file to deploy, and Devin documents that a manifest it can't fetch is not
+  enforced for that session. Whether Devin's MCP allowlist covers a plugin's servers, and what a
+  `sha` in an `optionalPlugins` entry allows, are not documented, and Devin's pages still disagree
+  on whether `.devin/config.json` may hold plugin lists, so Devin plugins stay left out of every
+  policy. `docs/policy-formats.md` lists each, with its source.
+
+### Fixed
+
+- **Codex's `requirements.toml` refuses the servers of every plugin it doesn't list, also with no
+  Codex plugin approved.** Codex checks a plugin's servers only against the plugin tables,
+  `[plugins."<plugin>".mcp_servers]`, and only once one of them exists; the top-level list never
+  applies to them. A lock that approved servers but no Codex plugin was exported with no plugin
+  table, so a plugin the marketplace rules don't cover, a bundled one or one installed from the
+  workspace, started every server it brings. Whenever no approved plugin has a table, the file now
+  gives one to a plugin that doesn't exist, `nulladrift-refuses-unlisted-plugin-servers@nulladrift`,
+  with an empty `mcp_servers`, which turns the filter on for every plugin. It also keeps the filter
+  on when another requirements layer adds servers to the empty top-level list written when nothing
+  is approved, since Codex merges its layers table by table. Read in Codex's source at
+  `rust-v0.175.0`. `policy check --client codex` reports a file deployed without it ("no plugin
+  lists `mcp_servers`"), so a Codex file exported by 0.25.0 or earlier with no Codex plugin approved
+  needs exporting again. The control plane's download changes the same way once it takes this
+  version of `@nulladrift/core`.
+
+
 ## [0.25.0] - 2026-12-09
 
 ### Changed
