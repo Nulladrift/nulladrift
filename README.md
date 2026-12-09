@@ -101,7 +101,10 @@ filled as written.
 `check` also starts the MCP servers that the plugins your settings enable bring, and pins their
 tools, but only a definition `mcp.lock` already approved: one a plugin update changed is reported
 and not started until somebody runs `review`, and one that runs the plugin's own code is never
-started (see [Plugins from outside the repository](#plugins-from-outside-the-repository)).
+started by `check` (see [Plugins from outside the
+repository](#plugins-from-outside-the-repository)). `init` and `review`, run by a person at a
+terminal, can start that one in a Docker container with no network to pin its tools (see [A
+plugin's own servers, in a sandbox](#a-plugins-own-servers-in-a-sandbox)).
 
 When it fails, see what moved and decide:
 
@@ -621,6 +624,7 @@ mcp.lock                         @acme/mcp-approvers
 # Skills and instructions committed here, the settings that enable plugins, and other outside content
 /.claude/skills/                 @acme/mcp-approvers
 /.agents/skills/                 @acme/mcp-approvers
+/.codex/skills/                  @acme/mcp-approvers
 /.github/skills/                 @acme/mcp-approvers
 /.claude/commands/               @acme/mcp-approvers
 /.claude/agents/                 @acme/mcp-approvers
@@ -646,20 +650,21 @@ CLAUDE.md                        @acme/mcp-approvers
 Then turn on "Require review from Code Owners" in the branch's ruleset or protection rule. A bare
 `mcp.lock` matches every lockfile in the repository, so a monorepo needs one line. Skills and
 instruction files in the repository are not pinned: a reviewed pull request already covers them,
-and these lines make sure the right person reviews it. The settings files, and the folders a
-repository's own plugin marketplace is kept in (`.agents/plugins/`, `.claude-plugin/` and
-`.cursor-plugin/`, which Codex reads), are listed because enabling a plugin from outside the
-repository is a one-line edit to them. The dev container
-configs, Gemini CLI's agent files and `skills-lock.json` are listed for the same reason: a line in
-any of them changes what reaches the agent from outside the repository (see
+and these lines make sure the right person reviews it. Codex reads skills from `.codex/skills/` as
+well as `.agents/skills/`, and the MCP servers a skill in either asks for are pinned in `mcp.lock`
+like a configured server's. The settings files, and the folders a repository's own plugin
+marketplace is kept in (`.agents/plugins/`, `.claude-plugin/` and `.cursor-plugin/`, which Codex
+reads), are listed because enabling a plugin from outside the repository is a one-line edit to
+them. The dev container configs, Gemini CLI's agent files and `skills-lock.json` are listed for the
+same reason: a line in any of them changes what reaches the agent from outside the repository (see
 [plugins from outside the repository](#plugins-from-outside-the-repository)). The last two lines
 matter: without them, a pull request could change who reviews the lock, or stop the check from
 running.
 
-`check` still reads those skill and instruction files for passages addressed to the model, as
-information, and lists what it finds beside the verdict (see
-[what a failing check looks like](#what-a-failing-check-looks-like)). It never fails a build on
-them; the reviewer these lines name decides.
+`check` still reads the skill and instruction files named under
+[what a failing check looks like](#what-a-failing-check-looks-like) for passages addressed to the
+model, as information, and lists what it finds beside the verdict. It never fails a build on them;
+the reviewer these lines name decides.
 
 | Host | Same thing |
 | --- | --- |
@@ -811,14 +816,14 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 in the project the client starts it in, where a copy committed to `node_modules` or a registry the
 project's `.npmrc` names would otherwise run in nulladrift's place.
 
-It starts the server at once with the client's own stdin and stdout, so nothing of the protocol
-passes through it, and it exits with the server's code. The server gets the client's environment,
-less what npm added to it: no `node_modules/.bin` on PATH, and none of npm's `npm_*` variables
-unless the lock records them. While the server runs it compares the command, the artifact behind it
-(against the registry your own `~/.npmrc` names, never one the server's environment or the project
-picks), and any variable that loads code (`NODE_OPTIONS`, `LD_PRELOAD`, `DYLD_*`, `PYTHONPATH`) or
-chooses a registry (`npm_config_registry`, `UV_INDEX_URL`, `PIP_INDEX_URL`) with the lock, and
-writes what differs to stderr, which the client keeps in its MCP logs:
+By default it starts the server at once with the client's own stdin and stdout, so nothing of the
+protocol passes through it, and it exits with the server's code. The server gets the client's
+environment, less what npm added to it: no `node_modules/.bin` on PATH, and none of npm's `npm_*`
+variables unless the lock records them. While the server runs it compares the command, the artifact
+behind it (against the registry your own `~/.npmrc` names, never one the server's environment or
+the project picks), and any variable that loads code (`NODE_OPTIONS`, `LD_PRELOAD`, `DYLD_*`,
+`PYTHONPATH`) or chooses a registry (`npm_config_registry`, `UV_INDEX_URL`, `PIP_INDEX_URL`) with
+the lock, and writes what differs to stderr, which the client keeps in its MCP logs:
 
 ```
 nulladrift run: memory differs from mcp.lock (observe only: it was started anyway)
@@ -858,7 +863,8 @@ nulladrift run: memory was not started: it differs from mcp.lock (--enforce)
 What it cannot check is refused as well: a lock it cannot read, a package registry that does not
 answer, a lock that pins no package for the command, and a server the lock agreed to leave
 unaudited, since the lock pins nothing that server lists. A refusal exits `1` when something
-differs or is not approved, and `2` when something could not be checked, before anything starts.
+differs or is not approved, and `2` when something could not be checked (`2` when both), before
+anything starts.
 `--no-provenance` skips the package check, as it does without `--enforce`. The check runs before
 the server starts, so the registry lookup is added to its start; `--timeout` bounds it.
 
@@ -921,7 +927,10 @@ const memory = new MCPServerStdio({ name: "memory", fullCommand: "...", toolFilt
 ```
 
 `lock` is the parsed `mcp.lock`. Anything else that holds a `tools/list` result can call
-`checkTools(lock, server, listing)` from `@nulladrift/core`.
+`checkTools(lock, server, listing)` from `@nulladrift/core`. To decide item by item, as
+`run --enforce` does, `checkListing(lock, server, list, items)` says which tools, prompts, resources
+or resource templates of one page the lock approves, and `checkInstructions(lock, server, text)`
+whether the server's instructions are the pinned ones.
 
 Both adapters observe only: every tool goes through, and a changed or unpinned tool is reported to
 an `onDrift` callback, or as a `console.warn` line per change, in `check`'s words
@@ -1163,15 +1172,17 @@ credential helpers and SSH keys work as well. Nothing about a credential is writ
 | `plugin.removed` | low | In the lock, no longer enabled |
 | `plugin.source.changed` | high | The marketplace or the plugin's source points somewhere else |
 | `plugin.context.changed` | high | A file that reaches the model was added or changed: a skill, command, agent or output style |
-| `plugin.code.changed` | high | A file that runs or decides what runs was added or changed: a hook, an MCP or LSP definition, a manifest, a script, the marketplace entry, the code a plugin's own MCP server runs |
+| `plugin.code.changed` | high | A file that runs or decides what runs was added or changed: a hook, an MCP or LSP definition, a manifest, the marketplace entry, and anywhere in the plugin a file whose name says it runs or decides what is installed (`.js`, `.py`, `.sh`, `.wasm`, `package.json`, `requirements.txt`, a `Dockerfile`), such as the code a plugin's own MCP server runs |
 | `plugin.file.changed` | low | Any other file was added or changed, or any file was removed |
 
 A file's kind is decided by its path, by the rules of `pluginFileRole` in
 [`packages/core/src/plugins/paths.ts`](packages/core/src/plugins/paths.ts), which the control plane
-shares. Severity ranks; every kind fails `check`. When both commits are on GitHub, the change links
-the comparison; for npm it gives the `npm diff` command. Passages in a skill, command or agent that
-read as instructions to the model are shown at `init` and, when the file changes, at `check`, the
-way tool descriptions are. They never change the exit code.
+shares: a file whose name says it runs is code wherever it sits, and any other file is ranked by
+where it sits ([docs/lockfile.md](docs/lockfile.md#15-plugins) has the full list). Severity ranks;
+every kind fails `check`. When both commits are on GitHub, the change links the comparison; for npm
+it gives the `npm diff` command. Passages in a skill, command or agent that read as instructions to
+the model are shown at `init` and, when the file changes, at `check`, the way tool descriptions
+are. They never change the exit code.
 
 **What cannot be pinned.** A `command` source, which a client runs on every machine to produce the
 plugin, is never run here, and a marketplace or directory on a path outside the repository is on
@@ -1258,8 +1269,11 @@ scan of their descriptions.
   own, keyed with the first client that reads it so: `… › linear (copilot)`.
 - **A server that needs a sign-in, a token or a setting** is handled as a configured server is:
   `nulladrift login '<key>'`, CI variables or credential profiles named by its key, and otherwise
-  not audited (exit 2) unless agreed to in `unaudited`. A Claude Code plugin's install-time
-  settings, `${user_config.KEY}`, come from an environment variable the lock names, names only:
+  not audited (exit 2) unless agreed to in `unaudited`. The exception is one `init` could not
+  audit, a server that refused a client with no credentials say: `check` starts only a plugin's
+  server the lock pins, so it is reported as `not started` (exit 2). No agreement covers that;
+  `--allow-unreachable` makes it a warning. A Claude Code plugin's install-time settings,
+  `${user_config.KEY}`, come from an environment variable the lock names, names only:
 
   ```json
   "policy": { "pluginUserConfig": { "plugin:alloydb@claude-plugins-official": { "project_id": "ALLOYDB_PROJECT" } } }
@@ -1296,9 +1310,11 @@ for byte.
 
 **Elsewhere.** `push` sends plugins, which control plane 0.8.0 or later records, and the servers
 they bring, which 0.10.0 or later records (see [the hosted control plane](#the-hosted-control-plane)). `policy export` writes
-plugins by the marketplace each comes from, with their servers. `run` and
-`policy.deniedCapabilities` apply to MCP servers, the servers plugins bring included, and not to a
-plugin's own files, which hold no tool to compare or classify.
+plugins by the marketplace each comes from, with their servers. `policy.deniedCapabilities`
+applies to MCP servers, the servers plugins bring included, and not to a plugin's own files, which
+hold no tool to compare or classify. `run` applies to a server a client's config starts through it:
+a plugin starts its own servers, which go through no wrapper, so `run --enforce` filters none of
+them, and a `--wrap` policy refuses a plugin's stdio server.
 
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:
@@ -1361,7 +1377,7 @@ shown with its old and new text, and the steering scan reads it. The text scan s
 | ---- | ------- |
 | `0`  | Every server and plugin matched the lock. |
 | `1`  | At least one server or plugin drifted. |
-| `2`  | The audit could not be completed: a server was unreachable or not started, a plugin could not be pinned, or the config or lockfile could not be read. |
+| `2`  | The audit could not be completed: a server was unreachable, or a plugin could not be pinned, and `mcp.lock` does not agree to leave it unaudited (below); a plugin's server was not started; a server's tools were read only in part; or the config or lockfile could not be read. |
 
 If one server drifts and another is unreachable, the exit code is `2`. An incomplete audit
 cannot claim that the drift it found is the only drift there is. Both appear in the output,
@@ -1375,7 +1391,9 @@ complete, or runs only on developers' machines), record that decision for that s
 reported as not audited and no longer fails the audit. One that is not on it, or is reached
 differently than when it went on, still fails (exit 2) and is reported as new drift, so a pull
 request cannot add a server that refuses the auditor and pass. A pinned server that does not
-answer is never covered by the list: that is an outage, not a decision. `--allow-unreachable`,
+answer is never covered by the list: that is an outage, not a decision. Nor is a plugin's server
+that `check` did not start, since it starts only one the lock pins (see
+[Plugins from outside the repository](#plugins-from-outside-the-repository)). `--allow-unreachable`,
 or `policy.allowUnreachable` in the lock, downgrades every server that could not be audited to a
 warning, on the list or not; one that is not on it is still new drift.
 
@@ -1591,7 +1609,7 @@ What a report contains, in full:
   "schema": 2,
   "installId": "3f9c2a7e-...",
   "runId": "9f3c1b80-...",
-  "auditVersion": "0.1.0",
+  "auditVersion": "0.27.0",
   "context": "ci",
   "serverCount": 7,
   "driftedServerCount": 1,
@@ -1681,7 +1699,7 @@ These are read, never required, and set by the CI provider rather than by you:
 
 | Variable | What it is used for |
 | --- | --- |
-| `CI` | Marks a reading as made in CI rather than locally, and keeps telemetry from asking a question nobody is there to answer. `CI=false` counts as unset. |
+| `CI` | Marks a reading as made in CI rather than locally, keeps telemetry from asking a question nobody is there to answer, and keeps `init` and `review` from starting a plugin's own server in the [sandbox](#a-plugins-own-servers-in-a-sandbox). `CI=false` counts as unset, and for the sandbox so do `CI=0` and an empty value. |
 | `GITHUB_REPOSITORY`, `CI_PROJECT_PATH`, `BITBUCKET_REPO_FULL_NAME`, `BUILD_REPOSITORY_NAME`, `CIRCLE_PROJECT_USERNAME` with `CIRCLE_PROJECT_REPONAME`, `BUILDKITE_REPO` | The project `push` reports under, unless `--project` names one. Outside CI it comes from the git remote (`origin`), in the same `owner/repo` shape, so a laptop and its pipeline report to one project. Only with no remote is it the directory's name, and `push` says so. |
 | `GITHUB_REF_NAME`, `CI_COMMIT_REF_NAME`, `BUILD_SOURCEBRANCH`, `BITBUCKET_BRANCH`, `BITBUCKET_TAG`, `CIRCLE_BRANCH`, `CIRCLE_TAG`, `BUILDKITE_BRANCH` | The branch or tag `push` reports, and the branch `issue` keeps an issue for, unless `--ref` names one. Outside CI, the checked-out branch. |
 | `GITHUB_SHA`, `CI_COMMIT_SHA`, `BUILD_SOURCEVERSION`, `BITBUCKET_COMMIT`, `CIRCLE_SHA1`, `BUILDKITE_COMMIT` | The commit `push` reports, unless `--commit` names one. Outside CI, `HEAD`. The repository is read from `.git` directly; `git` is never run. |

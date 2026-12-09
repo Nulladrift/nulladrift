@@ -110,9 +110,11 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
   so pinning them would ask for the same approval twice. `check` reads them with the steering scan
   instead, as information: it never affects the exit code, nothing about it is written to the
   lock, and since there is no approved copy to compare with it lists everything it finds on each
-  run, not only what is new. In SARIF each passage is `steering.passage.committed`, a note located
-  on the file, under `--sarif-steering` like the other steering notes, and fingerprinted by file,
-  kind and quote. In `--json` it is `summary.instructionSteering`, a count, and `instructionFiles`:
+  run, not only what is new. The MCP servers a Codex skill's `agents/openai.yaml` asks for are
+  pinned all the same, as servers (`source` above): it is the text that is not. In SARIF each
+  passage is `steering.passage.committed`, a note located on the file, under `--sarif-steering`
+  like the other steering notes, and fingerprinted by file, kind and quote. In `--json` it is
+  `summary.instructionSteering`, a count, and `instructionFiles`:
 
   ```json
   "instructionFiles": {
@@ -266,7 +268,7 @@ rule ids, and as the `kind` field in opt-in telemetry.
 | `plugin.added` / `plugin.removed` | A plugin enabled in a settings file and not in the lock, and one in the lock no longer enabled. Medium and low. See §15. |
 | `plugin.source.changed` | The marketplace or the plugin's source points somewhere else. High. |
 | `plugin.context.changed` | A file that reaches the model (a skill, command, agent or output style) was added or changed. High. `member` is the file's path. Which kind a file is follows `pluginFileRole` (§15). |
-| `plugin.code.changed` | A file that runs or decides what runs (a hook, an MCP or LSP definition, a manifest, a script, the marketplace entry, the code a plugin's own MCP server runs) was added or changed. High. |
+| `plugin.code.changed` | A file that runs or decides what runs (a hook, an MCP or LSP definition, a manifest, a script, the marketplace entry, the code a plugin's own MCP server runs) was added or changed. High. A file whose name says it runs or decides what is installed is code wherever it sits (§15). |
 | `plugin.file.changed` | Any other file was added or changed, or any file was removed. Low. |
 
 **Every kind fails `check`.** The labels rank output and feed SARIF severity; they never
@@ -537,6 +539,11 @@ until it is accepted again in `review`: without the list, a pull request could a
 auditor -- one that exits when the client says it is nulladrift -- and pass with nothing in the
 report. The list pins nothing and is outside every digest.
 
+Outside `check`, an agreement that records how a server is reached counts as approving that
+server to run: `policy export` allows it by its command or URL, and `scan` reports one a config
+defines as approved. It approves nothing the server lists, so `run --enforce` refuses to start it,
+and `policy export --wrap --enforce` names each such stdio server.
+
 A name defined differently in two config files is never audited and never agreed to. Each client
 reads its own file (`.vscode/mcp.json`, `.cursor/mcp.json`), so auditing one definition vouched
 for the others; `check` fails until the names differ or the definitions match.
@@ -652,13 +659,14 @@ shaped like a credential (`ghp_` and 36 letters is also a valid variable name), 
 detection that keeps a literal credential out of a pinned command.
 
 A profile is not a server a client starts, so it is left out of `policy export`, whose entry for
-the configured server already covers it. `push` sends configured servers only: the control plane
+the configured server already covers it. `run --enforce` passes an item a profile pins, as it
+passes one the server's own entry pins. `push` sends configured servers only: the control plane
 keys its inventory by how a server is reached, and two readings of one URL would contradict each
 other there until it can hold both.
 
 ## 14. Fields not covered above
 
-- **`generatedBy`**: the tool and version that last wrote the file, such as `nulladrift@0.24.0`.
+- **`generatedBy`**: the tool and version that last wrote the file, such as `nulladrift@0.27.0`.
   Diagnostic only: it is never used to decide whether the file is valid.
 - **`protocol.supportedVersions`**: every protocol revision a server advertised through
   `server/discover`. Modern servers only.
@@ -789,13 +797,14 @@ shell, PowerShell and batch (`.sh`, `.bash`, `.zsh`, `.ps1`, `.psm1`, `.bat`, `.
 `bun.lock`, `bun.lockb`, `.npmrc`, `.yarnrc.yml`, `bunfig.toml`, `requirements*.txt`,
 `pyproject.toml`, `uv.lock`, `uv.toml`, `poetry.lock`, `Pipfile`, `Pipfile.lock`, `pylock.toml`,
 `pylock.*.toml`, `Gemfile`, `Gemfile.lock`, and a `Dockerfile` or `Containerfile` (also
-`Dockerfile.*` and `*.dockerfile`). Names are compared ignoring case, and before the rules for
-text that reaches the model, so a script in a skill's folder is code. Markdown, text, images and
-data files are ranked by their folder, as before. A file whose name says nothing cannot be told
-apart: the lock holds hashes, so nothing reads it for a `#!` line. An executable with no extension
-is code in `bin/`, `scripts/`, `hooks/` or `monitors/` and `plugin.file.changed` anywhere else
-(`server/launch`), as is a file a plugin's own installer reads under a name of its choosing. The
-definition that runs such a file is code, so the change that starts running it is high.
+`Dockerfile.*`, `*.dockerfile`, `Containerfile.*` and `*.containerfile`). Names are compared
+ignoring case, and before the rules for text that reaches the model, so a script in a skill's
+folder is code. Markdown, text, images and data files are ranked by their folder, as before. A file
+whose name says nothing cannot be told apart: the lock holds hashes, so nothing reads it for a `#!`
+line. An executable with no extension is code in `bin/`, `scripts/`, `hooks/` or `monitors/` and
+`plugin.file.changed` anywhere else (`server/launch`), as is a file a plugin's own installer reads
+under a name of its choosing. The definition that runs such a file is code, so the change that
+starts running it is high.
 
 A plugin that cannot be pinned (a `command` source, never run; a marketplace or directory outside
 the repository; an npm range; a marketplace nobody declared; a plugin uploaded to Devin; a Devin
@@ -872,17 +881,18 @@ server whose `url` is empty, which Claude Code shows as not configured, is not s
 in a note.
 
 **Where it may be reached.** A plugin's server is at an address a third party chose, so it is held
-to the rules a plugin's own download is (`plugins/http.ts`): no `localhost`, no loopback, unspecified
-or link-local address, no cloud metadata address or name (`169.254.169.254`, `100.100.100.200`,
-`fd00:ec2::254`, `metadata.google.internal`), in any spelling, IPv4-mapped IPv6 included. The host is
-checked as written, once its placeholders are filled, before anything starts; a name is checked again
-in the connection's own lookup, which connects only to the addresses it lets through, so a name
-cannot resolve to an allowed address for the check and a forbidden one for the connection. OAuth
-requests made for such a server go the same way. A server refused either way is not connected to,
-and is not audited: `<host> is a loopback, link-local or metadata address, which is not connected
-to`. Like a plugin whose source is at such an address, it can be agreed to in `unaudited`, by its
-transport, so a changed address is asked about again; it is still reported as not audited on every
-run, and still fails `check` unless `--allow-unreachable` is given. A server a config defines is not
+to the rules a plugin's own download is (`plugins/http.ts`): no `localhost`, no loopback,
+unspecified or link-local address, no cloud metadata address or name (`169.254.169.254`,
+`100.100.100.200`, `fd00:ec2::254`, `metadata.google.internal`), in any spelling, IPv4-mapped IPv6
+included. The host is checked as written, once its placeholders are filled, before anything starts;
+a name is checked again in the connection's own lookup, which connects only to the addresses it
+lets through, so a name cannot resolve to an allowed address for the check and a forbidden one for
+the connection. OAuth requests made for such a server go the same way. A server refused either way
+is not connected to, and is not audited: `<host> is a loopback, link-local or metadata address,
+which is not connected to`. Like a plugin whose source is at such an address, it can be agreed to
+in `unaudited`, by its transport, so a changed address is asked about again. Agreed to, one refused
+as written is still reported as not audited on every run, and no longer fails `check` (§10);
+otherwise it fails (exit 2) unless `--allow-unreachable` is given. A server a config defines is not
 held to this: its address is the project's choice. Tests reach a stand-in on 127.0.0.1 with
 `NULLADRIFT_TEST_LOCAL_SOURCES=1`, which allows loopback and nothing else.
 
@@ -930,10 +940,13 @@ and not started, until `review` pins it.
   variables, never their values.
 
 **Sign-in, tokens and settings.** As for a configured server, and otherwise not audited (exit 2)
-unless agreed to in `unaudited`, keyed as the subject would be. `nulladrift login` and `logout` take
-the server's key (`nulladrift login 'plugin:linear@acme-tools › linear'`) and store a token for its
-address, which is what `check` looks one up by. A `${VAR}` is filled from the environment, as CI
-sets it. A credential profile (§13) is named by the server's key too,
+unless agreed to in `unaudited`, keyed as the subject would be, with one exception: `check` starts
+only a server the lock pins, so one that `init` could not audit, because it refused a client with
+no credentials say, is `notStarted` in `check`, which no agreement covers. `--allow-unreachable`
+makes it a warning, and the agreement keeps it from being `server.added`. `nulladrift login` and
+`logout` take the server's key (`nulladrift login 'plugin:linear@acme-tools › linear'`) and store a
+token for its address, which is what `check` looks one up by. A `${VAR}` is filled from the
+environment, as CI sets it. A credential profile (§13) is named by the server's key too,
 `"credentials": { "plugin:linear@acme-tools › linear": { "admin": { "LINEAR_TOKEN": "LINEAR_ADMIN_TOKEN" } } }`,
 pinned as `plugin:linear@acme-tools › linear#admin`, and read only when the server it reads again
 is started. A Claude Code plugin's install-time settings, `${user_config.KEY}`, are filled from the
@@ -1042,7 +1055,7 @@ reads version 2.
 
 The version is decided by what the lock holds, when it is written, not by the caller. `init` and
 `review` say so the first time they write version 3, and removing the last plugin writes version 2
-again. This build reads 2, 3 and 4 (§16), and upgrades 1 on read as before.
+again. This build reads 2, 3, 4 (§16) and 5 (§17), and upgrades 1 on read as before.
 
 A lock that pins a Devin or Codex plugin is still version 3, with nothing in it that 0.21.0's
 parser refuses. But 0.21.0 does not read Devin's or Codex's files, so its `check` finds those

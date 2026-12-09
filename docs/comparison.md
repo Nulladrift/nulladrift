@@ -4,6 +4,11 @@ This category was empty when the project was scoped. It is not any more, and it 
 than this page did. This is what the alternatives actually cover, so the positioning rests on
 something checkable.
 
+**Updated 9 December 2026 for nulladrift 0.27.0: one cell of nulladrift's column.** Runtime
+enforcement is now opt-in for local (stdio) servers, through `run --enforce` (note ¹⁴). Nothing
+else was measured again for it: the nine changes and every other cell of nulladrift's column are as
+measured at 0.26.0, below, and no other tool's column changed.
+
 **Updated 9 December 2026 for nulladrift 0.26.0: nulladrift's column only.** The nine changes were
 run again against the published 0.26.0, as they were against 0.24.0: each variant exits 1 with the
 same finding as before, and the unchanged server exits 0. Every row of its column was re-checked

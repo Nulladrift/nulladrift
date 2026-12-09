@@ -10,7 +10,27 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- **The README, the docs, `SECURITY.md`, `CONTRIBUTING.md`, the lock's JSON Schema and `--help`
+  describe 0.27.0.** Each was read again against the code at `v0.27.0`. `docs/lockfile.md` said this
+  build reads lock versions 2 to 4, where it reads 5 too, and that a plugin's server refused for its
+  address still fails `check` without `--allow-unreachable` once agreed to, which 0.25.0 changed.
+  The schema said an agreement passes only under `--allow-unreachable`, that a server is the only
+  kind of subject, that only Claude Code's and Copilot's settings enable plugins, and that nothing
+  else reviews a server's `instructions`. The README said `run` applies to the servers plugins
+  bring, which start through no wrapper, its exit codes and `--help` left out the agreement in
+  `mcp.lock`, and the Action's `exit-code` output left out plugins. The README and
+  `docs/lockfile.md` said an agreement covers a plugin's server that `init` could not audit, such as
+  one that needs a sign-in; it does not, since `check` starts only a plugin's server the lock pins,
+  so such a server is `not started` (exit 2) unless `--allow-unreachable` is given. Also said now:
+  that `CI` keeps the sandbox off, `.codex/skills/` in the CODEOWNERS example, `checkListing` and
+  `checkInstructions`, which commands `--json`, `--sarif`, `--api`, `--token` and `--project` apply
+  to, `run --enforce` in `SECURITY.md` and `docs/policy-formats.md`, how `scan`, `policy export` and
+  `run --enforce` treat an agreement, and the Docker suite that `CONTRIBUTING.md` said nothing
+  needed. `docs/comparison.md` says at the top that 0.27.0 changed one cell of nulladrift's column,
+  runtime enforcement, and that the rest stays as measured at 0.26.0. The README is what npm shows,
+  so the next release is the one that corrects it there.
 
 ## [0.27.0] - 2026-12-09
 
