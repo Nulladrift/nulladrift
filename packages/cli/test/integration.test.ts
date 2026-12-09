@@ -240,6 +240,28 @@ describe("init then check", () => {
   );
 
   /*
+   * A config file that could not be read has no server in it to call new, and nothing to agree to:
+   * the flag lets it warn, and without the flag it fails the audit. `--json` says it is a file, as
+   * `push` does, so a control plane can apply the same rule under its own switch.
+   */
+  it(
+    "fails closed on a config file it cannot read, only warns with --allow-unreachable, and says it is a file",
+    async () => {
+      const root = await workspace({ fixture: fixtureServer("base") });
+      await capturingStdout(() => withIsolatedHome(root, () => runInit(options(root))));
+      await mkdir(join(root, ".cursor"), { recursive: true });
+      await writeFile(join(root, ".cursor", "mcp.json"), "{ not json", "utf8");
+
+      expect((await capturingStdout(() => withIsolatedHome(root, () => runCheck(options(root, { timeoutMs: 5_000 }))))).result).toBe(EXIT_INCOMPLETE);
+      const lenient = await capturingStdout(() => withIsolatedHome(root, () => runCheck(options(root, { timeoutMs: 5_000, allowUnreachable: true, format: "json" }))));
+      expect(lenient.result).toBe(EXIT_CLEAN);
+      const report = JSON.parse(lenient.output) as { unreachable: Array<Record<string, unknown>> };
+      expect(report.unreachable).toEqual([{ server: ".cursor/mcp.json", reason: expect.stringMatching(/not valid JSON/), kind: "unreachable", file: true }]);
+    },
+    TIMEOUT_MS * 2,
+  );
+
+  /*
    * A pin displaced by a file in the pull request. `.npmrc` sending the package's scope to
    * another registry turned a pinned npm package into "could not establish" and an exit 0, so the
    * author of the pull request decided whether substitution was checked at all.

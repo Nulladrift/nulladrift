@@ -10,6 +10,19 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+### Added
+
+- **`push` says when what it could not read is a file.** A config file that could not be read, a
+  settings file read for plugins, and a plugin's file of definitions are still sent by their path,
+  in `unreachable`, `unreachablePlugins` and `unreachablePluginServers`, and now with `file: true`.
+  Without it a control plane could not tell such a file from a server whose transport could not be
+  read or sent, and under its "Warn only" setting for servers that cannot be reached it failed the
+  file, where `check --allow-unreachable` only warns about one. With it, a control plane can apply
+  the rule `check` applies: a warning under the switch, and an unfinished audit (exit 2) without it.
+  A control plane that predates the field drops it and treats the file as before. `check --json`
+  carries the same `file: true` on each such entry in `unreachable`, and `push` now says such a
+  config file "could not be read" rather than "could not be reached".
+
 ### Changed
 
 - **`docs/policy-formats.md` says why `policy export` writes nothing for Antigravity, read on

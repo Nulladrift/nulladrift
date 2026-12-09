@@ -61,6 +61,8 @@ const reportSchema = z
         reason: text,
         kind: z.enum(["auth", "forbidden", "unreachable"]),
         subject: z.literal("plugin").optional(),
+        // Absent from a report written before a file that could not be read said it was one.
+        file: z.literal(true).optional(),
         notStarted: z.literal(true).optional(),
         // Absent from a report written before an agreement in mcp.lock was enough on its own.
         agreed: z.literal(true).optional(),

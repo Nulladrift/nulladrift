@@ -53,6 +53,15 @@ export interface Unreachable {
    */
   subject?: "plugin";
   /**
+   * A file that could not be read, named by its path, rather than a server or plugin: a config file,
+   * a settings file read for plugins, or a plugin's file of definitions (or a bundle its mcpServers
+   * names by URL, which is not fetched). Nothing in it was read, so
+   * there is no server to call new and nothing to agree to: `--allow-unreachable` makes it a warning,
+   * and without the flag it leaves the audit unfinished. `push` sends it as `file: true`, so a
+   * control plane can tell it from a server that did not say how it is reached and apply the same rule.
+   */
+  file?: true;
+  /**
    * A server a plugin brings that `check` read and did not start, because the lock has not approved
    * the definition it would start: new, or changed upstream since. `review` starts it.
    */
