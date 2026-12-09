@@ -548,7 +548,7 @@ under (`source.client`), so VS Code (`.vscode/mcp.json`) and Copilot CLI
 (`~/.copilot/mcp-config.json`) are two, and so are Windsurf (its own `mcp_config.json`) and Devin
 (`.devin/` and Devin's user directory). The plugin readers add no client: the plugins pinned come
 from four of the fifteen, Claude Code, Copilot, Codex and Devin. Seven were added in 0.21.0, Devin
-in 0.23.0 and Antigravity after 0.25.0; this page said thirteen from 0.21.0. RugSnare's and
+in 0.23.0 and Antigravity from 0.26.0; this page said thirteen from 0.21.0. RugSnare's and
 `mcp-warden`'s counts were read again on 9 December 2026, with RugSnare's seven listed under [Read
 again on 9 December 2026](#read-again-on-9-december-2026); the other tools' counts are from the 30
 November reading.
