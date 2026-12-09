@@ -163,6 +163,10 @@ function unnameable(transport: LockedTransport): string | undefined {
 /** The placeholders a client fills with a plugin's own folders, in Claude Code's, Copilot's, Codex's and Devin's spellings. */
 const PLUGIN_FOLDER = /\$\{(?:CLAUDE_|COPILOT_|CURSOR_)?PLUGIN_(?:ROOT|DATA)\}/;
 
+/** Why a server whose tools were measured in a sandbox is left out: what it runs is a file of its plugin. */
+const IN_PLUGIN_SERVER =
+  "it runs a file inside its plugin, whose folder differs on every machine, so no allowlist entry can name it; its tools were measured in a sandbox, and its code is pinned by the plugin's files";
+
 /**
  * Why a server a plugin brings cannot be named, in its own terms: the plugin, not the person reading
  * the note, writes its command, so "write the value itself" is no advice for one.
@@ -190,6 +194,11 @@ const compare = (x: string, y: string): number => (x < y ? -1 : x > y ? 1 : 0);
 export interface PolicySource {
   name: string;
   transport: LockedTransport | undefined;
+  /**
+   * A server whose code is in its plugin, its tools measured in a sandbox. Its command runs a file
+   * of the plugin by a path the plugin chose, which no entry can name for every machine.
+   */
+  inPlugin?: true;
 }
 
 /**
@@ -309,7 +318,15 @@ function floatsOf(key: string, source: LockedMarketplaceSource, origin: PluginPo
 
 /** Why an approved plugin cannot be allowed by any format this export writes, or nothing when it can. */
 function pluginProblem(source: PluginPolicySource, format: PluginFormat): string | undefined {
-  if (format === "devin") return "Devin's plugin policy is a manifest edited in Devin's web app, which this export does not write yet";
+  /*
+   * Devin's documentation, read on 9 December 2026: a manifest that cannot be fetched is not
+   * enforced for that session; whether its MCP allowlist covers a plugin's servers, and what a `sha`
+   * in an `optionalPlugins` entry allows, are not stated; and its pages disagree on whether
+   * `.devin/config.json` may hold plugin lists. See docs/policy-formats.md.
+   */
+  if (format === "devin") {
+    return "Devin's plugin policy is a manifest kept in Devin's web app, not a file this export can write, and Devin documents that a manifest it cannot fetch is not enforced for that session; Devin's plugins are not covered by any file here";
+  }
   const origin = source.origin;
   if (origin !== undefined && !isOrigin(origin) && (origin as { source?: unknown }).source === "command") {
     return "its marketplace entry has a `command` source, which runs again every session and cannot be pinned; Claude Code's `disableCommandPluginSources`, which this policy sets, refuses it";
@@ -356,7 +373,7 @@ export function policyInput(approved: PolicySource[], refused: PolicySource[] = 
   const skippedPlugins = new Set(skipped.map((note) => note.subject));
 
   const allow: PolicyEntry[] = [];
-  for (const { name, transport } of approved) {
+  for (const { name, transport, inPlugin } of approved) {
     const plugin = pluginOfServerKey(name);
     const kind: PolicySubjectKind = plugin === undefined ? "server" : "plugin-server";
     if (plugin !== undefined && !allowedPlugins.has(plugin)) {
@@ -368,7 +385,7 @@ export function policyInput(approved: PolicySource[], refused: PolicySource[] = 
       skipped.push({ subject: name, kind, reason: "it was approved without a record of how it is reached" });
       continue;
     }
-    const reason = (plugin === undefined ? undefined : pluginServerProblem(transport)) ?? unnameable(transport);
+    const reason = (plugin === undefined ? undefined : inPlugin === true ? IN_PLUGIN_SERVER : pluginServerProblem(transport)) ?? unnameable(transport);
     if (reason !== undefined) skipped.push({ subject: name, kind, reason });
     else allow.push(entryOf(name, transport));
   }
@@ -407,7 +424,7 @@ export function policyInputFromLock(lock: Lockfile, deny: Array<{ name: string; 
     // A credential profile is the same server read with another credential; its configured entry already names it.
     ...mcpServers(lock)
       .filter(([, subject]) => subject.credential === undefined)
-      .map(([name, subject]) => ({ name, transport: subject.transport })),
+      .map(([name, subject]) => ({ name, transport: subject.transport, ...(subject.sandbox !== undefined ? { inPlugin: true as const } : {}) })),
     // A plugin's agreement is about the plugin, and is read below; a plugin server's key is not a plugin's.
     ...Object.entries(lock.unaudited ?? {})
       .filter(([name, agreed]) => agreed.plugin === undefined && pluginFormat(name) === undefined)

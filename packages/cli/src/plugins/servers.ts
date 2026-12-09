@@ -443,7 +443,7 @@ const SERVER_NAME = /^[\x21-\x7e]{1,128}$/;
 type Item =
   | { kind: "server"; server: ConfiguredServer }
   | { kind: "skipped"; reason: string; transport?: LockedTransport }
-  | { kind: "in-plugin"; reason: string; files: string[] }
+  | { kind: "in-plugin"; reason: string; files: string[]; client: PluginClient; value: unknown; file: string }
   | { kind: "unconfigured" };
 
 /** Whose placeholders a client fills in a plugin's definitions: Codex fills none (see `Dialect`). */
@@ -461,7 +461,7 @@ interface ReadOptions {
 async function readOne(plugin: string, client: PluginClient, definition: Definition, paths: ReadonlySet<string>, options: ReadOptions): Promise<Item> {
   const { value } = definition;
   const code = pluginCode(value, paths);
-  if (code !== undefined) return { kind: "in-plugin", reason: code, files: definitionFiles(value, paths) };
+  if (code !== undefined) return { kind: "in-plugin", reason: code, files: definitionFiles(value, paths), client, value, file: definition.file };
   if (isObject(value) && value["command"] === undefined && (value["url"] === "" || value["serverUrl"] === "")) return { kind: "unconfigured" };
 
   const name = pluginServerKey(plugin, definition.name);
@@ -517,7 +517,12 @@ function identity(item: Item): string {
     case "skipped":
       return stableKey({ kind: "skipped", recorded: item.transport ?? null, reason: item.reason });
     case "in-plugin":
-      return stableKey({ kind: "in-plugin", reason: item.reason });
+      /*
+       * What it runs, as its client fills it: two clients whose definitions differ are two servers,
+       * since a sandbox starts each and pins what it lists. Readings that differ only in where a
+       * client starts the server or what it exports are one, started as the first client reads it.
+       */
+      return stableKey({ kind: "in-plugin", reason: item.reason, definition: item.value ?? null, dialect: dialectOf(item.client) });
     case "unconfigured":
       return "unconfigured";
   }
@@ -545,6 +550,18 @@ export interface HeldServer {
   notStarted?: true;
 }
 
+/** A server whose code is in its plugin, as its first client reads it: what a sandbox would start. */
+export interface SandboxCandidate {
+  /** The subject key, `<plugin key> › <server>`. */
+  key: string;
+  plugin: string;
+  client: PluginClient;
+  /** The definition as the plugin writes it. */
+  definition: unknown;
+  /** The file in the plugin that defines it. */
+  file: string;
+}
+
 export interface PluginServerPlan {
   /** To start, exactly as configured servers are started. */
   start: ConfiguredServer[];
@@ -552,6 +569,8 @@ export interface PluginServerPlan {
   held: HeldServer[];
   /** Servers that run code from the plugin: never started, and said as information, with how their code was read. */
   inPlugin: PluginCodeServer[];
+  /** Of those, the ones a definition starts (not an MCPB bundle), as a sandbox would start them. */
+  sandbox: SandboxCandidate[];
   /** Passages in the code those servers run, by plugin key and then path: information, as a plugin's skills' are. */
   codeSignals: Record<string, Record<string, SteeringSignal[]>>;
   /** Files of definitions that could not be read, by `<plugin key> › <file>`: not audited, with nothing to agree to. */
@@ -597,7 +616,7 @@ function changedSince(plugin: string, files: PluginDefinitionFiles, consulted: r
 
 /** Every server the pinned plugins bring, as each client that enables them reads them, and what to do with each. */
 export async function planPluginServers(definitions: Readonly<Record<string, PluginDefinitionFiles>>, options: PluginServerOptions): Promise<PluginServerPlan> {
-  const plan: PluginServerPlan = { start: [], held: [], inPlugin: [], codeSignals: {}, problems: [], notes: [] };
+  const plan: PluginServerPlan = { start: [], held: [], inPlugin: [], sandbox: [], codeSignals: {}, problems: [], notes: [] };
   const problems = new Map<string, string>();
   // By key: the plugin, why it runs the plugin's code, and the files of the plugin its definitions run.
   const inPlugin = new Map<string, { plugin: string; why: string; files: string[] }>();
@@ -660,6 +679,7 @@ export async function planPluginServers(definitions: Readonly<Record<string, Plu
           case "in-plugin":
             // Readings that agree on why can still name different files: each is read.
             inPlugin.set(key, { plugin, why: item.reason, files: [...new Set(group.flatMap((entry) => (entry.item.kind === "in-plugin" ? entry.item.files : [])))] });
+            plan.sandbox.push({ key, plugin, client: item.client, definition: item.value, file: item.file });
             break;
           case "unconfigured":
             notes.add(`${key} has no url, so ${first.client} shows it as not configured and connects to nothing; it was not started here either.`);

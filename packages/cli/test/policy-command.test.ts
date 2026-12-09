@@ -213,6 +213,14 @@ describe("policy check for Codex", () => {
     expect(drift.missesApproved).toEqual(["added: command npx -y added-server@2.0.0"]);
   });
 
+  it("reports a file merged in before plugin servers were filtered with no Codex plugin approved", async () => {
+    await writeLock(approved);
+    await deploy((await readFile(FIXTURE, "utf8")).replace(/\n# Codex checks a plugin's servers[\s\S]*$/, "\n"));
+    const run = await check();
+    expect(run.result).toBe(EXIT_DRIFT);
+    expect(run.stdout).toMatch(/Weakens the policy:\s+no plugin lists `mcp_servers`, so Codex allows every server every plugin brings/);
+  });
+
   it("compares the name as well as what runs, as Codex does", async () => {
     await writeLock(approved);
     await deploy((await readFile(FIXTURE, "utf8")).replace("[mcp_servers.docs]", "[mcp_servers.documentation]"));
@@ -226,7 +234,7 @@ describe("policy check for Codex", () => {
     await deploy('allowed_approval_policies = ["never"]\n');
     expect((await check()).stdout).toMatch(/Weakens the policy:\s+`mcp_servers` is not set, so Codex allows every MCP server\s+`marketplaces.restrict_to_allowed_sources` is not true/);
 
-    await deploy('[marketplaces]\nrestrict_to_allowed_sources = true\n\n[mcp_servers.docs.identity]\nurl = { match = "regex", value = ".*" }\n');
+    await deploy('[marketplaces]\nrestrict_to_allowed_sources = true\n\n[plugins."nulladrift-refuses-unlisted-plugin-servers@nulladrift"]\nmcp_servers = {}\n\n[mcp_servers.docs.identity]\nurl = { match = "regex", value = ".*" }\n');
     const unreadable = JSON.parse((await check(true)).stdout) as { problems: string[] };
     expect(unreadable.problems).toEqual(["docs: not an entry Codex can read (a regex rule takes `expression` and nothing else)"]);
 
@@ -460,6 +468,20 @@ describe("policy export with plugins", () => {
     expect(run.stdout).toMatch(/Left out of every policy[\s\S]*plugin:local@in-repo: its marketplace is a folder in the repository/);
     expect(run.stdout).toMatch(/Allowed, with what a plugin installs left to a branch or a registry:\s+plugin:formatter@acme-tools: marketplace github acme\/tools at main, which can change/);
     expect((await claudeFile()).strictKnownMarketplaces).toEqual([{ source: "github", repo: "acme/tools", ref: "main" }]);
+    expect((await captured(() => runPolicy(options({ strict: true })))).result).toBe(EXIT_DRIFT);
+  });
+
+  it("leaves a Devin plugin out of every policy and says why, and turns Codex's plugin server filter on with no Codex plugin approved", async () => {
+    const devin = "plugin:helper@devin:acme/helper";
+    await writePluginLock({ [devin]: pinnedPlugin({ source: "github", repo: "acme/helper" }) });
+    const run = await captured(() => runPolicy(options({})));
+    expect(run.result).toBe(EXIT_CLEAN);
+    expect(run.stdout).toMatch(/Left out of every policy[\s\S]*plugin:helper@devin:acme\/helper: Devin's plugin policy is a manifest kept in Devin's web app, not a file this export can write/);
+    expect(run.stdout).toContain("a manifest it cannot fetch is not enforced for that session; Devin's plugins are not covered by any file here");
+    const toml = await readFile(join(root, "nulladrift-policy", "codex", "requirements.toml"), "utf8");
+    expect(toml).toContain('[plugins."nulladrift-refuses-unlisted-plugin-servers@nulladrift"]\nmcp_servers = {}\n');
+    const readme = await readFile(join(root, "nulladrift-policy", "README.md"), "utf8");
+    expect(readme).toContain("with no Codex plugin approved, a plugin that doesn't exist gets an empty one");
     expect((await captured(() => runPolicy(options({ strict: true })))).result).toBe(EXIT_DRIFT);
   });
 
