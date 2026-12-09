@@ -1,5 +1,5 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import { defineConfig, type Options } from "tsup";
 
 type Plugin = NonNullable<Options["esbuildPlugins"]>[number];
@@ -80,7 +80,9 @@ function thirdPartyLicenses(): Plugin {
         const sections = [...packages.entries()]
           .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
           .map(([key, entry]) => [`${key} (${entry.license})`, "", ...entry.texts].join("\n"));
-        const out = dirname(resolve(base, build.initialOptions.outdir ?? "dist", "x"));
+        // Before tsup writes the bundle: on a clean checkout the folder does not exist yet.
+        const out = resolve(base, build.initialOptions.outdir ?? "dist");
+        mkdirSync(out, { recursive: true });
         writeFileSync(
           join(out, "THIRD-PARTY-LICENSES"),
           [

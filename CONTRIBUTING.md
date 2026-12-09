@@ -51,13 +51,12 @@ pnpm example:emit
 **`@nulladrift/core` is a devDependency of the CLI on purpose.** tsup bundles it; a regular
 dependency would put a `workspace:*` reference in the published tarball that npm cannot resolve.
 
-**The CLI's runtime dependencies are devDependencies too, for the same reason and one more.**
-tsup bundles them, so an install of a release runs the tree `pnpm-lock.yaml` pinned and CI tested,
+**The CLI's runtime dependencies are devDependencies too, and tsup bundles them as well,** so an install of a release runs the tree `pnpm-lock.yaml` pinned and CI tested,
 not whatever their ranges match on the day someone installs it. Their licences go beside the bundle
 in `dist/THIRD-PARTY-LICENSES`. CI fails a packed CLI that declares a dependency or imports
 anything but Node's own modules.
 
-**Its `exports` point at source and `publishConfig.exports` points at `dist`.** The workspace
+**`@nulladrift/core`'s `exports` point at source and `publishConfig.exports` points at `dist`.** The workspace
 resolves TypeScript directly, so nothing has to be built before anything else can typecheck, while
 the published artifact is compiled JavaScript with types. The control plane consumes that
 published artifact rather than a copy of this source, because both sides have to reach the same
