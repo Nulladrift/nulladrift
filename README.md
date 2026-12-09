@@ -1512,7 +1512,7 @@ under [Other CI systems](#other-ci-systems):
 nulladrift:
   id_tokens:
     NULLADRIFT_ID_TOKEN:
-      aud: nulladrift
+      aud: https://nulladrift.example.com # your control plane's address, as push is given it
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
     - (cd "$tool" && npm install nulladrift@0.27.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
@@ -1525,7 +1525,7 @@ Buildkite and CircleCI are asked directly; Bitbucket Pipelines hands its token o
 |---|---|---|---|
 | Buildkite | `buildkite-agent oidc request-token`, for the audience it needs | Yes | `organization/pipeline` |
 | CircleCI | `circleci run oidc get`, for the audience it needs; a job re-run with SSH is refused | Yes | `github.com/owner/repository`, with the host, as CircleCI names it |
-| Bitbucket Pipelines | only when handed over: add `oidc: audiences: [nulladrift]` to the step and set `NULLADRIFT_ID_TOKEN: $BITBUCKET_STEP_OIDC_TOKEN`. Never sent unasked: its default audience is the workspace, which an AWS role trusts | No | `bitbucket/<repository UUID>` |
+| Bitbucket Pipelines | only when handed over: add `oidc: audiences: [https://nulladrift.example.com]`, your control plane's address, to the step and set `NULLADRIFT_ID_TOKEN: $BITBUCKET_STEP_OIDC_TOKEN`. Never sent unasked: its default audience is the workspace, which an AWS role trusts | No | `bitbucket/<repository UUID>` |
 
 These need control plane 0.5.0 or later, which accepts Buildkite's issuer by default. A CircleCI organization's issuer
 (`https://oidc.circleci.com/org/ORG_ID`) and a Bitbucket workspace's are named in its
@@ -1678,7 +1678,7 @@ where a flag does the same job the flag wins.
 | `NULLADRIFT_API_URL` | `push` | The control plane to push readings to. Same as `--api`. |
 | `NULLADRIFT_TOKEN` | `push`, `policy check --api` | The collector token issued in the dashboard. Same as `--token`. Keep it in a CI secret; `push` refuses an address with credentials in it. |
 | `NULLADRIFT_ID_TOKEN` | `push` | A CI identity token the pipeline minted for this job, which proves which build sent the reading. GitLab mints one into it with `id_tokens` (above); any CI that can mint an OpenID Connect token can set it. GitHub Actions, Buildkite and CircleCI need nothing here: `push` asks for one itself (on GitHub when the job has `id-token: write`). Bitbucket Pipelines hands its step token over in it (above). |
-| `NULLADRIFT_BUILD_AUDIENCE` | `push` | The audience `push` asks GitHub Actions, Buildkite or CircleCI to mint that token for. Defaults to `nulladrift`; change it only together with the control plane's setting of the same name. When set, it also takes the place of the control plane's address in the reading token's audience, which the control plane accepts because it is configured with the same value. Empty counts as unset, so `${{ vars.X }}` for an unset variable falls back to the default. |
+| `NULLADRIFT_BUILD_AUDIENCE` | `push` | The audience `push` asks GitHub Actions, Buildkite or CircleCI to mint that token for. Defaults to the control plane's origin (from `--api` or `NULLADRIFT_API_URL`), which control plane 0.14.1 and later expect; before 0.27.1 it was `nulladrift`, which they refuse unless their operator allows the shared audience. Change it only together with the control plane's setting of the same name. When set, it also takes the place of the control plane's address in the reading token's audience, which the control plane accepts because it is configured with the same value. Empty counts as unset, so `${{ vars.X }}` for an unset variable falls back to the default. |
 | `GITHUB_TOKEN` | `comment`, `check --comment`, `issue` | Lets `check` post its findings on the pull request under review, and `issue` keep the drift issue. In GitHub Actions pass `${{ secrets.GITHUB_TOKEN }}` to the step, with `pull-requests: write` for comments and `issues: write` for the issue. Without it, both post nothing and say so. |
 | `NULLADRIFT_GITLAB_TOKEN` | `comment`, `check --comment`, `issue` | A GitLab token with the `api` scope (a project access token, Reporter or above), for merge request comments and the drift issue from GitLab CI, or from CircleCI, Buildkite or Jenkins building a GitLab project. GitLab's own `CI_JOB_TOKEN` cannot write notes or issues. A self-managed instance is reached only when named in `NULLADRIFT_GITLAB_API_URL` (or by GitLab CI's own `CI_API_V4_URL`), never an address made from a repository URL. |
 | `NULLADRIFT_BITBUCKET_TOKEN` | `comment`, `check --comment` | A Bitbucket access token with `pullrequest:write`, for pull request comments from Bitbucket Pipelines, CircleCI, Buildkite or Jenkins. |
