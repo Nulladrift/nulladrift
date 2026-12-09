@@ -35,6 +35,17 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   allowlist either, only switches that turn plugins or the marketplace off. The page lists each,
   with its source.
 
+### Fixed
+
+- **`docs/comparison.md` measures 0.26.0.** The nine changes were run again against
+  `nulladrift@0.26.0` from npm and the CLI built at `v0.26.0`: each variant exits 1 with the finding
+  0.24.0 gave, and the unchanged server exits 0. Every row of nulladrift's column was checked again
+  against the source at the tag. The page now says what 0.26.0 adds to rows it covers: fifteen
+  clients with Antigravity, the MCP servers a Codex skill's `agents/openai.yaml` asks for, and a
+  plugin's own MCP server started by `init` and `review` in a Docker sandbox to pin its tools,
+  which its note on plugin servers had said was never started. No other tool's column changed. The
+  README is what npm shows, so the next release is the one that corrects it there.
+
 
 ## [0.26.0] - 2026-12-09
 
