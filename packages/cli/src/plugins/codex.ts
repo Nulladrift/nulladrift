@@ -42,11 +42,12 @@
  * marketplace; the entry is pinned as `marketplace-entry.json`, as phase 1 pins one, because with
  * no manifest of its own a local plugin takes its manifest from the entry.
  */
-import { realpath } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { relative, sep } from "node:path";
 import { parse as parseToml } from "smol-toml";
+import { tomlReason } from "../config/discover";
 import { withoutBom } from "../config/jsonc";
-import { readRegularFile } from "../lock/files";
+import { caseLocator, severalReason, type Located } from "../lib/case-paths";
+import { readProjectFile } from "../lock/files";
 import { pluginKey, type LockedMarketplaceSource, type LockedPluginSource, type LockedPluginWhence } from "../lock/types";
 import { own } from "../lib/own";
 import { MAX_MARKETPLACE_BYTES } from "./git";
@@ -90,26 +91,45 @@ interface Enabled {
   remote?: string;
 }
 
-/** The plugins the project's config turns on, or nothing when it has no config. */
-async function enabledIn(projectRoot: string, result: ReaderResult): Promise<Enabled[]> {
-  const text = await readRegularFile(join(projectRoot, CODEX_CONFIG_FILE));
-  if (typeof text !== "string") {
-    if (text.problem !== "does not exist") result.problems.push({ file: CODEX_CONFIG_FILE, reason: text.problem });
-    return [];
+type Locate = (root: string, relativePath: string) => Promise<Located>;
+
+/**
+ * A file in the repository as Codex on macOS or Windows opens it, whatever its case
+ * (`lib/case-paths.ts`): its text and its path as committed, nothing when it is not there, or the
+ * problem with it, two names for it among them. Never through a link out of the repository.
+ */
+async function repositoryFile(projectRoot: string, written: string, locate: Locate, max?: number): Promise<{ file: string; text: string } | { file: string; problem: string } | undefined> {
+  const found = await locate(projectRoot, written);
+  if (found.found === "none") return undefined;
+  if (found.found === "several") return { file: written, problem: severalReason(found.paths, projectRoot) };
+  const file = relative(projectRoot, found.path).split(sep).join("/");
+  const text = await readProjectFile(found.path, projectRoot, max);
+  if (typeof text === "string") return { file, text };
+  return text.problem === "does not exist" ? undefined : { file, problem: text.problem };
+}
+
+/** The plugins the project's config turns on, and the config's path, or nothing when it has no config. */
+async function enabledIn(projectRoot: string, result: ReaderResult, locate: Locate): Promise<{ file: string; enabled: Enabled[] }> {
+  const read = await repositoryFile(projectRoot, CODEX_CONFIG_FILE, locate);
+  if (read === undefined) return { file: CODEX_CONFIG_FILE, enabled: [] };
+  const file = read.file;
+  if ("problem" in read) {
+    result.problems.push({ file, reason: read.problem });
+    return { file, enabled: [] };
   }
   let config: unknown;
   try {
-    config = parseToml(withoutBom(text));
+    config = parseToml(withoutBom(read.text));
   } catch (error) {
-    result.problems.push({ file: CODEX_CONFIG_FILE, reason: `not valid TOML: ${(error as Error).message.split("\n")[0]}` });
-    return [];
+    result.problems.push({ file, reason: `not valid TOML: ${tomlReason(error)}` });
+    return { file, enabled: [] };
   }
-  result.filesRead.push(CODEX_CONFIG_FILE);
+  result.filesRead.push(file);
   const plugins = isObject(config) ? own(config, "plugins") : undefined;
-  if (plugins === undefined) return [];
+  if (plugins === undefined) return { file, enabled: [] };
   if (!isObject(plugins)) {
-    result.problems.push({ file: CODEX_CONFIG_FILE, reason: "plugins is not a table" });
-    return [];
+    result.problems.push({ file, reason: "plugins is not a table" });
+    return { file, enabled: [] };
   }
   const fallback = own(plugins, "_default");
   const onByDefault = !(isObject(fallback) && own(fallback, "enabled") === false);
@@ -124,7 +144,7 @@ async function enabledIn(projectRoot: string, result: ReaderResult): Promise<Ena
     const remote = str(own(settings, "remote_plugin_id"));
     enabled.push({ key: pluginKey(parts.name, `codex:${parts.marketplace}`), ...parts, ...(remote ? { remote } : {}) });
   }
-  return enabled.sort((a, b) => a.key.localeCompare(b.key));
+  return { file, enabled: enabled.sort((a, b) => a.key.localeCompare(b.key)) };
 }
 
 interface Catalogue {
@@ -139,17 +159,16 @@ interface Catalogue {
  * The repository's marketplace: the first file Codex would read, read in place. Its root, where a
  * local path resolves, is the repository's (`root`, its real path), whichever of the four it is.
  */
-async function repositoryMarketplace(projectRoot: string, root: string, result: ReaderResult): Promise<{ name: string; catalogue: Catalogue } | { file: string; problem: string } | undefined> {
-  for (const file of CODEX_MARKETPLACE_FILES) {
-    const text = await readRegularFile(join(projectRoot, file), MAX_MARKETPLACE_BYTES);
-    if (typeof text !== "string") {
-      if (text.problem === "does not exist") continue;
-      return { file, problem: text.problem };
-    }
+async function repositoryMarketplace(projectRoot: string, root: string, result: ReaderResult, locate: Locate): Promise<{ name: string; catalogue: Catalogue } | { file: string; problem: string } | undefined> {
+  for (const written of CODEX_MARKETPLACE_FILES) {
+    const read = await repositoryFile(projectRoot, written, locate, MAX_MARKETPLACE_BYTES);
+    if (read === undefined) continue;
+    const file = read.file;
+    if ("problem" in read) return { file, problem: read.problem };
     result.filesRead.push(file);
     let parsed: unknown;
     try {
-      parsed = JSON.parse(withoutBom(text));
+      parsed = JSON.parse(withoutBom(read.text));
     } catch {
       return { file, problem: "is not valid JSON" };
     }
@@ -186,7 +205,8 @@ async function builtInMarketplace(name: string, builtIn: BuiltInMarketplace, fet
  */
 function localPath(path: string, file: string): string | undefined {
   if (path === "." || path === "./") return ".";
-  const relative = path.startsWith("./") ? path.slice(2) : file.endsWith(".cursor-plugin/marketplace.json") ? path : undefined;
+  // The file as committed, which may differ in case from the name Codex opened it by.
+  const relative = path.startsWith("./") ? path.slice(2) : file.toLowerCase().endsWith(".cursor-plugin/marketplace.json") ? path : undefined;
   if (relative === undefined || relative.startsWith("/") || relative.includes("\\")) return undefined;
   const parts = relative.split("/").filter((part) => part !== "");
   if (parts.length === 0 || parts.some((part) => part === "." || part === "..")) return undefined;
@@ -207,12 +227,13 @@ function gitUrl(url: string): string {
 type Plan = { pin: (fetches: Fetches, options: FetchOptions) => Promise<Fetched> } | { skip: string };
 
 /** What to do with an entry's source: fetch it, or say Codex installs nothing from it. */
-async function plan(source: unknown, catalogue: Catalogue, projectRoot: string): Promise<Plan> {
+async function plan(source: unknown, catalogue: Catalogue, projectRoot: string, locate: Locate): Promise<Plan> {
   const local = typeof source === "string" ? source : isObject(source) && source["source"] === "local" ? str(source["path"]) : undefined;
   if (typeof source === "string" || (isObject(source) && source["source"] === "local")) {
     const path = local === undefined ? undefined : localPath(local, catalogue.file);
     if (path === undefined) return { skip: `has the local path ${JSON.stringify(local ?? "")}, which Codex refuses, so it installs nothing from it` };
-    if (catalogue.inRepository && (await realpath(resolve(projectRoot, path)).catch(() => undefined)) === undefined) {
+    // Codex on macOS or Windows installs a folder whose name differs only in case, so only no match at all is nothing to install.
+    if (catalogue.inRepository && (await locate(projectRoot, path)).found === "none") {
       return { skip: `has the local path ${JSON.stringify(local)}, which is not in the repository, so Codex has nothing to install` };
     }
     // In the repository, phase 1's walk: a link, a path outside the repository, too many files or too many bytes cannot be pinned.
@@ -254,12 +275,13 @@ async function plan(source: unknown, catalogue: Catalogue, projectRoot: string):
 /** Every plugin `.codex/config.toml` enables, pinned or reported. */
 export async function captureCodex(fetches: Fetches, options: FetchOptions, builtIns: Readonly<Record<string, BuiltInMarketplace>> = CODEX_BUILT_IN_MARKETPLACES): Promise<ReaderResult> {
   const result = emptyReaderResult();
-  const enabled = await enabledIn(options.projectRoot, result);
+  const locate = caseLocator();
+  const { file: configFile, enabled } = await enabledIn(options.projectRoot, result, locate);
   if (enabled.length === 0) return result;
   // Read only once something is enabled: a marketplace on its own lists plugins and installs none.
-  const repository = await repositoryMarketplace(options.projectRoot, await fetches.root(), result);
+  const repository = await repositoryMarketplace(options.projectRoot, await fetches.root(), result, locate);
   const catalogues = new Map<string, Promise<Catalogue>>();
-  const source: LockedPluginSource = { client: "codex", file: CODEX_CONFIG_FILE, scope: "project" };
+  const source: LockedPluginSource = { client: "codex", file: configFile, scope: "project" };
 
   for (const plugin of enabled) {
     let whence: LockedPluginWhence | undefined;
@@ -294,9 +316,9 @@ export async function captureCodex(fetches: Fetches, options: FetchOptions, buil
       const where = whereOf(entry["source"]);
       whence = { marketplace: marketplace.recorded, ...(where ? { origin: where } : {}) };
 
-      const next = await plan(entry["source"], catalogue, options.projectRoot);
+      const next = await plan(entry["source"], catalogue, options.projectRoot, locate);
       if ("skip" in next) {
-        result.notes.push(`${plugin.key} is enabled in ${CODEX_CONFIG_FILE} and listed in ${catalogue.file}, but ${next.skip}.`);
+        result.notes.push(`${plugin.key} is enabled in ${configFile} and listed in ${catalogue.file}, but ${next.skip}.`);
         continue;
       }
       const fetched = await next.pin(fetches, options).catch((error: Error) => {

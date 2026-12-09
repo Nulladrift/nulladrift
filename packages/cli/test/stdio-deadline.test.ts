@@ -111,7 +111,7 @@ describe("a stdio server that ignores being closed", () => {
       JSON.stringify({ mcpServers: { stubborn: { command: process.execPath, args: [script], env: { PID_FILE: pidFile, ANSWERS: "nothing" } } } }),
       "utf8",
     );
-    const cli = spawn(process.execPath, ["--import", "tsx", join(PACKAGE, "src", "index.ts"), "init", "--allow-unreachable", "--timeout", "1000", "--cwd", root], {
+    const cli = spawn(process.execPath, ["--import", "tsx", join(PACKAGE, "src", "index.ts"), "init", "--start-servers", "--allow-unreachable", "--timeout", "1000", "--cwd", root], {
       cwd: PACKAGE,
       env: { ...process.env, HOME: join(root, "no-home"), NO_COLOR: "1" },
       stdio: "ignore",

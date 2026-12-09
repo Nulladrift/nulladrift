@@ -57,6 +57,7 @@ function options(root: string, overrides: Partial<CommonOptions> = {}): CommonOp
     lockPath: join(root, "mcp.lock"),
     configFiles: [],
     timeoutMs: TIMEOUT_MS,
+    startServers: true,
     allowUnreachable: false,
     format: "human",
     ...overrides,

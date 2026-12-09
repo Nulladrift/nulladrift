@@ -38,7 +38,6 @@
  *   one requires, `<that plugin's key> › <its manifest>`, the way a report names a file in a plugin.
  *   `alsoIn` lists the other places that name it.
  */
-import { join } from "node:path";
 import { parseJsonc, withoutBom } from "../config/jsonc";
 import { pluginKey, type LockedPluginWhence } from "../lock/types";
 import { own } from "../lib/own";
@@ -230,15 +229,15 @@ interface Node {
 /** Every plugin `.devin/config.json` names, and every plugin those require, pinned or reported. */
 export async function captureDevin(fetches: Fetches, options: FetchOptions): Promise<ReaderResult> {
   const result = emptyReaderResult();
-  const read = await readSettings(join(options.projectRoot, DEVIN_CONFIG_FILE));
+  const read = await readSettings(options.projectRoot, DEVIN_CONFIG_FILE);
   if (!read.present) return result;
   if ("reason" in read) {
-    result.problems.push({ file: DEVIN_CONFIG_FILE, reason: read.reason });
+    result.problems.push({ file: read.file, reason: read.reason });
     return result;
   }
-  result.filesRead.push(DEVIN_CONFIG_FILE);
+  result.filesRead.push(read.file);
   if (!isObject(read.value)) {
-    result.problems.push({ file: DEVIN_CONFIG_FILE, reason: "not a JSON object" });
+    result.problems.push({ file: read.file, reason: "not a JSON object" });
     return result;
   }
 
@@ -247,10 +246,10 @@ export async function captureDevin(fetches: Fetches, options: FetchOptions): Pro
     const value = own(read.value, list);
     if (value === undefined) continue;
     if (!Array.isArray(value)) {
-      result.problems.push({ file: DEVIN_CONFIG_FILE, reason: `${list} is not a list` });
+      result.problems.push({ file: read.file, reason: `${list} is not a list` });
       continue;
     }
-    value.forEach((entry, index) => queue.push({ entry, place: DEVIN_CONFIG_FILE, label: `${list}[${index}]`, depth: 1 }));
+    value.forEach((entry, index) => queue.push({ entry, place: read.file, label: `${list}[${index}]`, depth: 1 }));
   }
 
   /*

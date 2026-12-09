@@ -59,10 +59,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # No `cache: pnpm`, as in release.yml. The cache this would restore is written by runs on
+      # develop, the daily crawl among them, which parses what hundreds of servers send; whatever
+      # wrote it would reach the release commit. Installed from the lockfile's integrity hashes.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: pnpm
+          package-manager-cache: false
 
       - run: pnpm install --frozen-lockfile
 
@@ -156,6 +159,10 @@ jobs:
       # all a patch may touch: one commit, named for the version, editing those five files and
       # creating, deleting, renaming or re-moding nothing. A compromised build dependency could
       # otherwise widen the release pull request past what anyone expects to read in it.
+      #
+      # Three of those files are code: `version.ts` is bundled into the CLI, and either manifest
+      # could gain an install script, a `bin` or a dependency. So each must be exactly develop's,
+      # with the version and nothing else changed, as `prepare-release.mjs` writes it.
       - name: The patch is a release and nothing else
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -180,6 +187,25 @@ jobs:
               *) echo "::error::the release patch changes $(printf '%q' "$path"), which a release does not"; bad=1 ;;
             esac
           done < <(git apply --numstat "$patch")
+          # What each version file is once the patch applies, read through an index of its own, so the
+          # checkout and its index are left as they are for the next step.
+          work="$(mktemp -d)"
+          GIT_INDEX_FILE="$work/index" git read-tree HEAD
+          if ! GIT_INDEX_FILE="$work/index" git apply --cached "$patch"; then
+            echo "::error::the release patch does not apply to develop"; exit 1
+          fi
+          for path in packages/cli/package.json packages/core/package.json packages/cli/src/lib/version.ts; do
+            case "$path" in
+              *.json) git show "HEAD:$path" | awk -v v="$VERSION" '!done && sub(/"version": *"[^"]+"/, "\"version\": \"" v "\"") { done = 1 } { print }' > "$work/expected" ;;
+              *) git show "HEAD:$path" | awk -v v="$VERSION" '!done && sub(/^export const VERSION = "[^"]+";$/, "export const VERSION = \"" v "\";") { done = 1 } { print }' > "$work/expected" ;;
+            esac
+            GIT_INDEX_FILE="$work/index" git show ":$path" > "$work/patched"
+            if ! cmp -s "$work/expected" "$work/patched"; then
+              echo "::error::the release patch changes $path beyond its version:"
+              diff -u "$work/expected" "$work/patched" | sed 's/^/  /' || true
+              bad=1
+            fi
+          done
           exit "$bad"
 
       - name: Open the release pull request

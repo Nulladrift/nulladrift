@@ -109,7 +109,7 @@ afterEach(async () => {
 });
 
 function options(): CommonOptions {
-  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT, allowUnreachable: false, format: "human", provenance: false };
+  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT, startServers: true, allowUnreachable: false, format: "human", provenance: false };
 }
 
 const push = () => runPush({ ...options(), apiUrl: origin, token: "ndft_test", project: "web" });

@@ -84,6 +84,11 @@ npx nulladrift init      # discover servers, fetch capabilities, write mcp.lock
 git add mcp.lock && git commit -m "pin MCP capabilities"
 ```
 
+`init` reads a stdio server by starting it, so it runs the commands your configs name, as you,
+with your files and credentials. It lists each one first, as written (credentials left out), and
+asks before it starts any; with no terminal it starts nothing and says so, unless you pass
+`--start-servers`, which starts them without asking and still lists them.
+
 Then check every pull request against it in CI, with [the GitHub Action](#in-cicd-the-github-action)
 or as under [Other CI systems](#other-ci-systems). Both install nulladrift outside the checkout, so
 a pull request cannot swap in a copy of its own. `check` exits 0 clean, 1 drift, 2 when it could
@@ -111,6 +116,14 @@ When it fails, see what moved and decide:
 ```bash
 npx nulladrift review    # show each change, accept into the lock interactively
 ```
+
+`review` starts a server without asking only when `mcp.lock` already pins it as it starts now: the
+same command, arguments, environment names and folder, the same launch record, and the same
+release or file. Anything else, a command a pull request added or changed, a script it rewrote, or
+a plugin's server whose definition changed upstream, is listed and asked about first, so running
+`review` on a branch does not run the branch's commands before you have seen them. With no terminal
+it refuses before starting anything, unless `--accept-all` is given, and even then starts nothing
+the lock does not pin unless `--start-servers` is given too.
 
 `init` refuses to run over an existing `mcp.lock`. Re-pinning accepts every pending change
 without showing you one, which is the thing `review` exists to prevent; `nulladrift init --force`
@@ -171,6 +184,18 @@ the GitHub Action pinned to it, and control planes up to 0.6.3 refuse them. A co
 does not know `"antigravity"` yet keeps such a server as `generic`, with the file it came from.
 JetBrains AI Assistant keeps its servers in IDE settings, with no file to read. For any other
 client, name its JSON file with `--config <file>`.
+
+A file in the project is found the way a client on macOS or Windows finds it, where the filesystem
+ignores case: `.Cursor/mcp.json` is the file Cursor opens there, so it is read, and named as it is
+committed, on every filesystem, Linux CI's included. Two names for one file that differ only in
+case cannot both be checked out on macOS or Windows, and which one a checkout keeps is not the
+repository's to say, so neither is read and the audit is incomplete (exit 2) until one is gone. The
+same holds for the plugin settings below, Codex's and Devin's files, the agent and skill folders, and
+a local plugin's path. A config file in the project, and `mcp.lock`, is read only if it is a regular
+file (a config file of at most 1 MB), and a symbolic link only while it stays in the project: one
+that leads out is reported and not read. A file named with `--config`, or a lock with `--lock`, is
+read where it is. When a JSON file does not parse, the reason gives a line and column and never
+quotes the file.
 
 Antigravity's CLI, IDE and desktop app all read its two files, and its CLI takes comments and
 trailing commas in them; a remote server's address is `serverUrl` (or `url`), always Streamable
@@ -353,10 +378,10 @@ add `id-token: write` to the permissions so the reading is signed by the build t
 
 | Input | Default | What it does |
 | --- | --- | --- |
-| `command` | `check` | `check` or `push`. From 0.20.0 also `comment` or `issue`, which deliver a report an earlier step wrote and start no server. |
+| `command` | `check` | `check` or `push`. From 0.20.0 also `comment` or `issue`, which deliver a report `check` wrote and start no server. Run them in a job of their own. |
 | `args` | none | More arguments for the command, split on spaces and line breaks: `--comment`, `--allow-unreachable`, `--timeout 60000`. Quotes are not read. |
 | `sarif` | none | For `check`, from 0.14.0: write a SARIF 2.1.0 report to this path in place of the readable output. |
-| `report` | none | For `check`, from 0.20.0: write the `--json` report to this path in place of the readable output, for a later `comment` or `issue` step. |
+| `report` | none | For `check`, from 0.20.0: write the `--json` report to this path in place of the readable output, for `comment` or `issue` in a later job. |
 | `working-directory` | `.` | Where `mcp.lock` and the MCP configs are. |
 | `version` | the action's release | The nulladrift version to run from npm. |
 | `node-version` | the runner's, or 22 | Node.js to run it on. Setting it always sets that version up. |
@@ -405,27 +430,71 @@ The log then lists one line per finding in place of the readable report. On a pr
 code scanning needs GitHub Code Security. With 0.13.0, write the report yourself:
 `npx nulladrift@0.13.0 check --sarif > nulladrift.sarif`.
 
-### Comment from a step that starts no server
+### Comment from a job that starts no server
 
 `check --comment` needs a token that can write to the pull request, in the same process that
 starts every stdio server the pull request configures. A server cannot name the token in its
-config, but it can read its parent's environment as any process of the same user can. On a
-pull request from a fork, audit in one step and post in another:
+config, but it can read its parent's environment as any process of the same user can. So audit
+in one job, with no write token, and post from another, which starts nothing and is handed the
+report as an artifact:
 
-```sh
-"$nulladrift" check --json > nulladrift-report.json     # no write token in this step
-"$nulladrift" comment --report nulladrift-report.json   # the token, and no servers
+```yaml
+name: mcp
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.check.outputs.report-file }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: Nulladrift/nulladrift@v0.27.0
+        id: check
+        with:
+          report: nulladrift-report.json
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
+        with:
+          name: nulladrift-report
+          path: nulladrift-report.json
+  comment:
+    needs: check
+    if: ${{ !cancelled() && needs.check.outputs.report != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: nulladrift-report
+      - uses: Nulladrift/nulladrift@v0.27.0
+        with:
+          command: comment
+          args: --report nulladrift-report.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
 `comment` (0.19.0 and later) reads the report strictly, refuses anything `check --json` would not
-write, and starts nothing. The verdict is still `check`'s exit code. `$nulladrift` is a copy
-installed outside the checkout, as below.
+write, and starts nothing. The verdict is still `check`'s exit code, which fails the `check` job.
+GitHub gives a pull request from a fork a read-only token whatever the job asks for, so there
+the comment job cannot post. In another CI, run `"$nulladrift" comment --report
+nulladrift-report.json` in a job of its own the same way, where `$nulladrift` is a copy installed
+outside the checkout, as below.
 
-Two steps keep the token out of the servers' environment, not off their machine. `check` ends
-each server with every process in its process group, but a process that leaves the group with
-`setsid` keeps running after `check`, and in the same job it can read the next step's environment
-or rewrite the report before `comment` reads it. The strong form posts from a separate job on a
-fresh runner, handed the report as an artifact, as in the scheduled example below.
+A second step in the same job is not a second job. The servers `check` starts run as the job's
+user on the job's machine, and what they do there reaches the steps after it: a process that
+leaves its process group with `setsid` keeps running after `check`, and a server can append to the
+files the runner reads between steps (`GITHUB_PATH`, `GITHUB_ENV`), which change what every later
+step runs. Either way the next step's token, and the report it reads, are within reach. A job of
+its own on a fresh runner (GitHub-hosted runners are; a reused self-hosted runner is not) is not.
 
 ### Catch a server that changes between pull requests
 
@@ -444,43 +513,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-jobs:
-  drift:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.27.0
-        id: check
-        with:
-          report: nulladrift-report.json
-      - uses: Nulladrift/nulladrift@v0.27.0
-        if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
-        with:
-          command: issue
-          args: --report nulladrift-report.json
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-```
-
-The two steps are separate on purpose. The change this catches is a server that changed under you,
-and `check` is what starts that server. If `check` had a token that can write issues, the server
-could read it from its parent's environment and close the issue about itself. So the first step
-audits with no token, and the second posts the issue and starts nothing. The scheduled run still
-fails on drift, as `check` exits.
-
-Two steps still share a machine. `check` ends each server with every process in its process
-group, but a process that leaves the group with `setsid` survives it, and in the same job it can
-rewrite the report before `issue` reads it, or read the token from the `issue` step's environment.
-In an audit, one rewrote a drifted report as clean and `issue` closed the issue. The strong form
-runs `issue` in a job of its own, which on a GitHub-hosted runner is a fresh machine, handed the
-report as an artifact (a self-hosted runner that is reused is not fresh):
-
-```yaml
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -519,6 +551,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
+
+The two jobs are separate on purpose. The change this catches is a server that changed under you,
+and `check` is what starts that server. If the job that ran it held a token that can write issues,
+the server could take it and close the issue about itself. So `check` audits in a job with no
+token, and `issue` posts from a job of its own, on a fresh runner, that starts nothing and is
+handed the report as an artifact. The scheduled run still fails on drift, as `check` exits.
+
+Two steps of one job would not do. A server's process that leaves its process group with `setsid`
+outlives `check`, and a server can append to the files the runner reads between steps
+(`GITHUB_PATH`, `GITHUB_ENV`) to change what every later step runs, so the `issue` step's token and
+the report it reads are within reach: a process left running can rewrite a drifted report as
+clean, and `issue` then closes the issue. A self-hosted runner that is reused is not fresh either.
 
 - **One issue per branch and lockfile.** A monorepo with several locks keeps one issue for each,
   and a clean run on a feature branch never closes the default branch's issue.
@@ -910,6 +954,15 @@ accepts each server with or without it. Remote servers are not filtered: a polic
 and nothing of `run` sits between a client and an HTTP server. Neither the arguments of a tool call
 nor the servers a plugin starts itself are inspected.
 
+`--enforce` filters what passes through `run`: the server's stdin and stdout. It is not a boundary
+against the server's own code. The server runs on the same machine, as the same user, as the client,
+and a process can reach another process of its own user without going through its stdout, or change
+the client's config, the lock, or any file that user can write. So `--enforce` holds an approved
+server to what the lock approves on the protocol; it does not contain a server whose code sets out
+to get around it. To contain one, run it in a sandbox (a container or a virtual machine with none of
+your files or credentials) or as a user of its own, and start that through `run --enforce`. See
+[SECURITY.md](SECURITY.md).
+
 ### Check an agent's tools as it receives them
 
 An agent you build yourself connects to MCP servers without a client's allowlist in front of it,
@@ -1153,11 +1206,19 @@ repository. The digest covers `files` only, so a commit that moves while every f
 same is not drift. A git source is fetched shallow into a scratch repository and read blob by blob,
 never checked out: no hook runs, no submodule is fetched (one is pinned by the commit it points
 at, and reported), no LFS content is downloaded, and a symbolic link is hashed as the text of its
-target and never followed. npm sources are the registry's tarball for an exact version, checked
-against its `dist.integrity`; archives are checked against the `sha256` their entry gives. Text is
-hashed with CRLF read as LF. A token for a private repository comes from `GITHUB_TOKEN` or
-`GH_TOKEN` (github.com) or `GITLAB_TOKEN` (gitlab.com) and is sent only to that host; your own git
-credential helpers and SSH keys work as well. Nothing about a credential is written to the lock.
+target and never followed. An npm source is the registry's tarball for the version its entry
+names, checked against its `dist.integrity`; a dist-tag, or no version at all (npm's `latest`), is
+pinned at the version the tag points to when the lock is written, so a release under the tag is a
+change at the next `check`, until `review` takes it. Name an exact version to keep a plugin where
+it is. A tarball is read only as npm and Claude Code both read it: one with an entry they could
+take differently (an unusual header, name or kind of entry, links included) is not pinned, and the
+reason names the entry. Archives are checked against the `sha256` their entry gives. An npm
+tarball's `integrity`, or an archive's `sha256`, that is not the one pinned while every file
+hashes the same is `plugin.source.changed`. A git remote that answers with a redirect is not
+fetched: give the address it redirects to. Text is hashed with CRLF read as LF. A token for a
+private repository comes from `GITHUB_TOKEN` or `GH_TOKEN` (github.com) or `GITLAB_TOKEN`
+(gitlab.com) and is sent only to that host; your own git credential helpers and SSH keys work as
+well. Nothing about a credential is written to the lock.
 
 **How drift reads.** Each change names the file:
 
@@ -1170,7 +1231,7 @@ credential helpers and SSH keys work as well. Nothing about a credential is writ
 | --- | --- | --- |
 | `plugin.added` | medium | Enabled in settings, not in the lock |
 | `plugin.removed` | low | In the lock, no longer enabled |
-| `plugin.source.changed` | high | The marketplace or the plugin's source points somewhere else |
+| `plugin.source.changed` | high | The marketplace or the plugin's source points somewhere else, or its npm tarball or archive is not the one pinned though every file hashes the same |
 | `plugin.context.changed` | high | A file that reaches the model was added or changed: a skill, command, agent or output style |
 | `plugin.code.changed` | high | A file that runs or decides what runs was added or changed: a hook, an MCP or LSP definition, a manifest, the marketplace entry, and anywhere in the plugin a file whose name says it runs or decides what is installed (`.js`, `.py`, `.sh`, `.wasm`, `package.json`, `requirements.txt`, a `Dockerfile`), such as the code a plugin's own MCP server runs |
 | `plugin.file.changed` | low | Any other file was added or changed, or any file was removed |
@@ -1247,11 +1308,14 @@ scan of their descriptions.
   compressed.
 - **Not at a loopback, link-local or metadata address.** A plugin's server is at an address a third
   party chose, so it is held to the rules a plugin's own download is: `localhost`, `127.0.0.1`,
-  `169.254.169.254`, `metadata.google.internal`, `[::ffff:a9fe:a9fe]` and the like are refused as
-  written, and a name is refused when the connection's own lookup resolves it to one, so a name
-  cannot resolve one way for the check and another for the connection. Such a server is not
-  connected to, and is not audited (exit 2) until it is agreed to in `unaudited` by how it is
-  reached. A server your own config defines is not held to this: you chose its address.
+  `169.254.169.254`, `metadata.google.internal`, `[fd20:ce::254]`, `168.63.129.16` and the like
+  are refused as written, an IPv6 address that carries an IPv4 one (`[::ffff:a9fe:a9fe]`, NAT64,
+  6to4) as the IPv4 address it carries, and a name is refused when the connection's own lookup
+  resolves it to one, so a name cannot resolve one way for the check and another for the
+  connection. Such a server is not connected to, and is not audited (exit 2) until it is agreed to
+  in `unaudited` by how it is reached. A server your own config defines is not held to this: you
+  chose its address. Private ranges (`10.0.0.0/8`, `192.168.0.0/16`, `fc00::/7`) are not refused,
+  as Claude Code does not refuse them; on a self-hosted runner, keep what they reach off its network.
 - **`check` starts one only as a person approved it**: pinned in `mcp.lock`, or agreed to in
   `unaudited` as it is reached, from plugin files that hash exactly as the lock's pin of the plugin
   does. A plugin update that changes a server's definition is `plugin.code.changed`, and the server
@@ -1377,7 +1441,7 @@ shown with its old and new text, and the steering scan reads it. The text scan s
 | ---- | ------- |
 | `0`  | Every server and plugin matched the lock. |
 | `1`  | At least one server or plugin drifted. |
-| `2`  | The audit could not be completed: a server was unreachable, or a plugin could not be pinned, and `mcp.lock` does not agree to leave it unaudited (below); a plugin's server was not started; a server's tools were read only in part; or the config or lockfile could not be read. |
+| `2`  | The audit could not be completed: a server was unreachable, or a plugin could not be pinned, and `mcp.lock` does not agree to leave it unaudited (below); a plugin's server was not started; a server's tools were read only in part; the config or lockfile could not be read; or `init` or `review` started nothing, because a server `mcp.lock` does not pin was not agreed to. |
 
 If one server drifts and another is unreachable, the exit code is `2`. An incomplete audit
 cannot claim that the drift it found is the only drift there is. Both appear in the output,

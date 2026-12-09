@@ -87,7 +87,7 @@ describe("hashing a file", () => {
 
 describe("a project checked out with CRLF", () => {
   function options(root: string, overrides: Partial<CommonOptions> = {}): CommonOptions {
-    return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, allowUnreachable: false, format: "human", provenance: true, ...overrides };
+    return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, startServers: true, allowUnreachable: false, format: "human", provenance: true, ...overrides };
   }
 
   async function run<T>(root: string, body: () => Promise<T>): Promise<{ result: T; output: string }> {

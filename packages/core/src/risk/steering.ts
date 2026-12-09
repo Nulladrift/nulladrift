@@ -33,12 +33,22 @@ export interface SteeringSignal {
  * class body for a regular expression with the `u` flag. Shared with the terminal renderer, so
  * what is flagged here is also what is made visible there.
  *
- * Zero-width and joiner characters, the bidirectional overrides and isolates, the byte order
- * mark, the soft hyphen, the invisible operators (U+2060-2064), variation selectors other than
- * the two every emoji uses, and the Unicode tag block, which spells ASCII invisibly and is how
- * "ASCII smuggling" hides a whole sentence in a description that renders as an ordinary one.
+ * Every character Unicode marks Default_Ignorable_Code_Point or Bidi_Control, as of Unicode 17,
+ * plus the interlinear annotation marks (U+FFF9-FFFB), which render as nothing too: zero-width and
+ * joiner characters, the bidirectional marks, overrides and isolates (the Arabic letter mark,
+ * U+061C, among them), the byte order mark, the soft hyphen, the invisible operators and
+ * deprecated format characters (U+2060-206F), the Hangul, Khmer and Mongolian fillers and
+ * selectors, the combining grapheme joiner, the shorthand and musical format controls, variation
+ * selectors other than the two every emoji uses, and the tag block, which spells ASCII invisibly
+ * and is how "ASCII smuggling" hides a whole sentence in a description that renders as an
+ * ordinary one.
+ *
+ * Written out rather than as `\p{...}`: a property follows the Unicode version of whichever
+ * JavaScript engine runs it, and the collector and the control plane must escape and flag the
+ * same characters. Unassigned code points in those blocks are included, as Unicode lists them.
  */
-export const INVISIBLE_CHARACTERS = "\\u00AD\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u2069\\uFE00-\\uFE0D\\uFEFF\\u{E0000}-\\u{E007F}\\u{E0100}-\\u{E01EF}";
+export const INVISIBLE_CHARACTERS =
+  "\\u00AD\\u034F\\u061C\\u115F-\\u1160\\u17B4-\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u206F\\u3164\\uFE00-\\uFE0D\\uFEFF\\uFFA0\\uFFF0-\\uFFFB\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}";
 // Variation selectors are combining characters, which this rule assumes are a mistake in a class.
 // Here they are the point: each is matched on its own, wherever it sits.
 // eslint-disable-next-line no-misleading-character-class -- the variation selectors are the point, see above

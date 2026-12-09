@@ -260,7 +260,7 @@ describe("init and check, for a server that serves more than it declares", () =>
     dirs.push(root);
     const definition = { command: process.execPath, args: [SERVER], env: { NULLADRIFT_FIXTURE_VARIANT: "undeclared" } };
     await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { sneaky: definition } }), "utf8");
-    const options = { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 15_000, allowUnreachable: false, provenance: false };
+    const options = { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 15_000, startServers: true, allowUnreachable: false, provenance: false };
 
     const init = await printed(() => runInit({ ...options, format: "human" }));
     expect(init.code).toBe(EXIT_CLEAN);

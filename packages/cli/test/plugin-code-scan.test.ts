@@ -82,7 +82,7 @@ afterEach(async () => {
 });
 
 function options(format: CommonOptions["format"] = "human"): CommonOptions {
-  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 20_000, allowUnreachable: false, format, provenance: false };
+  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 20_000, startServers: true, allowUnreachable: false, format, provenance: false };
 }
 
 /** The marketplace, with one plugin whose `.mcp.json` holds `servers`, and its other files. */

@@ -10,7 +10,10 @@ executors:
     parameters:
       tag:
         type: string
-        default: "22.11"
+        # cimg/node 22.23.5 by the digest of its multi-platform index, read from Docker Hub with
+        # `docker buildx imagetools inspect cimg/node:22.23.5` on 9 December 2026. A tag can be moved
+        # to other contents; a digest cannot. To raise it, inspect the new tag the same way.
+        default: "22.23.5@sha256:bacdc18d4cc3e85d51f4bac025ac78f9b2b3fbe24783fea722943ccf56a525b6"
     docker:
       - image: cimg/node:<< parameters.tag >>
 commands:
@@ -26,7 +29,9 @@ commands:
       args:
         type: string
         default: ""
-        description: More arguments for check, such as --allow-unreachable or --comment.
+        description: >-
+          More arguments for check, such as --allow-unreachable or --comment, split on spaces. Quotes
+          are not read, and each argument may hold only letters, digits and _ . / : = @ , + -.
     steps:
       - run:
           name: nulladrift check
@@ -34,8 +39,16 @@ commands:
           # empty file and no install scripts, as the GitHub Action does. `npx nulladrift` in the
           # checkout would run a copy the pull request commits to node_modules, or fetch one from a
           # registry its .npmrc names.
+          #
+          # The parameters reach the script as variables and are never written into it. CircleCI
+          # fills `<< parameters.x >>` in as text before the shell reads the command, so a value
+          # written there was shell, run before anything below could check it: a version from a
+          # pipeline parameter an API trigger set, or arguments built from a branch name.
+          environment:
+            NULLADRIFT_VERSION: "<< parameters.version >>"
+            NULLADRIFT_ARGS: "<< parameters.args >>"
           command: |
-            version="<< parameters.version >>"
+            version="$NULLADRIFT_VERSION"
             case "$version" in
               *[!0-9.]* | *.*.*.* | .* | *. | *..*) version_ok=no ;;
               *.*.*) version_ok=yes ;;
@@ -47,8 +60,17 @@ commands:
             (cd "$tool" && npm install "nulladrift@$version" --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --cache="$tool/cache" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund --no-update-notifier) >&2 || { echo "nulladrift: could not install nulladrift@$version from registry.npmjs.org" >&2; exit 2; }
             nulladrift="$tool/node_modules/.bin/nulladrift"
             [ "$("$nulladrift" --version)" = "$version" ] || { echo "nulladrift: the installed package is not nulladrift@$version" >&2; exit 2; }
+            # Split on spaces with globbing off, and each word held to the characters an option or a
+            # path needs, so nothing in it is read as shell.
+            set -f
+            for argument in $NULLADRIFT_ARGS; do
+              case "$argument" in
+                *[!A-Za-z0-9_./:=@,+-]*) echo "nulladrift: args may hold only letters, digits and _ . / : = @ , + -, got $argument" >&2; exit 2 ;;
+              esac
+            done
             mkdir -p /tmp/nulladrift-results
-            "$nulladrift" check --junit << parameters.args >> > /tmp/nulladrift-results/nulladrift.xml
+            # shellcheck disable=SC2086
+            "$nulladrift" check --junit $NULLADRIFT_ARGS > /tmp/nulladrift-results/nulladrift.xml
       - store_test_results:
           path: /tmp/nulladrift-results
 jobs:

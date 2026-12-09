@@ -65,7 +65,7 @@ afterEach(async () => {
 });
 
 function options(format: CommonOptions["format"] = "human"): CommonOptions {
-  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT, allowUnreachable: false, format, provenance: false };
+  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT, startServers: true, allowUnreachable: false, format, provenance: false };
 }
 
 async function enable(plugins: Record<string, boolean>, marketplaceSource: unknown = { source: "git", url: fileUrl(market) }): Promise<void> {

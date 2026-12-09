@@ -4,6 +4,9 @@
  * cleaned up, and when it runs at all. `plugin-sandbox-docker.test.ts` runs the same against Docker
  * where there is one; `plugin-sandbox-lock.test.ts` is what the lock does with a measurement.
  */
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { hashContent, sha256 } from "../src/lock/files";
 import type { TreeEntry } from "../src/plugins/tree";
@@ -18,6 +21,7 @@ import {
   SANDBOX_IMAGES,
   SANDBOX_LABEL,
   sandboxLaunch,
+  sandboxOwner,
   sandboxRefusal,
   staleResources,
   STALE_AFTER_MS,
@@ -234,7 +238,8 @@ describe("choosing an image", () => {
   });
 });
 
-const LABELS = { run: "run-1", pid: 4242, host: "laptop" };
+const LABELS = { run: "run-1", pid: 4242, host: "laptop", owner: "owner-1" };
+const PROXIES = ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "FTP_PROXY", "ftp_proxy", "NO_PROXY", "no_proxy", "ALL_PROXY", "all_proxy"];
 const LAUNCH: SandboxLaunch = { image: "node", command: "node", args: ["/plugin/server.cjs", "--flag"], env: { CLAUDE_PLUGIN_ROOT: "/plugin", HOME: "/home/sandbox" }, cwd: "/project" };
 const valuesOf = (args: readonly string[], flag: string) => args.filter((_, index, all) => all[index - 1] === flag);
 
@@ -259,7 +264,7 @@ describe("docker run arguments", () => {
     process.env["SANDBOX_CANARY"] = "from-the-host";
     try {
       const args = runArgs("vol-1", LAUNCH, LABELS);
-      expect(valuesOf(args, "--env")).toEqual(["CLAUDE_PLUGIN_ROOT=/plugin", "HOME=/home/sandbox"]);
+      expect(valuesOf(args, "--env")).toEqual(["CLAUDE_PLUGIN_ROOT=/plugin", "HOME=/home/sandbox", ...PROXIES.map((name) => `${name}=`)]);
       expect(args.join(" ")).not.toContain("from-the-host");
       expect(args).not.toContain("--env-file");
     } finally {
@@ -277,9 +282,27 @@ describe("docker run arguments", () => {
     expect(runArgs("vol-1", { ...LAUNCH, image: "bun", command: "bun" }, LABELS)).toContain(SANDBOX_IMAGES.bun);
   });
 
-  it("labels every container with the run, the process and the host", () => {
-    expect(valuesOf(runArgs("vol-1", LAUNCH, LABELS), "--label")).toEqual([`${SANDBOX_LABEL}=run-1`, `${SANDBOX_LABEL}.pid=4242`, `${SANDBOX_LABEL}.host=laptop`]);
-    expect(valuesOf(extractArgs("vol-1", "node", LABELS), "--label")).toEqual([`${SANDBOX_LABEL}=run-1`, `${SANDBOX_LABEL}.pid=4242`, `${SANDBOX_LABEL}.host=laptop`]);
+  it("labels every container with the run, the process, the host and the owner", () => {
+    const labels = [`${SANDBOX_LABEL}=run-1`, `${SANDBOX_LABEL}.pid=4242`, `${SANDBOX_LABEL}.host=laptop`, `${SANDBOX_LABEL}.owner=owner-1`];
+    expect(valuesOf(runArgs("vol-1", LAUNCH, LABELS), "--label")).toEqual(labels);
+    expect(valuesOf(extractArgs("vol-1", "node", LABELS), "--label")).toEqual(labels);
+  });
+
+  /*
+   * The docker client adds the `proxies` of its own config to a container's environment unless the
+   * run sets those variables, and a proxy address often carries a password. Set to nothing, the
+   * client adds none; a proxy the plugin's definition sets itself is its own and is kept.
+   */
+  it("sets every proxy variable to nothing, so the docker client adds none from its config, unless the definition sets it", () => {
+    const own = { ...LAUNCH, env: { ...LAUNCH.env, https_proxy: "http://plugin-proxy:3128" } };
+    const env = valuesOf(runArgs("vol-1", own, LABELS), "--env");
+    expect(env).toContain("https_proxy=http://plugin-proxy:3128");
+    expect(env).not.toContain("https_proxy=");
+    for (const name of PROXIES.filter((name) => name !== "https_proxy")) expect(env).toContain(`${name}=`);
+    expect(valuesOf(extractArgs("vol-1", "node", LABELS), "--env")).toEqual(PROXIES.map((name) => `${name}=`));
+    // Before the image, where docker reads them, and not after it, where the server's command is.
+    const args = runArgs("vol-1", LAUNCH, LABELS);
+    expect(args.lastIndexOf("--env")).toBeLessThan(args.indexOf(SANDBOX_IMAGES.node));
   });
 
   it("writes the plugin with GNU tar from the same kind of container, with no network, into the volume alone", () => {
@@ -287,7 +310,7 @@ describe("docker run arguments", () => {
     const joined = args.join(" ");
     for (const flag of ["--network none", "--read-only", "--cap-drop ALL", "--security-opt no-new-privileges", "--log-driver none", "--pull never"]) expect(joined).toContain(flag);
     expect(valuesOf(args, "--mount")).toEqual(["type=volume,src=vol-1,dst=/plugin,volume-nocopy"]);
-    expect(valuesOf(args, "--env")).toEqual([]);
+    expect(valuesOf(args, "--env")).toEqual(PROXIES.map((name) => `${name}=`));
     // Root, to own the volume, with the one capability that lets GNU tar write into a 0555 folder it made.
     expect(valuesOf(args, "--cap-add")).toEqual(["DAC_OVERRIDE"]);
     expect(valuesOf(args, "--user")).toEqual(["0:0"]);
@@ -304,25 +327,60 @@ describe("docker run arguments", () => {
 });
 
 describe("cleaning up what a run left", () => {
-  const now = { host: "laptop", time: new Date("2026-12-09T12:00:00Z"), alive: (pid: number) => pid === 100 };
+  const now = { host: "laptop", owner: "me", time: new Date("2026-12-09T12:00:00Z"), alive: (pid: number) => pid === 100 };
   const made = (id: string, labels: Record<string, string>, minutesAgo = 1) => ({ id, labels, created: new Date(now.time.getTime() - minutesAgo * 60_000) });
+  const labelled = (pid: string, host: string, owner = "me") => ({ [SANDBOX_LABEL]: "r1", [`${SANDBOX_LABEL}.pid`]: pid, [`${SANDBOX_LABEL}.host`]: host, [`${SANDBOX_LABEL}.owner`]: owner });
 
-  it("removes what a process on this host left when it is no longer running", () => {
-    expect(staleResources([made("dead", { [SANDBOX_LABEL]: "r1", [`${SANDBOX_LABEL}.pid`]: "200", [`${SANDBOX_LABEL}.host`]: "laptop" })], now)).toEqual(["dead"]);
+  it("removes what a process of this owner on this host left when it is no longer running", () => {
+    expect(staleResources([made("dead", labelled("200", "laptop"))], now)).toEqual(["dead"]);
   });
 
   it("keeps what a running process here, or another host, is still using", () => {
-    expect(staleResources([made("live", { [SANDBOX_LABEL]: "r1", [`${SANDBOX_LABEL}.pid`]: "100", [`${SANDBOX_LABEL}.host`]: "laptop" })], now)).toEqual([]);
-    expect(staleResources([made("elsewhere", { [SANDBOX_LABEL]: "r1", [`${SANDBOX_LABEL}.pid`]: "200", [`${SANDBOX_LABEL}.host`]: "ci-runner" })], now)).toEqual([]);
+    expect(staleResources([made("live", labelled("100", "laptop"))], now)).toEqual([]);
+    expect(staleResources([made("elsewhere", labelled("200", "ci-runner"))], now)).toEqual([]);
   });
 
-  it("removes anything labelled that is older than any run, wherever it was made", () => {
+  it("removes anything of this owner's that is older than any run, by the daemon's clock, wherever it was made", () => {
     const old = STALE_AFTER_MS / 60_000 + 1;
-    expect(staleResources([made("old", { [SANDBOX_LABEL]: "r1", [`${SANDBOX_LABEL}.pid`]: "100", [`${SANDBOX_LABEL}.host`]: "ci-runner" }, old)], now)).toEqual(["old"]);
+    expect(staleResources([made("old", labelled("100", "ci-runner"), old)], now)).toEqual(["old"]);
+  });
+
+  // On a shared daemon: another person whose machine has the same name, or whose run is still going.
+  it("never removes what another owner made, however old, or on a host of the same name", () => {
+    const old = STALE_AFTER_MS / 60_000 + 1;
+    expect(staleResources([made("theirs", labelled("200", "laptop", "someone-else"))], now)).toEqual([]);
+    expect(staleResources([made("theirs-old", labelled("200", "laptop", "someone-else"), old)], now)).toEqual([]);
+    // Made before resources carried an owner.
+    const { [`${SANDBOX_LABEL}.owner`]: _, ...unowned } = labelled("200", "laptop");
+    expect(staleResources([made("unowned", unowned, old)], now)).toEqual([]);
+  });
+
+  // This machine's clock two hours ahead of the daemon's took a minute-old run for a leftover.
+  it("judges age by the daemon's clock, and by nothing when the daemon does not say", () => {
+    const fresh = made("fresh", labelled("100", "ci-runner"));
+    expect(staleResources([fresh], { ...now, time: new Date(now.time.getTime() + 60_000) })).toEqual([]);
+    expect(staleResources([made("old", labelled("100", "ci-runner"), STALE_AFTER_MS / 60_000 + 1)], { ...now, time: undefined })).toEqual([]);
   });
 
   it("never touches anything without the label, however old", () => {
     expect(staleResources([made("postgres", { "com.docker.compose.service": "postgres" }, 10_000), made("other", {}, 10_000)], now)).toEqual([]);
+  });
+});
+
+describe("the sandbox owner", () => {
+  it("is made once, kept owner-only in the config folder, and read back after", async () => {
+    const folder = join(await mkdtemp(join(tmpdir(), "nulladrift-owner-")), "nulladrift");
+    try {
+      const first = await sandboxOwner(folder);
+      expect(first).toMatch(/^[0-9a-f-]{36}$/);
+      expect(await sandboxOwner(folder)).toBe(first);
+      if (process.platform !== "win32") expect((await stat(join(folder, "sandbox-owner"))).mode & 0o777).toBe(0o600);
+      // Two users have two config folders, so two owners.
+      expect(await sandboxOwner(`${folder}-other`)).not.toBe(first);
+    } finally {
+      await rm(dirname(folder), { recursive: true, force: true });
+      await rm(`${folder}-other`, { recursive: true, force: true });
+    }
   });
 });
 

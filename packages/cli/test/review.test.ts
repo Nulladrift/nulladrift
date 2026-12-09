@@ -59,7 +59,7 @@ afterEach(async () => {
 });
 
 function options(): CommonOptions {
-  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT, allowUnreachable: false, format: "human" };
+  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT, startServers: true, allowUnreachable: false, format: "human" };
 }
 
 async function configure(variant: string): Promise<void> {

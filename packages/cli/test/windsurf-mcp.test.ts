@@ -258,6 +258,7 @@ describe("init --user-configs with Windsurf's file", () => {
     lockPath: join(project, "mcp.lock"),
     configFiles: [],
     timeoutMs: 10_000,
+    startServers: true,
     allowUnreachable: false,
     format: "human",
     provenance: false,
