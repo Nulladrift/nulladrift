@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.28.0] - 2026-12-09
+
 ### Changed
 
 - **A build token is minted for the control plane's own address.** `push` used to ask GitHub
@@ -148,7 +152,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   an IPv4 one (IPv4-compatible, SIIT, NAT64 and 6to4 forms) is judged as the IPv4 address it
   carries, and Google Cloud's IPv6 metadata range (`fd20:ce::/64`), `168.63.129.16` and
   `192.0.0.192` are refused.
-
 ## [0.27.0] - 2026-12-09
 
 ### Added

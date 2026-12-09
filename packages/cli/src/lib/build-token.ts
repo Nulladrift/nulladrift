@@ -130,7 +130,7 @@ export async function acquireBuildToken(options: AcquireOptions = {}): Promise<B
  * Whom a build token is for: NULLADRIFT_BUILD_AUDIENCE when it is set, else the control plane's
  * origin, as it expects. `||`, not `??`: a workflow's `${{ vars.X }}` for an unset variable is the
  * empty string, which asked GitHub for a token with an empty audience. `nulladrift`, the audience
- * before 0.27.1, only when there is no address to take an origin from.
+ * before 0.28.0, only when there is no address to take an origin from.
  */
 export function buildAudience(apiUrl: string | undefined, env: NodeJS.ProcessEnv = process.env): string {
   const configured = env["NULLADRIFT_BUILD_AUDIENCE"];
