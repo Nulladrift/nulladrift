@@ -234,7 +234,13 @@ describe("push and the servers plugins bring", () => {
       const [reading] = readings;
       expect(reading!.pluginServers).toEqual([]);
       expect(reading!.unreachablePluginServers).toEqual([
-        { server: SERVER, reason: expect.stringContaining("not started: what defines it in the plugin changed since the pin approved in the control plane (.mcp.json)") },
+        {
+          server: SERVER,
+          reason: expect.stringContaining("not started: what defines it in the plugin changed since the pin approved in the control plane (.mcp.json)"),
+          // Held for a person's approval, which no acceptance in the control plane covers; and how it would be reached.
+          cause: "not-started",
+          transport: expect.objectContaining({ type: "stdio" }),
+        },
       ]);
       expect(run.output).toContain(`not audited: ${SERVER}`);
       // The verdict is the control plane's; it answered clean.
@@ -259,7 +265,7 @@ describe("push and the servers plugins bring", () => {
         await push();
         expect(existsSync(marker)).toBe(false);
         expect(readings[0]!.pluginServers).toEqual([]);
-        expect(readings[0]!.unreachablePluginServers).toEqual([{ server: SERVER, reason: expect.stringContaining(words) }]);
+        expect(readings[0]!.unreachablePluginServers).toEqual([expect.objectContaining({ server: SERVER, reason: expect.stringContaining(words), cause: "not-started" })]);
       }
     },
     TIMEOUT,
@@ -273,7 +279,8 @@ describe("push and the servers plugins bring", () => {
 
       // No such variable in the build: not audited, and named.
       await push();
-      expect(readings[0]!.unreachablePluginServers).toEqual([{ server: SERVER, reason: expect.stringContaining("workspace") }]);
+      // Not held for an approval: a setting nobody named, which an acceptance can cover, by how the server is reached.
+      expect(readings[0]!.unreachablePluginServers).toEqual([expect.objectContaining({ server: SERVER, reason: expect.stringContaining("workspace"), cause: "unreachable" })]);
       expect(reached).toEqual([]);
 
       readings.length = 0;

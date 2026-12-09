@@ -239,7 +239,7 @@ describe("a plugin that cannot be pinned", () => {
   );
 
   it(
-    "is acknowledged by review under --allow-unreachable, and asked about again when its command changes",
+    "is acknowledged in unaudited, which is enough without --allow-unreachable, and asked about again when its command changes",
     async () => {
       await commit(market, {
         ".claude-plugin/marketplace.json": catalogue("acme-tools", [
@@ -253,8 +253,8 @@ describe("a plugin that cannot be pinned", () => {
       const lock = await readLockfile(join(root, "mcp.lock"));
       expect(lock.unaudited?.["plugin:runner@acme-tools"]?.plugin?.origin).toEqual({ source: "command", command: "acme-tool plugin-path" });
       expect((await captured(() => runCheck(lenient))).result).toBe(EXIT_CLEAN);
-      // Without the flag, an unpinned plugin is still an unfinished audit.
-      expect((await captured(() => runCheck(options()))).result).toBe(EXIT_INCOMPLETE);
+      // Without the flag too: the agreement, matching where the plugin comes from, is enough on its own.
+      expect((await captured(() => runCheck(options()))).result).toBe(EXIT_CLEAN);
 
       await commit(market, {
         ".claude-plugin/marketplace.json": catalogue("acme-tools", [
@@ -264,6 +264,8 @@ describe("a plugin that cannot be pinned", () => {
       });
       const report = JSON.parse((await captured(() => runCheck({ ...lenient, format: "json" }))).stdout) as { changes: Array<{ server: string; kind: string; summary: string }> };
       expect(report.changes.filter((change) => change.server === "plugin:runner@acme-tools").map((change) => change.kind)).toEqual(["plugin.added"]);
+      // Its command changed, so the agreement no longer covers it: an unfinished audit again without the flag.
+      expect((await captured(() => runCheck(options()))).result).toBe(EXIT_INCOMPLETE);
       expect((await captured(() => runReview({ ...lenient, acceptAll: true }))).result).toBe(EXIT_CLEAN);
       expect((await captured(() => runCheck(lenient))).result).toBe(EXIT_CLEAN);
     },

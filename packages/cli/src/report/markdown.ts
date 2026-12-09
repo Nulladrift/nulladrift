@@ -195,7 +195,7 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
       "",
       ...report.unreachable.map(
         (failure) =>
-          `- ${code(failure.server)} · ${failure.subject === "plugin" || isPluginName(failure.server) ? "could not be pinned" : failure.notStarted ? "not started" : AUDIT_FAILURE_LABEL[failure.kind]}: ${plain(failure.reason)}`,
+          `- ${code(failure.server)} · ${failure.subject === "plugin" || isPluginName(failure.server) ? "could not be pinned" : failure.notStarted ? "not started" : AUDIT_FAILURE_LABEL[failure.kind]}${failure.agreed === true ? " (agreed in mcp.lock)" : ""}: ${plain(failure.reason)}`,
       ),
       "",
       "</details>",

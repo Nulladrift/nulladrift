@@ -158,7 +158,8 @@ describe("what only labels a thing is cut to the control plane's limit", () => {
       expect(run.code).toBe(EXIT_CLEAN);
       const [failure] = sent().unreachable;
       expect(config.length).toBeGreaterThan(200);
-      expect(failure).toEqual({ server: `${config.slice(0, 199)}…`, reason: "no such file; it was named with --config" });
+      // A file has no transport to send, so nothing in the control plane can accept it.
+      expect(failure).toEqual({ server: `${config.slice(0, 199)}…`, reason: "no such file; it was named with --config", cause: "unreachable" });
     },
     TIMEOUT,
   );
