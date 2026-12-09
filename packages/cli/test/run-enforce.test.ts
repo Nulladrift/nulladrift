@@ -590,7 +590,7 @@ describe("run --enforce against a lock init wrote", () => {
     await copyFile(join(FIXTURES, "enforce-server.mjs"), join(root, "enforce-server.mjs"));
     await copyFile(join(FIXTURES, "enforce-surface.json"), join(root, "enforce-surface.json"));
     await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { memory: { command: "node", args: ["enforce-server.mjs"], env: { FIXTURE_ERA: era } } } }));
-    const init = cli(["init", "--cwd", root]);
+    const init = cli(["init", "--start-servers", "--cwd", root]);
     init.child.stdin.end();
     expect((await init.done).code).toBe(0);
     const session = await connectClient([], { FIXTURE_ERA: era });

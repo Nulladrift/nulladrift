@@ -24,7 +24,9 @@
  * before the server starts, anything found or anything that could not be checked stops the launch,
  * and the protocol is relayed through `mcp/relay.ts`, which withholds the listed items the lock
  * does not approve. Without it, nothing below that function runs and the server gets the client's
- * stdio as it always has.
+ * stdio as it always has. The relay filters what passes through it and contains nothing: the
+ * server runs as the client's user, and code of its own can reach the client by other ways than
+ * its stdout. A sandbox or another user is the boundary for that (SECURITY.md).
  *
  * The server gets the client's environment, not the one npm built for this process. The usual
  * wrapper is `npx`, and npm puts the project's `node_modules/.bin` first on PATH and exports its

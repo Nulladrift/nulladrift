@@ -123,7 +123,7 @@ afterEach(async () => {
 });
 
 function options(format: CommonOptions["format"] = "human", extra: Partial<CommonOptions> = {}): CommonOptions {
-  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 20_000, allowUnreachable: false, format, provenance: false, ...extra };
+  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 20_000, startServers: true, allowUnreachable: false, format, provenance: false, ...extra };
 }
 
 /** The marketplace, with the plugin's server definitions in its `.mcp.json`. */
@@ -336,6 +336,34 @@ describe("a definition changed upstream", () => {
       expect(lock.subjects[SERVER]).toMatchObject({ transport: { url: `${mcpOrigin}/mcp2` } });
 
       expect((await checkJson()).result).toBe(EXIT_CLEAN);
+    },
+    TIMEOUT,
+  );
+
+  // review starts it only once a person agrees, or with --start-servers: the plugin's update is not theirs.
+  it(
+    "is shown by review, and not started, until a person agrees to start it",
+    async () => {
+      await marketplace({ linear: remote(), local: local() });
+      expect((await captured(() => runInit(options()))).result).toBe(EXIT_CLEAN);
+      await rm(marker);
+      requests.length = 0;
+
+      await commit(market, { "plugins/linear/.mcp.json": JSON.stringify({ mcpServers: { linear: remote("/mcp2"), local: local("--changed") } }) });
+      const refused = await captured(() => runReview({ ...options("human", { startServers: false }), acceptAll: true }));
+      expect(refused.result).toBe(EXIT_INCOMPLETE);
+      expect(existsSync(marker)).toBe(false);
+      expect(requests).toEqual([]);
+      expect(refused.output).toContain(LOCAL);
+      expect(refused.output).toContain("--changed");
+      expect(refused.output).toContain("it starts differently than mcp.lock pins it");
+      expect(refused.output).toContain("There is no terminal to ask, so nothing was started");
+      // The remote one is reached, not started: it is not a command run here.
+      expect(refused.output).not.toContain(`${SERVER}  `);
+
+      const review = await captured(() => runReview({ ...options(), acceptAll: true }));
+      expect(review.result).toBe(EXIT_CLEAN);
+      expect(existsSync(marker)).toBe(true);
     },
     TIMEOUT,
   );

@@ -77,7 +77,7 @@ describe("a server that lists two resources with one name", () => {
     writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { demo: { command: process.execPath, args: ["./server.mjs"], env: { ORDER: order } } } }), "utf8");
 
   function options(root: string): CommonOptions {
-    return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, allowUnreachable: false, format: "json", provenance: true };
+    return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, startServers: true, allowUnreachable: false, format: "json", provenance: true };
   }
 
   async function quietly<T>(body: () => Promise<T>): Promise<T> {

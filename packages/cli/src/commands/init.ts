@@ -2,14 +2,14 @@
 import { describeMarketplace, describeOrigin, originWhere, servedUndeclared, steeringSignals, surfaceCapabilities, surfaceText, type SteeringSignal } from "@nulladrift/core";
 import { describeSearch } from "../config/discover";
 import { lstat } from "node:fs/promises";
-import { captureAll, unauditedToRecord } from "../audit";
+import { captureAll, LaunchesNotStarted, unauditedToRecord, type CaptureResult } from "../audit";
 import { countRedacted } from "../lock/credentials";
 import { floatingDependenciesLine, floatingLine } from "../report/floating";
 import { redactedLine } from "../report/redacted";
 import { renderOutsideSources } from "../report/outside";
 import { scanOutsideSources } from "../outside/scan";
 import { undeclaredLine } from "../report/undeclared";
-import { newReaderNotice, writeLockfile, writtenReader } from "../lock/io";
+import { newReaderNotice, readLockfile, writeLockfile, writtenReader } from "../lock/io";
 import { isMcpServer, isPlugin, isPluginServer, pluginOfServerKey, type LockedPlugin } from "../lock/types";
 import { PLUGIN_FILES } from "../plugins/capture";
 import { EXIT_CLEAN, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
@@ -17,6 +17,7 @@ import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls, 
 import { maybeOfferTelemetry } from "./telemetry";
 import { codeReadLines, sandboxLines } from "../report/plugin-code";
 import { sandboxSetting } from "../plugins/measure";
+import { askToStart } from "./launches";
 import type { CommonOptions } from "./options";
 
 export interface InitOptions extends CommonOptions {
@@ -87,19 +88,39 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
   }
 
   const before = options.force ? await writtenReader(options.lockPath) : undefined;
+  // With --force, what the lock being replaced pins starts without asking; nothing else does.
+  const replaced = options.force ? await readLockfile(options.lockPath).catch(() => undefined) : undefined;
   // Read while the servers start, and never part of what is pinned: said beside it, as `check` says it.
   const outside = scanOutsideSources(options.projectRoot);
-  const result = await captureAll({
-    projectRoot: options.projectRoot,
-    configFiles: options.configFiles,
-    timeoutMs: options.timeoutMs,
-    provenance: options.provenance,
-    userConfigs: options.userConfigs,
-    // A person is running this, and is about to approve what it pins: every plugin's servers start.
-    pluginServers: "all",
-    // And those that run their plugin's own code, in a sandbox, with a person at the terminal.
-    sandbox: sandboxSetting(options),
-  });
+  let result: CaptureResult;
+  try {
+    result = await captureAll({
+      projectRoot: options.projectRoot,
+      configFiles: options.configFiles,
+      timeoutMs: options.timeoutMs,
+      provenance: options.provenance,
+      userConfigs: options.userConfigs,
+      // A person is running this, and is about to approve what it pins: every plugin's servers start, once they agree.
+      pluginServers: "all",
+      // And those that run their plugin's own code, in a sandbox, with a person at the terminal.
+      sandbox: sandboxSetting(options),
+      /*
+       * Every command a config names is shown before it runs, and asked about at a terminal; with no
+       * terminal, nothing starts unless --start-servers says to. The project may not be yours yet.
+       */
+      confirmLaunches: {
+        lock: replaced,
+        confirm: askToStart({ command: "init", interactive: process.stdin.isTTY === true && process.stdout.isTTY === true, startServers: options.startServers === true }),
+      },
+    });
+  } catch (error) {
+    if (error instanceof LaunchesNotStarted) {
+      await outside.catch(() => undefined);
+      process.stderr.write(`${dim("No lockfile was written.")}\n`);
+      return EXIT_INCOMPLETE;
+    }
+    throw error;
+  }
 
   const allNames = Object.keys(result.lock.subjects);
   const names = allNames.filter((name) => isMcpServer(result.lock.subjects[name]));

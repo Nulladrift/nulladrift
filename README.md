@@ -84,6 +84,11 @@ npx nulladrift init      # discover servers, fetch capabilities, write mcp.lock
 git add mcp.lock && git commit -m "pin MCP capabilities"
 ```
 
+`init` reads a stdio server by starting it, so it runs the commands your configs name, as you,
+with your files and credentials. It lists each one first, as written (credentials left out), and
+asks before it starts any; with no terminal it starts nothing and says so, unless you pass
+`--start-servers`, which starts them without asking and still lists them.
+
 Then check every pull request against it in CI, with [the GitHub Action](#in-cicd-the-github-action)
 or as under [Other CI systems](#other-ci-systems). Both install nulladrift outside the checkout, so
 a pull request cannot swap in a copy of its own. `check` exits 0 clean, 1 drift, 2 when it could
@@ -111,6 +116,14 @@ When it fails, see what moved and decide:
 ```bash
 npx nulladrift review    # show each change, accept into the lock interactively
 ```
+
+`review` starts a server without asking only when `mcp.lock` already pins it as it starts now: the
+same command, arguments, environment names and folder, the same launch record, and the same
+release or file. Anything else, a command a pull request added or changed, a script it rewrote, or
+a plugin's server whose definition changed upstream, is listed and asked about first, so running
+`review` on a branch does not run the branch's commands before you have seen them. With no terminal
+it refuses before starting anything, unless `--accept-all` is given, and even then starts nothing
+the lock does not pin unless `--start-servers` is given too.
 
 `init` refuses to run over an existing `mcp.lock`. Re-pinning accepts every pending change
 without showing you one, which is the thing `review` exists to prevent; `nulladrift init --force`
@@ -353,10 +366,10 @@ add `id-token: write` to the permissions so the reading is signed by the build t
 
 | Input | Default | What it does |
 | --- | --- | --- |
-| `command` | `check` | `check` or `push`. From 0.20.0 also `comment` or `issue`, which deliver a report an earlier step wrote and start no server. |
+| `command` | `check` | `check` or `push`. From 0.20.0 also `comment` or `issue`, which deliver a report `check` wrote and start no server. Run them in a job of their own. |
 | `args` | none | More arguments for the command, split on spaces and line breaks: `--comment`, `--allow-unreachable`, `--timeout 60000`. Quotes are not read. |
 | `sarif` | none | For `check`, from 0.14.0: write a SARIF 2.1.0 report to this path in place of the readable output. |
-| `report` | none | For `check`, from 0.20.0: write the `--json` report to this path in place of the readable output, for a later `comment` or `issue` step. |
+| `report` | none | For `check`, from 0.20.0: write the `--json` report to this path in place of the readable output, for `comment` or `issue` in a later job. |
 | `working-directory` | `.` | Where `mcp.lock` and the MCP configs are. |
 | `version` | the action's release | The nulladrift version to run from npm. |
 | `node-version` | the runner's, or 22 | Node.js to run it on. Setting it always sets that version up. |
@@ -405,27 +418,71 @@ The log then lists one line per finding in place of the readable report. On a pr
 code scanning needs GitHub Code Security. With 0.13.0, write the report yourself:
 `npx nulladrift@0.13.0 check --sarif > nulladrift.sarif`.
 
-### Comment from a step that starts no server
+### Comment from a job that starts no server
 
 `check --comment` needs a token that can write to the pull request, in the same process that
 starts every stdio server the pull request configures. A server cannot name the token in its
-config, but it can read its parent's environment as any process of the same user can. On a
-pull request from a fork, audit in one step and post in another:
+config, but it can read its parent's environment as any process of the same user can. So audit
+in one job, with no write token, and post from another, which starts nothing and is handed the
+report as an artifact:
 
-```sh
-"$nulladrift" check --json > nulladrift-report.json     # no write token in this step
-"$nulladrift" comment --report nulladrift-report.json   # the token, and no servers
+```yaml
+name: mcp
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.check.outputs.report-file }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: Nulladrift/nulladrift@v0.27.0
+        id: check
+        with:
+          report: nulladrift-report.json
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
+        with:
+          name: nulladrift-report
+          path: nulladrift-report.json
+  comment:
+    needs: check
+    if: ${{ !cancelled() && needs.check.outputs.report != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: nulladrift-report
+      - uses: Nulladrift/nulladrift@v0.27.0
+        with:
+          command: comment
+          args: --report nulladrift-report.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
 `comment` (0.19.0 and later) reads the report strictly, refuses anything `check --json` would not
-write, and starts nothing. The verdict is still `check`'s exit code. `$nulladrift` is a copy
-installed outside the checkout, as below.
+write, and starts nothing. The verdict is still `check`'s exit code, which fails the `check` job.
+GitHub gives a pull request from a fork a read-only token whatever the job asks for, so there
+the comment job cannot post. In another CI, run `"$nulladrift" comment --report
+nulladrift-report.json` in a job of its own the same way, where `$nulladrift` is a copy installed
+outside the checkout, as below.
 
-Two steps keep the token out of the servers' environment, not off their machine. `check` ends
-each server with every process in its process group, but a process that leaves the group with
-`setsid` keeps running after `check`, and in the same job it can read the next step's environment
-or rewrite the report before `comment` reads it. The strong form posts from a separate job on a
-fresh runner, handed the report as an artifact, as in the scheduled example below.
+A second step in the same job is not a second job. The servers `check` starts run as the job's
+user on the job's machine, and what they do there reaches the steps after it: a process that
+leaves its process group with `setsid` keeps running after `check`, and a server can append to the
+files the runner reads between steps (`GITHUB_PATH`, `GITHUB_ENV`), which change what every later
+step runs. Either way the next step's token, and the report it reads, are within reach. A job of
+its own on a fresh runner (GitHub-hosted runners are; a reused self-hosted runner is not) is not.
 
 ### Catch a server that changes between pull requests
 
@@ -444,43 +501,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-jobs:
-  drift:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.27.0
-        id: check
-        with:
-          report: nulladrift-report.json
-      - uses: Nulladrift/nulladrift@v0.27.0
-        if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
-        with:
-          command: issue
-          args: --report nulladrift-report.json
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-```
-
-The two steps are separate on purpose. The change this catches is a server that changed under you,
-and `check` is what starts that server. If `check` had a token that can write issues, the server
-could read it from its parent's environment and close the issue about itself. So the first step
-audits with no token, and the second posts the issue and starts nothing. The scheduled run still
-fails on drift, as `check` exits.
-
-Two steps still share a machine. `check` ends each server with every process in its process
-group, but a process that leaves the group with `setsid` survives it, and in the same job it can
-rewrite the report before `issue` reads it, or read the token from the `issue` step's environment.
-In an audit, one rewrote a drifted report as clean and `issue` closed the issue. The strong form
-runs `issue` in a job of its own, which on a GitHub-hosted runner is a fresh machine, handed the
-report as an artifact (a self-hosted runner that is reused is not fresh):
-
-```yaml
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -519,6 +539,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
+
+The two jobs are separate on purpose. The change this catches is a server that changed under you,
+and `check` is what starts that server. If the job that ran it held a token that can write issues,
+the server could take it and close the issue about itself. So `check` audits in a job with no
+token, and `issue` posts from a job of its own, on a fresh runner, that starts nothing and is
+handed the report as an artifact. The scheduled run still fails on drift, as `check` exits.
+
+Two steps of one job would not do. A server's process that leaves its process group with `setsid`
+outlives `check`, and a server can append to the files the runner reads between steps
+(`GITHUB_PATH`, `GITHUB_ENV`) to change what every later step runs, so the `issue` step's token and
+the report it reads are within reach: a process left running can rewrite a drifted report as
+clean, and `issue` then closes the issue. A self-hosted runner that is reused is not fresh either.
 
 - **One issue per branch and lockfile.** A monorepo with several locks keeps one issue for each,
   and a clean run on a feature branch never closes the default branch's issue.
@@ -909,6 +941,15 @@ one without `--enforce`. With `--log`, each launch, withheld list and refused ca
 accepts each server with or without it. Remote servers are not filtered: a policy keeps their URL,
 and nothing of `run` sits between a client and an HTTP server. Neither the arguments of a tool call
 nor the servers a plugin starts itself are inspected.
+
+`--enforce` filters what passes through `run`: the server's stdin and stdout. It is not a boundary
+against the server's own code. The server runs on the same machine, as the same user, as the client,
+and a process can reach another process of its own user without going through its stdout, or change
+the client's config, the lock, or any file that user can write. So `--enforce` holds an approved
+server to what the lock approves on the protocol; it does not contain a server whose code sets out
+to get around it. To contain one, run it in a sandbox (a container or a virtual machine with none of
+your files or credentials) or as a user of its own, and start that through `run --enforce`. See
+[SECURITY.md](SECURITY.md).
 
 ### Check an agent's tools as it receives them
 
@@ -1377,7 +1418,7 @@ shown with its old and new text, and the steering scan reads it. The text scan s
 | ---- | ------- |
 | `0`  | Every server and plugin matched the lock. |
 | `1`  | At least one server or plugin drifted. |
-| `2`  | The audit could not be completed: a server was unreachable, or a plugin could not be pinned, and `mcp.lock` does not agree to leave it unaudited (below); a plugin's server was not started; a server's tools were read only in part; or the config or lockfile could not be read. |
+| `2`  | The audit could not be completed: a server was unreachable, or a plugin could not be pinned, and `mcp.lock` does not agree to leave it unaudited (below); a plugin's server was not started; a server's tools were read only in part; the config or lockfile could not be read; or `init` or `review` started nothing, because a server `mcp.lock` does not pin was not agreed to. |
 
 If one server drifts and another is unreachable, the exit code is `2`. An incomplete audit
 cannot claim that the drift it found is the only drift there is. Both appear in the output,

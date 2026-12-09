@@ -755,6 +755,7 @@ describe("init and push with only a new client's file", () => {
     lockPath: join(root, "mcp.lock"),
     configFiles: [],
     timeoutMs: 20_000,
+    startServers: true,
     allowUnreachable: false,
     format: "human",
     provenance: false,

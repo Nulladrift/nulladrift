@@ -383,7 +383,7 @@ describe("init and check", () => {
   };
 
   function options(root: string, overrides: Partial<CommonOptions> = {}): CommonOptions {
-    return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, allowUnreachable: false, format: "human", provenance: false, ...overrides };
+    return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, startServers: true, allowUnreachable: false, format: "human", provenance: false, ...overrides };
   }
 
   /** Everything written to stdout and stderr while `body` runs, with no home directory to read config from. */

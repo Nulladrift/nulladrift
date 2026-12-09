@@ -80,7 +80,7 @@ afterEach(async () => {
 });
 
 function options(sandbox: DockerSandbox): CommonOptions {
-  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 60_000, allowUnreachable: false, format: "human", provenance: false, sandbox: { runner: sandbox } };
+  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 60_000, startServers: true, allowUnreachable: false, format: "human", provenance: false, sandbox: { runner: sandbox } };
 }
 
 async function marketplace(server: Record<string, unknown>, files: Record<string, string>): Promise<void> {

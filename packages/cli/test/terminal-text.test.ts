@@ -204,7 +204,7 @@ describe("a server name from the config", () => {
     return output;
   }
 
-  const options = (root: string) => ({ projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 20_000, allowUnreachable: false, format: "human" as const });
+  const options = (root: string) => ({ projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 20_000, startServers: true, allowUnreachable: false, format: "human" as const });
 
   it("is escaped in the notes init and check print", async () => {
     const root = await project();

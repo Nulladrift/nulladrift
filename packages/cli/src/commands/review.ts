@@ -7,7 +7,7 @@
  */
 import { createInterface } from "node:readline/promises";
 import { steeringSignals, surfaceCapabilities, surfaceText } from "@nulladrift/core";
-import { agreeable, captureAll, compareWithLock, describeLaunch, pluginSteering, type CaptureResult, unagreedFailures, unrecordedLaunch } from "../audit";
+import { agreeable, captureAll, compareWithLock, describeLaunch, LaunchesNotStarted, pluginSteering, type CaptureResult, unagreedFailures, unrecordedLaunch } from "../audit";
 import type { Change } from "../diff/types";
 import { newReaderNotice, readLockfile, writeLockfile, writtenReader } from "../lock/io";
 import type { Lockfile } from "../lock/types";
@@ -17,6 +17,7 @@ import { own, setOwn } from "../lib/own";
 import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls } from "../lib/ui";
 import { isPluginName } from "../report/subjects";
 import { sandboxSetting } from "../plugins/measure";
+import { askToStart } from "./launches";
 import type { CommonOptions } from "./options";
 
 
@@ -137,27 +138,47 @@ function describe(change: Change): string {
 
 export async function runReview(options: ReviewOptions): Promise<ExitCode> {
   const committed = await readLockfile(options.lockPath);
-  const result = await captureAll({
-    projectRoot: options.projectRoot,
-    configFiles: options.configFiles,
-    timeoutMs: options.timeoutMs,
-    policy: committed.policy,
-    /*
-     * What review writes is what gets committed. Without the previous lock, accepting a change
-     * while a registry was unreachable would drop every artifact pin in the file -- and the next
-     * run would re-pin whatever had been published since, with nothing to compare it against.
-     */
-    previous: committed,
-    provenance: options.provenance,
-    userConfigs: options.userConfigs,
-    /*
-     * A person is reading what changed, so a plugin's server whose definition changed upstream is
-     * started here, where `check` would not start it, and its surface is shown before it is accepted.
-     */
-    pluginServers: "all",
-    // And one that runs its plugin's code, in a sandbox, when its plugin's files are not the ones its tools were read from.
-    sandbox: sandboxSetting(options),
-  });
+  /*
+   * Before anything starts. It used to be asked once every server had been started and compared,
+   * so a run with no terminal had already run what it then refused to review.
+   */
+  const interactive = process.stdin.isTTY === true && process.stdout.isTTY === true;
+  if (!options.acceptAll && !interactive) {
+    process.stderr.write(
+      `${red("review needs a terminal.")} Nothing was started. Run it locally, or pass --accept-all to take every change without reading it.\n`,
+    );
+    return EXIT_INCOMPLETE;
+  }
+  let result: CaptureResult;
+  try {
+    result = await captureAll({
+      projectRoot: options.projectRoot,
+      configFiles: options.configFiles,
+      timeoutMs: options.timeoutMs,
+      policy: committed.policy,
+      /*
+       * What review writes is what gets committed. Without the previous lock, accepting a change
+       * while a registry was unreachable would drop every artifact pin in the file -- and the next
+       * run would re-pin whatever had been published since, with nothing to compare it against.
+       */
+      previous: committed,
+      provenance: options.provenance,
+      userConfigs: options.userConfigs,
+      /*
+       * A person is reading what changed, so a plugin's server whose definition changed upstream is
+       * started here, once they agree to it below, where `check` would not start it, and its surface
+       * is shown before it is accepted.
+       */
+      pluginServers: "all",
+      // And one that runs its plugin's code, in a sandbox, when its plugin's files are not the ones its tools were read from.
+      sandbox: sandboxSetting(options),
+      // Only as the committed lock pins it, or once the person here agrees: a branch's config is the branch's.
+      confirmLaunches: { lock: committed, confirm: askToStart({ command: "review", interactive, startServers: options.startServers === true }) },
+    });
+  } catch (error) {
+    if (error instanceof LaunchesNotStarted) return EXIT_INCOMPLETE;
+    throw error;
+  }
 
   const changes = compareWithLock(committed, result);
   const unrecorded = unrecordedLaunch(committed, result);
@@ -171,14 +192,6 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
     const bucket = grouped.get(change.server) ?? [];
     bucket.push(change);
     grouped.set(change.server, bucket);
-  }
-
-  const interactive = process.stdin.isTTY === true && process.stdout.isTTY === true;
-  if (!options.acceptAll && !interactive) {
-    process.stderr.write(
-      `${red("review needs a terminal.")} Run it locally, or pass --accept-all to take every change without reading it.\n`,
-    );
-    return EXIT_INCOMPLETE;
   }
 
   const next: Lockfile = { ...committed, subjects: { ...committed.subjects }, generatedBy: result.lock.generatedBy };

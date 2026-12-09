@@ -42,7 +42,7 @@ async function configure(root: string, servers: Record<string, unknown>): Promis
 }
 
 function options(root: string, overrides: Partial<CommonOptions> = {}): CommonOptions {
-  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: BUDGET_MS, allowUnreachable: true, format: "human", provenance: false, ...overrides };
+  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: BUDGET_MS, startServers: true, allowUnreachable: true, format: "human", provenance: false, ...overrides };
 }
 
 async function run<T>(root: string, body: () => Promise<T>): Promise<{ result: T; output: string }> {
