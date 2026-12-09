@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.27.0] - 2026-12-09
+
 ### Added
 
 - **`push` says when what it could not read is a file.** A config file that could not be read, a
@@ -76,8 +80,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   plugin's own MCP server started by `init` and `review` in a Docker sandbox to pin its tools,
   which its note on plugin servers had said was never started. No other tool's column changed. The
   README is what npm shows, so the next release is the one that corrects it there.
-
-
 ## [0.26.0] - 2026-12-09
 
 ### Added
