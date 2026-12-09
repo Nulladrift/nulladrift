@@ -39,6 +39,8 @@ launch.
 its servers on every call and decides at runtime. Nulladrift reads each server when a build runs
 and turns any change into a diff that a person approves before it merges. Nothing is added to the
 path your agents take, so there is nothing to keep available, and the two can be used together.
+The one exception is opt-in and local: [`run --enforce`](#refuse-a-server-and-withhold-what-it-changed)
+relays a stdio server's messages on the machine it runs on.
 [docs/comparison.md](docs/comparison.md) measures it against the other tools that pin MCP servers,
 field by field.
 
@@ -706,7 +708,8 @@ The client enforces the policy; nothing of Nulladrift runs alongside your agents
 
 **A policy names servers, not tools.** It names a stdio server by its exact command and arguments,
 and a remote server by its URL. No client compares a tool's definition, so a server that changes a
-tool under the same name still starts, and `check` in CI remains what catches that.
+tool under the same name still starts, and `check` in CI remains what catches that, or, for a stdio
+server on the machine itself, [`run --enforce`](#refuse-a-server-and-withhold-what-it-changed).
 
 **Plugins are allowed by marketplace.** None of these clients keeps a list of plugins, only of the
 marketplaces plugins may come from, so each approved plugin adds its marketplace's source, written
@@ -826,7 +829,8 @@ nulladrift run: memory differs from mcp.lock (observe only: it was started anywa
 `--log <file>` appends each report as a JSON line, for whatever collects results from your fleet.
 The path must be absolute, and the log is never written through a link; one it creates is readable
 by you alone.
-It never refuses a server. To make it impossible to leave out, have the policy require it:
+Without `--enforce` (below) it never refuses a server. To make it impossible to leave out, have the
+policy require it:
 
 ```sh
 npx nulladrift policy export --wrap --wrap-lock /etc/nulladrift/mcp.lock
@@ -840,6 +844,60 @@ changes how nulladrift itself is started, for example where it is installed glob
 `npx -y --prefix=/ nulladrift@<version>`). `policy export` refuses to write through a symbolic
 link anywhere in its output folder: a checkout can commit one to send the files elsewhere. On Windows,
 give the server's command as the client would run it, for example `cmd /c npx ...`.
+
+#### Refuse a server, and withhold what it changed
+
+With `--enforce`, `run` compares first and starts the server only when nothing differs:
+
+```
+nulladrift run: memory was not started: it differs from mcp.lock (--enforce)
+  high server.command.changed: started as "npx -y @modelcontextprotocol/server-memory@2.1.0", and the lock pins "npx -y @modelcontextprotocol/server-memory@2.2.2"
+  fix: if the change is approved, accept it with `nulladrift review` where mcp.lock is kept and update the lock on this machine (/etc/nulladrift/mcp.lock); otherwise start the server as the lock pins it
+```
+
+What it cannot check is refused as well: a lock it cannot read, a package registry that does not
+answer, a lock that pins no package for the command, and a server the lock agreed to leave
+unaudited, since the lock pins nothing that server lists. A refusal exits `1` when something
+differs or is not approved, and `2` when something could not be checked, before anything starts.
+`--no-provenance` skips the package check, as it does without `--enforce`. The check runs before
+the server starts, so the registry lookup is added to its start; `--timeout` bounds it.
+
+Once the server runs, `run` relays its stdin and stdout, one JSON-RPC message per line, and passes
+every message on as sent, except what the server declares to the model:
+
+- Each tool, prompt, resource and resource template in a `tools/list`, `prompts/list`,
+  `resources/list` or `resources/templates/list` answer is compared with the lock, as `check`
+  compares it. One the lock does not pin exactly is withheld: taken out of the list, never
+  rewritten to the pinned text. Every page of a paginated list is filtered, and so is every list
+  after a `list_changed` notification. What passes is handed on as `check` reads it, so a field the
+  MCP specification does not define, which the lock cannot pin, is left out.
+- The server's `instructions`, in its `initialize` or `server/discover` answer, are left out when
+  they differ from the lock's.
+- A `tools/call`, `prompts/get` or `resources/read` of something withheld, or a call to a tool or
+  prompt the lock does not pin, is answered by `run` with a JSON-RPC error (`-32602`) and never
+  reaches the server.
+- An answer `run` cannot read in full is not passed on: one that is not JSON, names a top-level key
+  twice, is over 32 MB, or does not match the specification. A list request waiting for it gets
+  `-32603`.
+
+```
+nulladrift run: memory: withheld 2 of 3 tools from tools/list, as mcp.lock does not approve them: read_graph (changed), exec (new)
+  high tool.added exec: new tool exec · can process-exec
+  high tool.description.changed read_graph: description changed (32 → 120 characters)
+nulladrift run: memory: refused tools/call read_graph: the tool was withheld, as it differs from mcp.lock
+```
+
+An item passes when the lock pins it for the server or for one of its
+[credential profiles](#a-server-that-shows-different-tools-to-different-credentials), so a tool only a
+developer's token lists is approved once a profile pins it. A server whose list follows the
+workspace or the person in other ways, a resource per local file say, shows fewer items; start that
+one without `--enforce`. With `--log`, each launch, withheld list and refused call is a JSON line.
+
+`policy export --wrap --enforce` writes each wrapped server as `run --enforce`.
+`policy check --wrap --enforce` fails a deployed policy that leaves it out, and `policy check --wrap`
+accepts each server with or without it. Remote servers are not filtered: a policy keeps their URL,
+and nothing of `run` sits between a client and an HTTP server. Neither the arguments of a tool call
+nor the servers a plugin starts itself are inspected.
 
 ### Check an agent's tools as it receives them
 
@@ -867,7 +925,8 @@ or prompts. The Agents SDK calls its filter once per listed tool, so it cannot s
 that has gone. One page of a paginated listing is never read as the whole list. The lock is compared
 by what it says, not by the digests stored beside it, so a lock read with `JSON.parse` cannot
 approve a tool its readable entry does not describe; a tool definition that cannot be read is
-reported as unapproved rather than thrown into the agent.
+reported as unapproved rather than thrown into the agent. To withhold rather than report, start a
+stdio server through [`run --enforce`](#refuse-a-server-and-withhold-what-it-changed).
 
 ## What lands in the lock
 
@@ -1334,7 +1393,9 @@ scanning, or any AppSec tool that reads SARIF, with no integration to write.
 
 - **Not a proxy or gateway.** It does not sit in the request path at runtime. Being in the
   path is an availability contract, and it turns adoption into a procurement decision. At
-  runtime, the clients enforce what `policy export` writes.
+  runtime, the clients enforce what `policy export` writes. The one exception is opt-in:
+  `run --enforce` relays one local stdio server's messages on the machine it runs on, and nothing
+  sits between a client and a remote server.
 - **Not a hosted scanner.** The audit runs where your servers are: stdio servers are local
   processes with your environment, and credentials for gated servers never leave your machine.
   The CLI alone needs no account, and reaches nothing but the servers it audits, the package

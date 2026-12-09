@@ -15,9 +15,16 @@
  * - that no variable which loads code (`NODE_OPTIONS`, `LD_PRELOAD`, ...) is set where it starts
  *   unless the lock records it, which a developer's shell can set and no CI run ever sees.
  *
- * Observe only. A finding is written to stderr, which clients keep in their MCP logs, and with
- * `--log` appended to a file as a JSON line. Nothing is refused: refusing is the clients' job,
- * through the allowlists `policy export --wrap` writes, which only allow a server started this way.
+ * Observe only, by default. A finding is written to stderr, which clients keep in their MCP logs,
+ * and with `--log` appended to a file as a JSON line. Nothing is refused: refusing is the clients'
+ * job, through the allowlists `policy export --wrap` writes, which only allow a server started this
+ * way.
+ *
+ * With `--enforce`, and only then, it refuses and filters (`runEnforced`): the comparison runs
+ * before the server starts, anything found or anything that could not be checked stops the launch,
+ * and the protocol is relayed through `mcp/relay.ts`, which withholds the listed items the lock
+ * does not approve. Without it, nothing below that function runs and the server gets the client's
+ * stdio as it always has.
  *
  * The server gets the client's environment, not the one npm built for this process. The usual
  * wrapper is `npx`, and npm puts the project's `node_modules/.bin` first on PATH and exports its
@@ -31,16 +38,18 @@ import { constants as fsConstants } from "node:fs";
 import { open } from "node:fs/promises";
 import { constants } from "node:os";
 import { delimiter, isAbsolute } from "node:path";
+import type { Readable, Writable } from "node:stream";
 import { diffLockfiles, LOCKFILE_VERSION, redactArgs, redactCommand } from "@nulladrift/core";
 import { expand } from "../config/expand";
 import type { ConfiguredStdio } from "../config/types";
-import { EXIT_INCOMPLETE } from "../lib/exit";
+import { EXIT_DRIFT, EXIT_INCOMPLETE } from "../lib/exit";
 import { bold, dim, green, red, visibleControls, yellow } from "../lib/ui";
 import { readLockfile } from "../lock/io";
 import { recordsValue } from "../lock/launch";
 import { PYPI_JSON_API, referenceOf, resolveReference } from "../lock/provenance";
 import { fetchedElsewhere, userNpmRegistry } from "../lock/source";
 import type { LockedMcpServer, LockedTransport, Lockfile } from "../lock/types";
+import { EnforcingRelay, LineSplitter, MAX_MESSAGE_BYTES, type RelayEvent } from "../mcp/relay";
 
 export interface RunOptions {
   server: string | undefined;
@@ -54,6 +63,8 @@ export interface RunOptions {
   /** Look up the artifact behind the command. Off with `--no-provenance`. */
   provenance: boolean;
   timeoutMs: number;
+  /** Refuse a launch that differs from the lock, and withhold what the server lists that the lock does not approve. */
+  enforce?: boolean;
 }
 
 export interface RunFinding {
@@ -85,6 +96,8 @@ export interface InspectOptions {
   fetch?: typeof fetch;
   /** The person's home, whose `.npmrc` names the registry a pin is checked against. For tests. */
   home?: string;
+  /** The lock already read, or why it could not be: `--enforce` reads it once for the comparison and the relay. */
+  lock?: Lockfile | Error;
 }
 
 /*
@@ -179,7 +192,8 @@ export async function inspectLaunch(options: InspectOptions): Promise<RunReport>
 
   let lock: Lockfile;
   try {
-    lock = await readLockfile(options.lockPath);
+    if (options.lock instanceof Error) throw options.lock;
+    lock = options.lock ?? (await readLockfile(options.lockPath));
   } catch (error) {
     // "no lockfile at <path>" for a missing one: then nothing approves this server.
     add("lock.unreadable", "high", `the lock could not be read, so nothing approves this server: ${(error as Error).message}`);
@@ -276,11 +290,11 @@ export async function inspectLaunch(options: InspectOptions): Promise<RunReport>
   return report;
 }
 
-function emit(report: RunReport): void {
+function emit(report: RunReport, suffix = ""): void {
   const name = bold(visibleControls(report.server));
   if (report.status === "approved") {
     const artifact = report.artifact === "matches" ? ", and its artifact matches the pin" : report.artifact === "unverified" ? `; ${yellow("its artifact could not be checked from here")}` : "";
-    process.stderr.write(`nulladrift run: ${name} ${green("matches mcp.lock")}${artifact}\n`);
+    process.stderr.write(`nulladrift run: ${name} ${green("matches mcp.lock")}${artifact}${suffix === "" ? "" : dim(suffix)}\n`);
   } else {
     process.stderr.write(`nulladrift run: ${name} ${red(report.status === "unapproved" ? "is not approved by mcp.lock" : "differs from mcp.lock")} ${dim("(observe only: it was started anyway)")}\n`);
   }
@@ -321,6 +335,8 @@ export async function runRun(options: RunOptions): Promise<number> {
     return EXIT_INCOMPLETE;
   }
 
+  if (options.enforce) return runEnforced(options, command, args);
+
   /*
    * What the lock records for this server, so a value its config set and somebody approved is kept
    * when npm's are dropped. Read again by the comparison; a lock that cannot be read records nothing.
@@ -357,5 +373,231 @@ export async function runRun(options: RunOptions): Promise<number> {
   for (const signal of FORWARDED) process.off(signal, forward);
   // A report still waiting on a registry gets a moment to finish, not the server's shutdown held up.
   await Promise.race([inspection, new Promise((resolve) => setTimeout(resolve, 2_000).unref())]);
+  return code;
+}
+
+/** Findings that say something could not be checked, rather than that something differs. */
+const UNCHECKED = new Set(["lock.unreadable", "server.artifact.unverified", "server.artifact.unpinned", "server.unaudited"]);
+
+export interface Refusal {
+  /** 1 when something differs or is not approved, 2 when something could not be checked; 2 wins, as in `check`. */
+  code: typeof EXIT_DRIFT | typeof EXIT_INCOMPLETE;
+  headline: string;
+  /** What to do about it, one line per cause. */
+  fixes: string[];
+}
+
+/**
+ * Why `--enforce` refuses to start a server, or nothing when it may start. Every finding refuses:
+ * each says that something differs from the lock, or that it could not be compared, and `--enforce`
+ * starts nothing it could not compare. A note in observe mode (a registry that did not answer, a
+ * lock with no package pinned) is a refusal here.
+ */
+export function refusalOf(report: RunReport, lockPath: string): Refusal | undefined {
+  if (report.findings.length === 0) return undefined;
+  const kinds = report.findings.map((finding) => finding.kind);
+  const unchecked = kinds.some((kind) => UNCHECKED.has(kind));
+  const differs = kinds.some((kind) => !UNCHECKED.has(kind));
+  const here = `the lock on this machine (${lockPath})`;
+  const fixes = new Set<string>();
+  for (const kind of kinds) {
+    if (kind === "lock.unreadable") fixes.add(`put the approved mcp.lock at ${lockPath}: --enforce starts nothing while the lock cannot be read`);
+    else if (kind === "server.unapproved") fixes.add(`approve it with \`nulladrift init\` or \`nulladrift review\` where mcp.lock is kept, and update ${here}`);
+    else if (kind === "server.unaudited") fixes.add(`audit it with \`nulladrift review\` where it can be reached, so mcp.lock pins what it lists, and update ${here}; or start it without --enforce`);
+    else if (kind === "server.artifact.unverified") fixes.add("--enforce starts nothing it cannot check: make the check above possible (the package registry in reach, nothing pointing the launcher elsewhere) and start it again");
+    else if (kind === "server.artifact.unpinned") fixes.add(`pin its package with \`nulladrift review\`, with the registry in reach, where mcp.lock is kept, and update ${here}`);
+    else fixes.add(`if the change is approved, accept it with \`nulladrift review\` where mcp.lock is kept and update ${here}; otherwise start the server as the lock pins it`);
+  }
+  const headline = !differs ? "could not be checked against mcp.lock" : report.status === "unapproved" ? "is not approved by mcp.lock" : "differs from mcp.lock";
+  return { code: unchecked ? EXIT_INCOMPLETE : EXIT_DRIFT, headline, fixes: [...fixes] };
+}
+
+function emitRefusal(report: RunReport, refusal: Refusal): void {
+  process.stderr.write(`nulladrift run: ${bold(visibleControls(report.server))} ${red(`was not started: it ${refusal.headline}`)} ${dim("(--enforce)")}\n`);
+  for (const finding of report.findings) process.stderr.write(`  ${finding.severity} ${finding.kind}: ${visibleControls(finding.summary)}\n`);
+  for (const fix of refusal.fixes) process.stderr.write(`  fix: ${visibleControls(fix)}\n`);
+}
+
+function emitRelay(server: string, event: RelayEvent): void {
+  const name = bold(visibleControls(server));
+  const shownItem = (item: string) => visibleControls(item === "" ? "(no name)" : item);
+  switch (event.event) {
+    case "withheld": {
+      const what = event.noun === "instructions" ? "the server's instructions" : `${event.items.length} of ${event.listed} ${event.noun}${event.listed === 1 ? "" : "s"}`;
+      const items = event.noun === "instructions" ? "" : `: ${event.items.map((entry) => `${shownItem(entry.item)} (${entry.why === "added" ? "new" : entry.why})`).join(", ")}`;
+      process.stderr.write(`nulladrift run: ${name}: ${yellow(`withheld ${what} from ${event.method}`)}, as mcp.lock does not approve ${event.items.length === 1 && event.noun !== "instructions" ? "it" : "them"}${items}\n`);
+      for (const finding of event.findings) process.stderr.write(`  ${finding.severity} ${finding.kind}${finding.member === undefined ? "" : ` ${visibleControls(finding.member)}`}: ${visibleControls(finding.summary)}\n`);
+      for (const entry of event.items) {
+        if (entry.why === "unreadable") process.stderr.write(`  ${event.noun} ${shownItem(entry.item)} could not be read, so it is not approved: ${visibleControls(entry.reason ?? "")}\n`);
+      }
+      return;
+    }
+    case "refused":
+      process.stderr.write(
+        `nulladrift run: ${name}: ${red(`refused ${event.method} ${shownItem(event.item)}`)}: ${event.reason === "withheld" ? `the ${event.noun} was withheld, as it differs from mcp.lock` : `mcp.lock does not pin that ${event.noun}`}\n`,
+      );
+      return;
+    case "unreadable":
+      process.stderr.write(`nulladrift run: ${name}: ${red(`could not read the answer to ${event.method}`)}, so the client was sent an error: ${visibleControls(event.reason)}\n`);
+      return;
+    case "dropped":
+      process.stderr.write(
+        `nulladrift run: ${name}: ${yellow(visibleControls(event.reason))}; not passed on${event.failed.length > 0 ? `, and the client was sent an error for ${event.failed.join(", ")}` : ""}\n`,
+      );
+      return;
+  }
+}
+
+/** Writes each chunk, and stops reading `source` until `target` has room again. */
+function forward(target: Writable, chunks: Buffer[], source: Readable): void {
+  if (chunks.length === 0 || !target.writable) return;
+  let room = true;
+  for (const chunk of chunks) room = target.write(chunk) && room;
+  if (!room && !source.isPaused()) {
+    source.pause();
+    target.once("drain", () => source.resume());
+  }
+}
+
+const settle = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
+
+/**
+ * `run --enforce`: compare first, start only what matches, then relay the protocol.
+ *
+ * The lock is read once, so the comparison and the relay judge the same file. The server's stderr is
+ * still the client's; its stdin and stdout pass through `EnforcingRelay`. Its exit code, the signals
+ * passed on, and stdin closing reach it as they do without `--enforce`.
+ */
+async function runEnforced(options: RunOptions, command: string, args: string[]): Promise<number> {
+  const server = options.server!;
+  // One line at a time, in the order they happened.
+  let logging: Promise<unknown> = Promise.resolve();
+  const log = (entry: object): Promise<unknown> => {
+    if (!options.log) return logging;
+    const path = options.log;
+    const text = `${JSON.stringify({ time: new Date().toISOString(), server, lock: options.lockPath, ...entry })}\n`;
+    logging = logging.then(() =>
+      appendLog(path, text).catch((error: unknown) => process.stderr.write(`nulladrift run: could not write the log: ${visibleControls((error as Error).message ?? String(error))}\n`)),
+    );
+    return logging;
+  };
+
+  let lock: Lockfile | Error;
+  try {
+    lock = await readLockfile(options.lockPath);
+  } catch (error) {
+    lock = error instanceof Error ? error : new Error(String(error));
+  }
+  const recorded = lock instanceof Error ? {} : (lockedServer(lock, server)?.launch?.env ?? {});
+  const env = serverEnvironment(process.env, recorded, options.cwd);
+
+  let report: RunReport;
+  try {
+    report = await inspectLaunch({ server, command: options.command, lockPath: options.lockPath, cwd: options.cwd, env, provenance: options.provenance, timeoutMs: options.timeoutMs, lock });
+  } catch (error) {
+    process.stderr.write(`nulladrift run: ${bold(visibleControls(server))} ${red("was not started: the comparison failed")} ${dim("(--enforce)")}: ${visibleControls((error as Error).message ?? String(error))}\n`);
+    return EXIT_INCOMPLETE;
+  }
+  /*
+   * Agreed to run unaudited, and started as agreed: the lock pins nothing it lists, so there is
+   * nothing to pass. Refused rather than started with every item withheld, which would hide why.
+   */
+  if (!(lock instanceof Error) && report.findings.length === 0 && !lockedServer(lock, server)) {
+    report.status = "unapproved";
+    report.findings.push({
+      kind: "server.unaudited",
+      severity: "high",
+      summary: `the lock agrees to leave "${server}" unaudited, so it pins nothing the server lists, and --enforce passes only what the lock pins`,
+    });
+  }
+  const logged = { ...report, command: [redactCommand(command), ...redactArgs(args)], enforce: true };
+  const refusal = refusalOf(report, options.lockPath);
+  if (refusal !== undefined || lock instanceof Error) {
+    emitRefusal(report, refusal ?? { code: EXIT_INCOMPLETE, headline: "could not be checked against mcp.lock", fixes: [] });
+    await log({ ...logged, started: false });
+    return refusal?.code ?? EXIT_INCOMPLETE;
+  }
+  emit(report, " (--enforce)");
+  await log({ ...logged, started: true });
+
+  const child = spawn(command, args, { stdio: ["pipe", "pipe", "inherit"], cwd: options.cwd, env, windowsHide: true });
+  const exited = new Promise<number>((resolve) => {
+    child.once("error", (error) => {
+      process.stderr.write(`nulladrift run: could not start ${visibleControls(redactCommand(command))}: ${(error as NodeJS.ErrnoException).code ?? visibleControls(error.message)}\n`);
+      resolve(127);
+    });
+    child.once("exit", (code, signal) => resolve(code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 1)));
+  });
+  const passOn = (signal: NodeJS.Signals) => {
+    if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+  };
+  for (const signal of FORWARDED) process.on(signal, passOn);
+
+  const relay = new EnforcingRelay({
+    lock,
+    server,
+    report: (event) => {
+      emitRelay(server, event);
+      void log(event);
+    },
+  });
+  const input = process.stdin;
+  const output = process.stdout;
+  const toServer = child.stdin!;
+  const fromServer = child.stdout!;
+  // The server gone, a write to its stdin fails; it is the server's to say why, on its stderr.
+  toServer.on("error", () => {});
+  /*
+   * The client stopped reading: the server's next write fails as it would have on the client's own
+   * pipe, since its output is no longer read either.
+   */
+  const onOutputError = () => fromServer.destroy();
+  output.on("error", onOutputError);
+
+  const serverLines = new LineSplitter(
+    MAX_MESSAGE_BYTES,
+    (line) => forward(output, relay.fromServer(line).toClient, fromServer),
+    (bytes) => forward(output, relay.serverTooLong(bytes).toClient, fromServer),
+  );
+  const serverDone = new Promise<void>((resolve) => {
+    fromServer.on("data", (chunk: Buffer) => serverLines.push(chunk));
+    fromServer.once("close", () => {
+      const { rest, tooLong } = serverLines.end();
+      if (rest !== undefined) relay.serverCutOff(rest.length);
+      if (tooLong !== undefined) forward(output, relay.serverTooLong(tooLong).toClient, fromServer);
+      resolve();
+    });
+  });
+
+  const clientLines = new LineSplitter(
+    MAX_MESSAGE_BYTES,
+    (line) => {
+      const out = relay.fromClient(line);
+      forward(toServer, out.toServer, input);
+      forward(output, out.toClient, input);
+    },
+    (bytes) => relay.clientTooLong(bytes),
+  );
+  const onInput = (chunk: Buffer) => clientLines.push(chunk);
+  // The client closed its end: the server's stdin closes after the last whole line, and what was left without a newline.
+  const onInputEnd = () => {
+    const { rest, tooLong } = clientLines.end();
+    if (tooLong !== undefined) relay.clientTooLong(tooLong);
+    if (rest !== undefined && toServer.writable) toServer.write(rest);
+    toServer.end();
+  };
+  input.on("data", onInput);
+  input.once("end", onInputEnd);
+
+  const code = await exited;
+  for (const signal of FORWARDED) process.off(signal, passOn);
+  // What the server wrote before it left reaches the client before run does, unless a process it started holds its output open.
+  await Promise.race([serverDone, settle(1_000)]);
+  input.off("data", onInput);
+  input.off("end", onInputEnd);
+  input.pause();
+  if (output.writableNeedDrain) await Promise.race([new Promise((resolve) => output.once("drain", resolve)), settle(2_000)]);
+  output.off("error", onOutputError);
+  await Promise.race([logging, settle(2_000)]);
   return code;
 }

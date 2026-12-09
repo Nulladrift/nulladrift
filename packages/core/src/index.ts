@@ -17,6 +17,8 @@ export { byName, lockIcons, lockPrompt, lockResource, lockResourceTemplate, lock
 export type { IconInput, PromptInput, ResourceInput, ResourceTemplateInput, ToolInput } from "./lock/members";
 export { checkTools, describeToolCheck, hasToolDrift, lockedServer } from "./runtime/tools";
 export type { ToolCheck, ToolCheckOptions, ToolListing } from "./runtime/tools";
+export { approvingEntries, checkInstructions, checkListing, LISTS, pinnedKeys } from "./runtime/listing";
+export type { InstructionsCheck, ListingCheck, ListingVerdict, ListName } from "./runtime/listing";
 export {
   extractHeaderParams,
   isEscalation,
@@ -58,6 +60,6 @@ export type {
   PolicySubjectKind,
 } from "./policy/model";
 export { CODEX_REFUSE_UNLISTED, CODEX_REFUSE_UNLISTED_PLUGIN, compareCodexRequirements, comparePolicy, generatePolicies, hasDrift, policyDigest } from "./policy/formats";
-export { PLUGIN_SERVER_UNWRAPPABLE, wrappedCommand, wrapperProblem, wrapPolicyInput } from "./policy/wrap";
+export { enforcedAsPlain, PLUGIN_SERVER_UNWRAPPABLE, wrappedCommand, wrapperProblem, wrapPolicyInput } from "./policy/wrap";
 export type { Wrapper } from "./policy/wrap";
 export type { PolicyDrift, PolicyFile, PolicyOutput } from "./policy/formats";

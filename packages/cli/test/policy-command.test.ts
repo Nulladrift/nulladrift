@@ -377,6 +377,66 @@ describe("policy --wrap", () => {
     expect((await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed })))).result).toBe(EXIT_DRIFT);
   });
 
+  it("with --enforce, writes run --enforce into every wrapped server and says what it adds", async () => {
+    await writeLock({ memory: stdio("npx", ["-y", "@modelcontextprotocol/server-memory@2.2.2"]), remote: http("https://mcp.example.com/mcp") });
+    const run = await captured(() => runPolicy(options({ client: "claude-code", wrap: { ...wrap, enforce: true } })));
+    expect(run.result).toBe(EXIT_CLEAN);
+    const file = JSON.parse(await readFile(join(root, DROP_IN), "utf8"));
+    expect(file.allowedMcpServers).toEqual([
+      { serverCommand: ["npx", "-y", "nulladrift@0.17.0", "run", "--enforce", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock", "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"] },
+      { serverUrl: "https://mcp.example.com/mcp" },
+    ]);
+    const readme = await readFile(join(root, "nulladrift-policy/README.md"), "utf8");
+    expect(readme).toMatch(/"run","--enforce","--server","memory"/);
+    expect(readme).toMatch(/The wrapper runs as `run --enforce`[\s\S]*A remote server keeps its URL, and\nnothing filters what it lists/);
+    expect(readme).toMatch(/--wrap --wrap-lock \/etc\/nulladrift\/mcp\.lock --enforce\./);
+    expect(readme).not.toMatch(/It never refuses a server/);
+  });
+
+  it("without --enforce, writes exactly what it wrote before", async () => {
+    await writeLock({ memory: stdio("npx", ["-y", "@modelcontextprotocol/server-memory@2.2.2"]) });
+    await captured(() => runPolicy(options({ client: "claude-code", wrap })));
+    const readme = await readFile(join(root, "nulladrift-policy/README.md"), "utf8");
+    expect(readme).toContain(`The wrapper starts the server at once with the client's own stdin and stdout, so nothing of the
+protocol passes through it. While the server runs, it compares the command, the artifact behind it
+and any code-loading variables (\`NODE_OPTIONS\`, \`LD_PRELOAD\`) with \`/etc/nulladrift/mcp.lock\`, and
+writes what differs to stderr, which the client keeps in its MCP logs. It never refuses a server;
+the policy does that. Deploy the lock to \`/etc/nulladrift/mcp.lock\` on every machine, beside the policy.`);
+    expect(readme).toContain('"args": ["-y","nulladrift@0.17.0","run","--server","memory","--lock","/etc/nulladrift/mcp.lock","--","npx","-y","@modelcontextprotocol/server-memory@2.2.2"]');
+    expect(readme).toContain("The client enforces it;\nNulladrift is not involved at runtime.");
+    expect(readme).toContain("- Windows: `C:\\Program Files\\ClaudeCode\\managed-settings.d\\`");
+  });
+
+  it("names a server the lock agreed to leave unaudited, which run --enforce will refuse at launch", async () => {
+    const lock = lockWith({ memory: { config: configured("memory", stdio("npx", ["-y", "@modelcontextprotocol/server-memory@2.2.2"])), surface: surface() } });
+    lock.unaudited = { private: { transport: { type: "stdio", command: "node", args: ["private.js"] } } };
+    await writeLockfile(join(root, "mcp.lock"), lock);
+    const run = await captured(() => runPolicy(options({ client: "claude-code", wrap: { ...wrap, enforce: true } })));
+    expect(run.stdout).toMatch(/refused at launch by run --enforce[\s\S]*private: audit it with `nulladrift review`/);
+    const json = await captured(() => runPolicy(options({ client: "claude-code", wrap: { ...wrap, enforce: true }, json: true })));
+    expect(JSON.parse(json.stdout).refusedAtLaunch).toEqual(["private"]);
+    // Without --enforce, nothing new is said, and the JSON is as it was.
+    const plain = await captured(() => runPolicy(options({ client: "claude-code", wrap, json: true })));
+    expect(JSON.parse(plain.stdout)).not.toHaveProperty("refusedAtLaunch");
+  });
+
+  it.each(["claude-code", "copilot", "cursor", "codex"] as const)("checks a deployed %s policy with or without --enforce as it should", async (client) => {
+    await writeLock({ memory: stdio("npx", ["-y", "@modelcontextprotocol/server-memory@2.2.2"]) });
+    const file = { "claude-code": DROP_IN, copilot: "nulladrift-policy/copilot/managed-settings.json", cursor: "nulladrift-policy/cursor/permissions.json", codex: "nulladrift-policy/codex/requirements.toml" }[client];
+    const check = async (deployedWrap: typeof wrap & { enforce?: boolean }, checkWrap: typeof wrap & { enforce?: boolean }) => {
+      await captured(() => runPolicy(options({ client, wrap: deployedWrap, out: "deployed" })));
+      return captured(() => runPolicy(options({ action: "check", client, deployed: join(root, file.replace("nulladrift-policy", "deployed")), wrap: checkWrap })));
+    };
+    // A plain check accepts a deployment that enforces, and one that does not.
+    expect((await check({ ...wrap, enforce: true }, wrap)).result).toBe(EXIT_CLEAN);
+    expect((await check(wrap, wrap)).result).toBe(EXIT_CLEAN);
+    // An enforcing check accepts only a deployment that enforces, and says why the other fails.
+    expect((await check({ ...wrap, enforce: true }, { ...wrap, enforce: true })).result).toBe(EXIT_CLEAN);
+    const plain = await check(wrap, { ...wrap, enforce: true });
+    expect(plain.result).toBe(EXIT_DRIFT);
+    expect(plain.stdout).toMatch(/without --enforce, so nothing refuses a server that differs from the lock or withholds what it lists/);
+  });
+
   it("cannot check against the control plane yet, which builds its policies unwrapped", async () => {
     const run = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "x.json", wrap, apiUrl: "https://api.example.com" })));
     expect(run.result).toBe(EXIT_INCOMPLETE);
