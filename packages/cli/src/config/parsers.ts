@@ -3,7 +3,7 @@
  *
  * There is no cross-client standard -- the proposal for one is still a discussion thread -- so
  * this supports the shapes that ship: a `mcpServers` map (Claude Code, Claude Desktop, Cursor,
- * Copilot, Windsurf, Gemini CLI, Roo Code, Kiro, Amazon Q, Cline, Devin), VS Code's `servers` map,
+ * Copilot, Windsurf, Gemini CLI, Roo Code, Kiro, Amazon Q, Cline, Devin, Antigravity), VS Code's `servers` map,
  * which is the same idea under a different key with a few extra fields, Zed's `context_servers`
  * and Codex's `mcp_servers`. Each client's own entry shape is read into the shared one in `shapes.ts`.
  */
@@ -447,6 +447,7 @@ export const CLIENT_MAP_KEY: Record<ClientKind, MapKey> = {
   "amazon-q": "mcpServers",
   cline: "mcpServers",
   devin: "mcpServers",
+  antigravity: "mcpServers",
   generic: "mcpServers",
   manual: "mcpServers",
 };
@@ -467,6 +468,7 @@ export const CLIENT_DIALECT: Record<ClientKind, Dialect> = {
   "amazon-q": "none",
   cline: "cline",
   devin: "devin",
+  antigravity: "none",
   generic: "default",
   manual: "default",
 };

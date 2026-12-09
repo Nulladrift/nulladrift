@@ -250,6 +250,7 @@ Codex's source at commit `04710249`, read 8 December 2026):
 | Claude Desktop | Allowlists extensions, not MCP servers by command |
 | Zed, Continue | No central MCP control found |
 | Roo Code, Kiro, Amazon Q Developer, Cline | Their MCP configs are read (from 0.21.0), but no policy is written for them, and this page has not recorded whether each has a central MCP allowlist |
+| Antigravity | Its MCP configs are read (after 0.25.0), but no policy is written for it. Its enterprise admin controls have an MCP allowlist (`mcp_allowlist`, named in Antigravity CLI's changelog), whose format was not checked |
 
 ## Devin plugins
 

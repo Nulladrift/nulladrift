@@ -14,8 +14,8 @@ silent package release becomes a pull request somebody reviews.
 
 What `check` pins, and fails on when it changes:
 
-- **The MCP servers your configs define**, read from fourteen clients' config files (the table
-  under [30 seconds](#30-seconds)).
+- **The MCP servers your configs define**, read from fifteen clients' config and agent files (the
+  table under [30 seconds](#30-seconds)).
 - **The plugins your project's settings enable from outside the repository**, for Claude Code,
   Copilot, Codex and Devin, by the hash of every file in each.
 - **The MCP servers those plugins bring**, started and pinned as configured servers are.
@@ -139,16 +139,18 @@ servers, often with their keys and home paths, and the lock is the project's and
 | Zed | `.zed/settings.json` | `~/.config/zed/settings.json`; `%APPDATA%\Zed\settings.json` on Windows |
 | Codex | `.codex/config.toml` | `~/.codex/config.toml`, or under `CODEX_HOME` |
 | Gemini CLI | `.gemini/settings.json` | `~/.gemini/settings.json` |
+| Antigravity | `.agents/mcp_config.json`, and the same file in `.agent/`, `_agents/` or `_agent/` | `~/.gemini/config/mcp_config.json` |
 | Roo Code | `.roo/mcp.json` | `mcp_settings.json` in VS Code's storage for the extension |
-| Kiro | `.kiro/settings/mcp.json` | `~/.kiro/settings/mcp.json` |
-| Amazon Q Developer | `.amazonq/mcp.json` | `~/.aws/amazonq/mcp.json` |
+| Kiro | `.kiro/settings/mcp.json`; `mcpServers` in each agent file in `.kiro/agents/` | `~/.kiro/settings/mcp.json`; agent files in `~/.kiro/agents/` |
+| Amazon Q Developer | `.amazonq/mcp.json`; `mcpServers` in each agent file in `.amazonq/cli-agents/` | `~/.aws/amazonq/mcp.json`; agent files in `~/.aws/amazonq/cli-agents/` |
 | Cline | | `~/.cline/data/settings/cline_mcp_settings.json` |
 | Devin | `.devin/mcp_config.json`; `mcpServers` in `.devin/config.json` | `.devin/mcp_config.local.json` (gitignored); `~/.config/devin/mcp_config.json`, `%APPDATA%\devin\` on Windows; `mcpServers` in the `config.json` and `config.local.json` beside them |
 
 Each file is read the way its client reads it: in its own syntax (comments where the client
 accepts them, TOML for Codex), with its own entry shape, and with `${VAR}` filled only where that
-client fills it. Zed, Codex and Amazon Q fill none, so a `${VAR}` in their files is passed to the
-server as text, as they pass it. Devin's files are read for the Devin CLI and for the Devin agent
+client fills it. Zed, Codex, Amazon Q and Antigravity fill none, so a `${VAR}` in their files is
+passed to the server as text, as they pass it (Antigravity documents no placeholder outside a
+plugin's own servers). Devin's files are read for the Devin CLI and for the Devin agent
 in Devin Desktop, which share them: `mcp_config.json` since Devin v3000.3, and `mcpServers` in
 `config.json` before it. Devin fills `${env:VAR}`; a `${file:/path}` would put a file's contents
 in the config, and its server is reported as not audited rather than read from a file the config
@@ -156,12 +158,30 @@ names. A project with both of Devin's files runs the servers of both, and a name
 differently is a conflict, as it is between any two files. In Windsurf's
 `~/.codeium/windsurf/mcp_config.json` a remote server's address is `serverUrl`, as Windsurf
 writes it, or `url`; a server that sets the two to different addresses is reported as not
-audited. Each server is recorded in `mcp.lock`, and sent by `push`,
-under its client's own name (`"client": "zed"`, `"codex"`, `"gemini-cli"`, `"roo-code"`, `"kiro"`,
-`"amazon-q"`, `"cline"`, `"devin"`). CLI 0.21.0 and control plane 0.7.0 and later accept them;
-CLI 0.20.1, the GitHub Action pinned to it, and control planes up to 0.6.3 refuse them.
+audited. Each server is recorded in `mcp.lock`, and sent by `push`, under its client's own name
+(`"client": "zed"`, `"codex"`, `"gemini-cli"`, `"roo-code"`, `"kiro"`, `"amazon-q"`, `"cline"`,
+`"devin"`, `"antigravity"`). CLI 0.21.0 and control plane 0.7.0 and later accept them; CLI 0.20.1,
+the GitHub Action pinned to it, and control planes up to 0.6.3 refuse them. A control plane that
+does not know `"antigravity"` yet keeps such a server as `generic`, with the file it came from.
 JetBrains AI Assistant keeps its servers in IDE settings, with no file to read. For any other
 client, name its JSON file with `--config <file>`.
+
+Antigravity's CLI, IDE and desktop app all read its two files, and its CLI takes comments and
+trailing commas in them; a remote server's address is `serverUrl` (or `url`), always Streamable
+HTTP. Antigravity is where Google moved Gemini CLI's consumer users: on 18 June 2026 Gemini CLI
+stopped serving Google AI Pro and Ultra and the free Gemini Code Assist for individuals, and it
+still serves Gemini Code Assist Standard and Enterprise and paid API keys, so both are read.
+Antigravity's documentation names only `mcp_config.json` for its servers, and offers to convert
+Gemini CLI's configuration when its CLI first starts. A Kiro or Amazon Q agent file's servers start
+when that agent is in use, and a name an agent and `mcp.json` define differently is a conflict, as
+between any two files. Kiro's CLI also reads a project's `.amazonq/` folder, unless the project has
+a `.kiro/` folder too.
+
+Two of these clients are winding down, and their files are still read while copies of them may
+run. Roo Code's extension was shut down on 15 May 2026: its repository is archived, and the
+extension is no longer listed on the VS Code Marketplace. Amazon Q Developer's CLI is now Kiro CLI,
+and its open-source repository gets only critical security fixes; AWS ends support for the Amazon
+Q Developer IDE plugins on 30 April 2027.
 
 `nulladrift logout <server>` deletes what `login` stored.
 
@@ -1566,7 +1586,7 @@ where a flag does the same job the flag wins.
 | `NO_COLOR` | all | Set to anything to turn colour off. Colour is also off when the output is not a terminal, or `TERM=dumb`. |
 | `XDG_CONFIG_HOME` | `login`, `telemetry`, `init`, `check`, `scan` | Where stored server credentials (`nulladrift/auth`) and the telemetry preference (`nulladrift/config.json`) live. Defaults to `~/.config`. On Linux, also where Zed's settings and VS Code's user data (and so Roo Code's settings) are looked for, and outside Windows where Devin's user directory is (`devin` in it, default `~/.config/devin`), as each of them reads it. |
 | `COPILOT_HOME`, `APPDATA` | `init`, `check`, `scan` | Where the Copilot CLI's config (default `~/.copilot`) and, on Windows, Claude Desktop's, Zed's, VS Code's and Devin's configs are looked for. |
-| `CODEX_HOME`, `GEMINI_CLI_HOME`, `KIRO_HOME` | `init`, `check`, `scan` | Where Codex's `config.toml` (default `~/.codex`), Gemini CLI's user settings (in place of the home directory) and Kiro's global settings (default `~/.kiro`) are looked for, as each client reads the variable. |
+| `CODEX_HOME`, `GEMINI_CLI_HOME`, `KIRO_HOME` | `init`, `check`, `scan` | Where Codex's `config.toml` (default `~/.codex`), Gemini CLI's user settings (in place of the home directory) and Kiro's global settings and agents (default `~/.kiro`) are looked for, as each client reads the variable. |
 | `CLINE_MCP_SETTINGS_PATH`, `CLINE_DATA_DIR`, `CLINE_DIR` | `init`, `check`, `scan` | Where Cline's MCP settings are looked for, in that order of precedence, as Cline reads them. Default `~/.cline/data/settings/cline_mcp_settings.json`. |
 | `FLATPAK_XDG_CONFIG_HOME`, `VSCODE_APPDATA`, `VSCODE_PORTABLE` | `init`, `check`, `scan` | Where Zed's settings (in a Flatpak) and VS Code's user data, and so Roo Code's settings, are looked for, as Zed and VS Code read them. |
 

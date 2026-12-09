@@ -1,8 +1,8 @@
 /**
  * The clients added in 0.21.0: Zed, Codex, Gemini CLI, Roo Code, Kiro, Amazon Q Developer and
- * Cline. Each file is read where its client keeps it, in its own syntax, with its own entry shape,
- * and with only the placeholders its client fills. Fixtures are under `fixtures/clients/`, one per
- * client and scope.
+ * Cline, and since then Antigravity, and Kiro's and Amazon Q Developer CLI's agent files. Each file
+ * is read where its client keeps it, in its own syntax, with its own entry shape, and with only the
+ * placeholders its client fills. Fixtures are under `fixtures/clients/`, one per client and scope.
  *
  * And the lock: a server from one of them, or from Devin, is written under its client's own name,
  * which CLI 0.21.0 and control plane 0.7.0 read; 0.21.0 to 0.23.0 wrote it as `generic`. A name this
@@ -12,7 +12,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020";
 import addFormats from "ajv-formats";
@@ -26,6 +26,7 @@ import {
   codexHome,
   discoverServers,
   kiroHome,
+  MAX_AGENT_FOLDER_ENTRIES,
   vscodeUserDir,
   zedConfigDir,
   type Discovery,
@@ -109,6 +110,8 @@ const FIXTURE_ENV = {
   KIRO_FIXTURE_KEY: "kiro-key",
   Q_FIXTURE_KEY: "filled-by-mistake",
   CLINE_FIXTURE_KEY: "cline-key",
+  ANTIGRAVITY_FIXTURE_ARG: "filled-by-mistake",
+  ANTIGRAVITY_FIXTURE_KEY: "filled-by-mistake",
 };
 
 describe("each new client's project file, read by default", () => {
@@ -126,13 +129,19 @@ describe("each new client's project file, read by default", () => {
     expect(discovery.problems).toEqual([]);
     expect(Object.keys(servers).sort()).toEqual(
       [
+        "antigravity-everything",
+        "antigravity-remote",
+        "antigravity-url",
         "codex-everything",
         "codex-remote",
         "gemini-everything",
         "gemini-http",
         "gemini-sse",
+        "kiro-agent",
+        "kiro-agent-remote",
         "kiro-everything",
         "kiro-remote",
+        "q-agent",
         "q-everything",
         "q-remote",
         "roo-everything",
@@ -154,6 +163,9 @@ describe("each new client's project file, read by default", () => {
       "roo-everything": ["roo-code", ".roo/mcp.json"],
       "kiro-everything": ["kiro", ".kiro/settings/mcp.json"],
       "q-everything": ["amazon-q", ".amazonq/mcp.json"],
+      "antigravity-everything": ["antigravity", ".agents/mcp_config.json"],
+      "kiro-agent": ["kiro", ".kiro/agents/backend.json"],
+      "q-agent": ["amazon-q", ".amazonq/cli-agents/dev.json"],
     };
     for (const [name, [client, file]] of Object.entries(files)) expect(servers[name]?.source).toEqual({ client, file, scope: "project" });
   });
@@ -232,6 +244,40 @@ describe("each new client's project file, read by default", () => {
     expect(servers["q-everything"]?.transport).toMatchObject({ type: "stdio", env: { API_KEY: "${env:Q_FIXTURE_KEY}" } });
     expect(servers["q-remote"]?.transport).toMatchObject({ type: "http", url: "https://mcp.example.com/q" });
   });
+
+  it("Antigravity: reads comments and trailing commas, serverUrl or url as Streamable HTTP, and fills no placeholder", () => {
+    expect(servers["antigravity-everything"]?.transport).toMatchObject({
+      type: "stdio",
+      command: "npx",
+      args: ["-y", "@modelcontextprotocol/server-everything@2.4.0", "${ANTIGRAVITY_FIXTURE_ARG}"],
+      env: { API_KEY: "${ANTIGRAVITY_FIXTURE_KEY}" },
+      cwd: join(PROJECT, "tools"),
+    });
+    const remote = servers["antigravity-remote"]!;
+    expect(remote.transport).toMatchObject({ type: "http", url: "https://mcp.example.com/antigravity", headers: { Authorization: "Bearer ${ANTIGRAVITY_FIXTURE_KEY}" } });
+    // Its `oauth` is for a sign-in in a browser, not read as a client secret flow.
+    expect(remote.transport).not.toHaveProperty("oauth");
+    // Disabled is one toggle from running, and pinned like the rest.
+    expect(servers["antigravity-url"]?.transport).toMatchObject({ type: "http", url: "https://mcp.example.com/antigravity-url" });
+    expect(lockTransport(remote)).toEqual({ type: "http", url: "https://mcp.example.com/antigravity", headerKeys: ["Authorization"] });
+  });
+
+  it("Kiro and Amazon Q Developer CLI agents: each agent file's servers, read as its client reads its mcp.json, and nothing that is not a .json file", () => {
+    // Kiro fills ${VAR} in env, as in its own mcp.json, and not in args.
+    expect(servers["kiro-agent"]?.transport).toMatchObject({
+      type: "stdio",
+      args: ["-y", "@modelcontextprotocol/server-everything@2.4.0", "${KIRO_FIXTURE_ARG}"],
+      env: { API_KEY: "kiro-key" },
+    });
+    expect(servers["kiro-agent-remote"]?.transport).toMatchObject({ type: "http", url: "https://mcp.example.com/kiro-agent" });
+    expect(servers["kiro-agent-remote"]?.source).toEqual({ client: "kiro", file: ".kiro/agents/backend.json", scope: "project" });
+    // Amazon Q fills nothing, in its agents as in its mcp.json.
+    expect(servers["q-agent"]?.transport).toMatchObject({ type: "stdio", env: { API_KEY: "${env:Q_FIXTURE_KEY}" } });
+    expect(discovery.filesRead.map((file) => relative(PROJECT, file).split(sep).join("/"))).toEqual(
+      expect.arrayContaining([".kiro/agents/backend.json", ".amazonq/cli-agents/dev.json"]),
+    );
+    expect(discovery.filesRead.some((file) => file.endsWith("notes.txt"))).toBe(false);
+  });
 });
 
 describe("each new client's user file, read only with --user-configs", () => {
@@ -243,6 +289,9 @@ describe("each new client's user file, read only with --user-configs", () => {
     "~/.kiro/settings/mcp.json",
     "~/.aws/amazonq/mcp.json",
     "~/.cline/data/settings/cline_mcp_settings.json",
+    "~/.gemini/config/mcp_config.json",
+    "~/.kiro/agents/mine.json",
+    "~/.aws/amazonq/cli-agents/mine.json",
   ];
   // VS Code's user data directory moved into the fixture, so the path is the same on every OS.
   const env = { HOME, VSCODE_APPDATA: join(HOME, "vscode"), CLINE_FIXTURE_KEY: "cline-key" };
@@ -267,6 +316,9 @@ describe("each new client's user file, read only with --user-configs", () => {
       "kiro-user": ["kiro", USER_FILES[4]!],
       "q-user": ["amazon-q", USER_FILES[5]!],
       "cline-user": ["cline", USER_FILES[6]!],
+      "antigravity-user": ["antigravity", USER_FILES[7]!],
+      "kiro-agent-user": ["kiro", USER_FILES[8]!],
+      "q-agent-user": ["amazon-q", USER_FILES[9]!],
     };
     for (const [name, [client, file]] of Object.entries(expected)) expect(servers[name]?.source).toEqual({ client, file, scope: "user" });
     // Cline: the nested form `cline mcp add` writes, ${env:VAR} filled, and its transport names.
@@ -298,6 +350,7 @@ describe("each new client's file with a byte order mark, CRLF, comments, or brok
     ["kiro", join(PROJECT, ".kiro", "settings", "mcp.json"), /not valid JSON/],
     ["amazon-q", join(PROJECT, ".amazonq", "mcp.json"), /not valid JSON/],
     ["cline", join(HOME, ".cline", "data", "settings", "cline_mcp_settings.json"), /not valid JSON/],
+    ["antigravity", join(PROJECT, ".agents", "mcp_config.json"), /not valid JSON/],
   ];
 
   for (const [client, fixture, broken] of FILES) {
@@ -328,6 +381,9 @@ describe("each new client's file with a byte order mark, CRLF, comments, or brok
     // Gemini CLI: comments, not trailing commas.
     expect((await discoverOne("gemini-cli", comment)).discovery.problems).toEqual([]);
     expect((await discoverOne("gemini-cli", trailing)).discovery.problems).toEqual([{ file: ".gemini/settings.json", reason: expect.stringMatching(/not valid JSON/) }]);
+    // Antigravity CLI: both, since 1.1.24.
+    expect((await discoverOne("antigravity", comment)).discovery.problems).toEqual([]);
+    expect((await discoverOne("antigravity", trailing)).discovery.problems).toEqual([]);
     // Plain JSON.parse, or nothing published: neither.
     for (const client of ["roo-code", "kiro", "amazon-q", "cline"] as const) {
       expect((await discoverOne(client, comment)).discovery.problems).toEqual([{ file: expect.any(String), reason: expect.stringMatching(/not valid JSON/) }]);
@@ -339,6 +395,69 @@ describe("each new client's file with a byte order mark, CRLF, comments, or brok
     const { discovery } = await discoverOne("codex", '[mcp_servers.a]\ncommand = "node"\nenv = { TOKEN = "sk-live-not-printed" \n');
     expect(discovery.problems[0]?.reason).toMatch(/^not valid TOML: .+ \(line \d+, column \d+\)$/);
     expect(discovery.problems[0]?.reason).not.toContain("sk-live-not-printed");
+  });
+});
+
+describe("agent files, found by listing their folders", () => {
+  const AGENT = '{ "name": "a", "mcpServers": { "agent-server": { "command": "node", "args": ["a.js"] } } }';
+
+  async function project(files: Record<string, string>): Promise<string> {
+    const root = await temporary("nulladrift-agents-");
+    for (const [file, text] of Object.entries(files)) {
+      await mkdir(dirname(join(root, file)), { recursive: true });
+      await writeFile(join(root, file), text, "utf8");
+    }
+    return root;
+  }
+  const discover = (root: string) => withEnv({ HOME: join(root, "home") }, () => discoverServers(root));
+
+  it("reads a byte order mark and CRLF, reports a broken one as a problem, and reads the rest of the folder", async () => {
+    const root = await project({
+      ".kiro/agents/a.json": `\uFEFF${AGENT.replace(/ /g, "\r\n")}`,
+      ".kiro/agents/b.json": AGENT.replace("agent-server", "second").slice(0, 40),
+      ".amazonq/cli-agents/c.json": AGENT.replace("agent-server", "third"),
+    });
+    const discovery = await discover(root);
+    expect(discovery.servers.map((server) => [server.name, server.source.file])).toEqual([
+      ["agent-server", ".kiro/agents/a.json"],
+      ["third", ".amazonq/cli-agents/c.json"],
+    ]);
+    expect(discovery.problems).toEqual([{ file: ".kiro/agents/b.json", reason: expect.stringMatching(/not valid JSON/) }]);
+  });
+
+  it("takes no comment in an agent file, as neither client's reader does", async () => {
+    const discovery = await discover(await project({ ".kiro/agents/a.json": `// mine\n${AGENT}` }));
+    expect(discovery.servers).toEqual([]);
+    expect(discovery.problems).toEqual([{ file: ".kiro/agents/a.json", reason: expect.stringMatching(/not valid JSON/) }]);
+  });
+
+  it("skips a folder named like an agent file, and says where it looked when there is none", async () => {
+    const root = await project({ ".kiro/agents/folder.json/inside.json": AGENT });
+    const discovery = await discover(root);
+    expect(discovery.servers).toEqual([]);
+    expect(discovery.problems).toEqual([]);
+    expect(discovery.searched).toEqual(expect.arrayContaining([join(root, ".kiro", "agents", "*.json"), join(root, ".amazonq", "cli-agents", "*.json")]));
+  });
+
+  it("refuses to read a folder with more entries than any client holds, and says so", async () => {
+    const root = await project({});
+    await mkdir(join(root, ".kiro", "agents"), { recursive: true });
+    await Promise.all(Array.from({ length: MAX_AGENT_FOLDER_ENTRIES + 1 }, (_, index) => writeFile(join(root, ".kiro", "agents", `${index}.json`), AGENT, "utf8")));
+    const discovery = await discover(root);
+    expect(discovery.servers).toEqual([]);
+    expect(discovery.problems).toEqual([{ file: ".kiro/agents", reason: expect.stringMatching(/more than 1,000 entries/) }]);
+  });
+
+  it("a name an agent and mcp.json define differently is a conflict, as between any two files", async () => {
+    const root = await project({
+      ".kiro/settings/mcp.json": '{ "mcpServers": { "agent-server": { "command": "node", "args": ["other.js"] } } }',
+      ".kiro/agents/a.json": AGENT,
+    });
+    const discovery = await discover(root);
+    expect(discovery.servers).toEqual([]);
+    expect(discovery.conflicts.map((conflict) => [conflict.name, conflict.definitions.map((definition) => definition.file)])).toEqual([
+      ["agent-server", [".kiro/settings/mcp.json", ".kiro/agents/a.json"]],
+    ]);
   });
 });
 
@@ -395,6 +514,33 @@ describe("each client's entry shape", () => {
   it("Amazon Q: refuses a command beside a url, and ignores type", async () => {
     expect(await reasons("amazon-q", { a: { command: "node", url: "https://x.example" } })).toEqual([["a", expect.stringMatching(/one or the other/)]]);
     expect((await parse("amazon-q", { a: { type: "sse", url: "https://x.example" } })).servers[0]?.transport.type).toBe("http");
+  });
+
+  it("Antigravity: one transport per server, one address however it is written, and no httpUrl or sseUrl", async () => {
+    expect(
+      await reasons("antigravity", {
+        both: { command: "node", serverUrl: "https://x.example/mcp" },
+        two: { serverUrl: "https://x.example/mcp", url: "https://y.example/mcp" },
+        legacy: { httpUrl: "https://x.example/mcp" },
+        sse: { sseUrl: "https://x.example/sse" },
+        neither: { args: ["x"] },
+      }),
+    ).toEqual([
+      ["both", expect.stringMatching(/both `command` and an address/)],
+      ["two", expect.stringMatching(/`serverUrl` and `url` to different addresses/)],
+      ["legacy", expect.stringMatching(/reads neither `httpUrl` nor `sseUrl`/)],
+      ["sse", expect.stringMatching(/reads neither `httpUrl` nor `sseUrl`/)],
+      ["neither", expect.stringMatching(/neither `command` nor `serverUrl`/)],
+    ]);
+    const parsed = await parse("antigravity", {
+      same: { serverUrl: "https://x.example/mcp", url: "https://x.example/mcp" },
+      snake: { server_url: "https://x.example/snake", type: "sse" },
+    });
+    // The same address twice is one address; `type` is not Antigravity's, and SSE is not read.
+    expect(parsed.servers.map((server) => [server.name, server.transport.type, server.transport.type === "stdio" ? "" : server.transport.url])).toEqual([
+      ["same", "http", "https://x.example/mcp"],
+      ["snake", "http", "https://x.example/snake"],
+    ]);
   });
 
   it("Zed: an old nested command needs its path, and keys other clients read mean nothing to it", async () => {
@@ -532,6 +678,7 @@ describe("the lock and each client", () => {
     ["amazon-q", join(PROJECT, ".amazonq", "mcp.json")],
     ["cline", join(HOME, ".cline", "data", "settings", "cline_mcp_settings.json")],
     ["devin", fileURLToPath(new URL("./fixtures/devin/project/.devin/mcp_config.json", import.meta.url))],
+    ["antigravity", join(PROJECT, ".agents", "mcp_config.json")],
   ];
 
   for (const [client, fixture] of FILES) {
@@ -597,7 +744,7 @@ describe("the lock and each client", () => {
 
   it("maps only names outside the list", () => {
     for (const name of LOCK_CLIENTS) expect(lockClient(name)).toBe(name);
-    for (const name of ["zed", "codex", "gemini-cli", "roo-code", "kiro", "amazon-q", "cline", "devin"]) expect(lockClient(name)).toBe(name);
+    for (const name of ["zed", "codex", "gemini-cli", "roo-code", "kiro", "amazon-q", "cline", "devin", "antigravity"]) expect(lockClient(name)).toBe(name);
     for (const name of ["something-new", "jetbrains", "Zed", ""]) expect(lockClient(name)).toBe("generic");
   });
 });

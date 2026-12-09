@@ -216,6 +216,33 @@ const devin: Shaper = (value) => {
 };
 
 /**
+ * Antigravity: `mcpServers` in `mcp_config.json`, with the fields its documentation lists
+ * (antigravity.google/docs/mcp). An entry names one transport: `command` for a stdio server, with
+ * `args`, `env` and `cwd`, or `serverUrl` for a Streamable HTTP one, with `headers`. `url` is read
+ * as `serverUrl`, as the page says it can be, and so is `server_url`, which Antigravity CLI reads
+ * too (its CHANGELOG.md, 1.5.24). Legacy SSE, `httpUrl` and `sseUrl` are not read by it, and `type`
+ * is not one of its fields. Its `oauth` is a client for a sign-in in a browser, not the flow
+ * `oauth.clientSecret` starts here, and is not read; nor is `authProviderType`, which sends Google
+ * credentials this tool does not have. `disabled` is not read either: a disabled server is one
+ * toggle from running, and is pinned like the rest.
+ */
+const antigravity: Shaper = (value) => {
+  const written = (["serverUrl", "url", "server_url"] as const).filter((key) => value[key] !== undefined && value[key] !== null);
+  const addresses = [...new Set(written.map((key) => value[key]))];
+  if (addresses.length > 1) {
+    return { unsupported: `it sets ${written.map((key) => `\`${key}\``).join(" and ")} to different addresses, and Antigravity's documentation does not say which one it connects to` };
+  }
+  const address = addresses[0];
+  if (value["command"] !== undefined && address !== undefined) {
+    return { unsupported: "it sets both `command` and an address, and Antigravity reads one transport for each server" };
+  }
+  if (value["command"] !== undefined) return { entry: stdio(value, { cwd: true }) };
+  if (address !== undefined) return { entry: remote("http", address, value["headers"]) };
+  if (value["httpUrl"] !== undefined || value["sseUrl"] !== undefined) return { invalid: "Antigravity reads neither `httpUrl` nor `sseUrl`; a remote server's address is `serverUrl`" };
+  return { invalid: "it has neither `command` nor `serverUrl`" };
+};
+
+/**
  * Windsurf: `~/.codeium/windsurf/mcp_config.json`, in the shape the clients before these share,
  * with one more name for the address: Cascade's page writes a remote server's as `serverUrl` or
  * `url` (docs.devin.ai/windsurf/plugins/cascade/mcp). `serverUrl` is read as `url` is, and two
@@ -240,6 +267,7 @@ const SHAPERS: Partial<Record<ClientKind, Shaper>> = {
   "amazon-q": amazonQ,
   cline,
   devin,
+  antigravity,
 };
 
 /** One entry of `client`'s server map, in the shared shape. */
