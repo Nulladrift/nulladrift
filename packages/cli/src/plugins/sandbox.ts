@@ -567,6 +567,8 @@ export class DockerSandbox implements Sandbox {
   private readonly volumes: string[] = [];
   private readonly env: Record<string, string>;
   private readonly lifetimeSeconds: number;
+  /** Whether `ready` ran, so a sandbox never used asks Docker nothing when it is disposed of. */
+  private used = false;
 
   constructor(options: { env?: NodeJS.ProcessEnv; lifetimeSeconds?: number } = {}) {
     this.labels = { run: randomUUID(), pid: process.pid, host: hostname() };
@@ -611,6 +613,7 @@ export class DockerSandbox implements Sandbox {
   }
 
   async ready(images: readonly SandboxImage[]): Promise<string | undefined> {
+    this.used = true;
     const version = await this.docker(["version", "--format", "{{.Server.Os}}"], { timeoutMs: 20_000 });
     if (version.code !== 0) return `Docker is not available: ${version.error ?? (lastLine(version.stderr) || "the daemon did not answer")}`;
     const os = version.stdout.trim();
@@ -643,6 +646,7 @@ export class DockerSandbox implements Sandbox {
   }
 
   async dispose(): Promise<void> {
+    if (!this.used) return;
     const containers = await this.docker(["ps", "--all", "--quiet", "--filter", `label=${SANDBOX_LABEL}=${this.labels.run}`], { timeoutMs: 30_000 });
     const ids = containers.stdout.split(/\s+/).filter((id) => id !== "");
     if (ids.length > 0) await this.docker(["rm", "--force", ...ids], { timeoutMs: 60_000 });

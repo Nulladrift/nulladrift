@@ -140,7 +140,11 @@ export async function measureInPlugin(
     }
     toMeasure.push({ candidate, launch: launch.launch, digest: pin.digest });
   }
-  if (runner === undefined || toMeasure.length === 0) return { subjects, states };
+  if (runner === undefined) return { subjects, states };
+  if (toMeasure.length === 0) {
+    await runner.dispose().catch(() => {});
+    return { subjects, states };
+  }
 
   try {
     // Each plugin written once, from bytes held to its pin, before anything is started.
