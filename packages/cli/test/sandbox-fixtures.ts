@@ -5,8 +5,7 @@
  * description; a sandbox that runs a fixture on this machine, for tests about what the lock does with
  * a measurement rather than about confinement; and a tar reader to check what is written.
  */
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -156,7 +155,7 @@ export function readTar(tar: Buffer): TarEntry[] {
 /**
  * A sandbox that runs the fixture on this machine, for tests about the lock rather than about
  * confinement, so they run without Docker. Only our own fixtures go through it. It writes the tar
- * with the system `tar` into a folder of its own, and starts the launch there with the host's Node.
+ * into a folder of its own, and starts the launch there with the host's Node.
  */
 export class HostSandbox implements Sandbox {
   readonly paths: SandboxPaths;
@@ -174,9 +173,15 @@ export class HostSandbox implements Sandbox {
     return this.why;
   }
 
+  /** Written with `readTar`, writable, so the fake behaves alike on every system: modes are `plugin-sandbox.test.ts`'s to check. */
   async materialize(tar: Buffer): Promise<{ ok: true; handle: string } | { ok: false; reason: string }> {
-    const extracted = spawnSync("tar", ["-x", "-f", "-", "-C", this.paths.plugin], { input: tar });
-    return extracted.status === 0 ? { ok: true, handle: this.paths.plugin } : { ok: false, reason: extracted.stderr.toString("utf8") };
+    for (const entry of readTar(tar)) {
+      const path = join(this.paths.plugin, entry.path);
+      if (entry.type === "directory") mkdirSync(path, { recursive: true });
+      else if (entry.type === "symlink") symlinkSync(entry.linkname, path);
+      else writeFileSync(path, entry.body);
+    }
+    return { ok: true, handle: this.paths.plugin };
   }
 
   transport(_handle: string, launch: SandboxLaunch): ConfiguredStdio {
