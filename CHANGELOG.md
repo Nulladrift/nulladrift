@@ -10,8 +10,36 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+### Added
+
+- **`init`, `check` and `scan` read Antigravity's MCP files.** Antigravity's CLI, IDE and desktop
+  app keep a workspace's servers in `.agents/mcp_config.json`, and read the same file in `.agent/`,
+  `_agents/` or `_agent/`; each is read by default. A person's own, in
+  `~/.gemini/config/mcp_config.json`, is read with `--user-configs`. Each file is read as
+  Antigravity's documentation and its CLI's changelog describe: comments and trailing commas
+  allowed, `command` with `args`, `env` and `cwd` for a stdio server, `serverUrl` (or `url`) for a
+  Streamable HTTP one, two different addresses or a command beside an address reported as not
+  audited, and no `${VAR}` filled, since none is documented. Its servers are written to `mcp.lock`
+  and sent by `push` as `"client": "antigravity"`; `lockfileVersion` stays 2, and a reader that
+  does not know the name reads it as `generic`. Gemini CLI's files are read as before: Gemini CLI
+  still serves Gemini Code Assist Standard and Enterprise and paid API keys, and its own reading of
+  them has not changed.
+- **The servers a Kiro or Amazon Q Developer CLI agent names are pinned too.** An agent file's
+  `mcpServers` start when that agent is in use, and Kiro's take precedence over its `mcp.json`, so a
+  server added to `.kiro/agents/backend.json` ran unpinned. The JSON agent files in `.kiro/agents/`
+  and `.amazonq/cli-agents/` are now read by default, one level deep as the clients read them, and
+  those in `~/.kiro/agents/` and `~/.aws/amazonq/cli-agents/` with `--user-configs`, each in its
+  client's own reading of its `mcp.json`. Kiro's CLI reads a project's `.amazonq/` folder as well. An
+  agent file that will not parse is reported as a problem, and a folder of more than 1,000 entries
+  is reported rather than read in part.
+
 ### Changed
 
+- **The README says what the vendors say about Roo Code and Amazon Q Developer.** Roo Code's
+  extension was shut down on 15 May 2026, its repository is archived and it is no longer listed on
+  the VS Code Marketplace; Amazon Q Developer's CLI is now Kiro CLI, and AWS ends support for the
+  Amazon Q Developer IDE plugins on 30 April 2027. Their files are still read, since copies of
+  both may still run.
 - **An agreement in `mcp.lock` to leave one server unaudited is enough on its own.** `check` used to
   exit 2 for every server it could not audit unless `--allow-unreachable` was also set, agreed to
   or not, so the only way to pass with one server that needs a sign-in CI cannot complete was the

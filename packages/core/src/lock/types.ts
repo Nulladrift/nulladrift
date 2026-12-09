@@ -183,6 +183,7 @@ export const LOCK_CLIENTS = [
   "amazon-q",
   "cline",
   "devin",
+  "antigravity",
   "generic",
   "manual",
 ] as const;

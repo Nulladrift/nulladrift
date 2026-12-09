@@ -34,7 +34,8 @@ export const USER_CONFIG_PREFIX = "user_config.";
  *   Copilot, Windsurf, and a file named with `--config`), as `expand` reads them.
  * - `none`: Zed, Codex and Amazon Q fill nothing. Zed quotes the command and its arguments so the
  *   shell cannot either; Codex passes every value as written; Amazon Q's IDE plugins do no
- *   substitution.
+ *   substitution. Antigravity documents no placeholder in `mcp_config.json` outside a plugin's
+ *   (antigravity.google/docs/mcp), so nothing is filled there either.
  * - `gemini-cli`: `$VAR`, `${VAR}` and `${VAR:-default}`, in every field (`envVarResolver.ts`).
  * - `roo-code`: `${env:VAR}` and `${workspaceFolder}`, in every field (`utils/config.ts`).
  * - `cline`: `${env:VAR}`, in every field (`envExpansion.ts`, in the VS Code extension; the Cline

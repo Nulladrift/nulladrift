@@ -96,8 +96,8 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
   so a reviewer can find it, but moving a server from `.vscode/mcp.json` to `.mcp.json` is
   not a capability change and does not break the digest. `source.client` names the client by its
   own name, one of those the JSON Schema lists: `zed`, `codex`, `gemini-cli`, `roo-code`, `kiro`,
-  `amazon-q`, `cline` and `devin` as well as the six clients CLI 0.20.1 knows, `generic` and
-  `manual`. A reader takes any name there, and reads one it does not know as `generic`, so a lock
+  `amazon-q`, `cline`, `devin` and `antigravity` as well as the six clients CLI 0.20.1 knows,
+  `generic` and `manual`. A reader takes any name there, and reads one it does not know as `generic`, so a lock
   a later version writes stays readable. That is what CLI 0.21.0 and later do; 0.20.1, and the
   GitHub Action pinned to it, refuse a lock that names one of the eight. CLIs 0.21.0 to 0.23.0
   wrote a server from those eight clients as `generic`, with `file` saying whose config it came
