@@ -4,8 +4,9 @@
  * A plugin is pinned as the hash of every file in it, so a change is a file: added, changed or
  * removed, named by its path (`member`), and ranked by what that path does (`pluginFileRole`).
  * Where the files came from -- the marketplace's commit, the plugin's commit, the npm version --
- * is outside the digest and is not drift when it moves on its own. It is used for one thing: a
- * link the reviewer can follow to the lines, since the lock does not hold them.
+ * is outside the digest and is not drift when it moves on its own. It is used for a link the
+ * reviewer can follow to the lines, since the lock does not hold them, and for one check: an npm
+ * tarball or an archive whose own hash moved while every file hashes the same is reported.
  */
 import { stableKey } from "../lock/canonical";
 import type { LockedMarketplaceSource, LockedPlugin, LockedPluginOrigin } from "../lock/types";
@@ -147,10 +148,38 @@ function compareSource(name: string, before: LockedPlugin, after: LockedPlugin):
   ];
 }
 
+/** `sha512-AbCd…`, for a summary. */
+function shortHash(value: string | undefined): string {
+  if (value === undefined) return "none";
+  return value.length > 19 ? `${value.slice(0, 19)}…` : value;
+}
+
+/**
+ * Whether the npm tarball or the archive the files were read from is not the one pinned, while the
+ * files read from it all hash as pinned. New bytes that hold the same files are not a release
+ * anybody needs to make, so they are reported, for a person to look at before the lock takes them.
+ * Only when no file changed: a release that changes a file says so by that file, and its new hash
+ * beside it would be the same news twice.
+ */
+function compareArchive(name: string, before: LockedPlugin, after: LockedPlugin): Change[] {
+  const field = before.origin.type === "npm" ? "integrity" : before.origin.type === "archive" ? "sha256" : undefined;
+  if (field === undefined || after.origin.type !== before.origin.type) return [];
+  const was = before.origin[field];
+  const now = after.origin[field];
+  if (was === undefined || was === now) return [];
+  const noun = field === "integrity" ? "npm tarball" : "archive";
+  return [
+    change("plugin.source.changed", name, `the ${noun} it comes from is not the one pinned (${field} ${shortHash(now)}, was ${shortHash(was)}), though every file in it hashes as pinned`, {
+      before: { origin: before.origin },
+      after: { origin: after.origin },
+    }),
+  ];
+}
+
 export function comparePlugin(name: string, before: LockedPlugin, after: LockedPlugin): Change[] {
   const changes = compareSource(name, before, after);
   // The digest covers the files and nothing else, so a matching digest means no file moved.
-  if (before.digest === after.digest && changes.length === 0) return [];
+  if (before.digest === after.digest && changes.length === 0) return compareArchive(name, before, after);
   return [...changes, ...compareFiles(name, before, after)];
 }
 

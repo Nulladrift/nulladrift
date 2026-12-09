@@ -115,7 +115,7 @@ export const SEVERITY: Record<ChangeKind, Severity> = {
   "prompt.changed": "medium",
   "plugin.added": "medium",
   "plugin.removed": "low",
-  // The marketplace or the entry points somewhere else: a different plugin, as a transport change is a different server.
+  // The marketplace or the entry points somewhere else: a different plugin, as a transport change is a different server. Or the same files arrive in different npm or archive bytes.
   "plugin.source.changed": "high",
   // A skill, command, agent or output style: text the model is given.
   "plugin.context.changed": "high",

@@ -535,8 +535,9 @@ export interface LockedPluginMarketplace {
  *
  * `type`, the location (`repo`, `url`, `package`, `path`) and `requested` say where the entry
  * points; a change to any of them is `plugin.source.changed`. `commit`, `version`, `integrity` and
- * `sha256` say what that resolved to on this run, and moving on their own is not drift: only the
- * files are pinned.
+ * `sha256` say what that resolved to on this run, and a commit or version moving on its own is not
+ * drift: only the files are pinned. An `integrity` or `sha256` that moves while every file hashes the
+ * same is `plugin.source.changed` too: the same files from different bytes.
  */
 export interface LockedPluginOrigin {
   /** `relative` for a directory inside the marketplace; otherwise the entry's source type. */
