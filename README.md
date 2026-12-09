@@ -316,7 +316,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.26.0
+      - uses: Nulladrift/nulladrift@v0.27.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -330,7 +330,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.26.0
+      - uses: Nulladrift/nulladrift@v0.27.0
         with:
           args: --comment
         env:
@@ -341,7 +341,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.26.0
+      - uses: Nulladrift/nulladrift@v0.27.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -387,7 +387,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.26.0
+      - uses: Nulladrift/nulladrift@v0.27.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif
@@ -451,11 +451,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.26.0
+      - uses: Nulladrift/nulladrift@v0.27.0
         id: check
         with:
           report: nulladrift-report.json
-      - uses: Nulladrift/nulladrift@v0.26.0
+      - uses: Nulladrift/nulladrift@v0.27.0
         if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
         with:
           command: issue
@@ -489,7 +489,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.26.0
+      - uses: Nulladrift/nulladrift@v0.27.0
         id: check
         with:
           report: nulladrift-report.json
@@ -509,7 +509,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: nulladrift-report
-      - uses: Nulladrift/nulladrift@v0.26.0
+      - uses: Nulladrift/nulladrift@v0.27.0
         with:
           command: issue
           args: --report nulladrift-report.json
@@ -539,7 +539,7 @@ nulladrift-drift:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.26.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.27.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" check --json > nulladrift-report.json'
   artifacts:
     when: always
@@ -555,7 +555,7 @@ nulladrift-issue:
     action: prepare
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.26.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.27.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" issue --report nulladrift-report.json'
 ```
 
@@ -585,7 +585,7 @@ nulladrift:
   script:
     # From registry.npmjs.org into a fresh directory, with no .npmrc and no install scripts
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.26.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.27.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - nulladrift="$tool/node_modules/.bin/nulladrift"
     - '"$nulladrift" check --code-quality > gl-code-quality.json || status=$?'
     - '"$nulladrift" check --junit > nulladrift.xml || true'
@@ -802,7 +802,7 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "--prefix=/", "nulladrift@0.26.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+  "args": ["-y", "--prefix=/", "nulladrift@0.27.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
@@ -861,6 +861,11 @@ unaudited, since the lock pins nothing that server lists. A refusal exits `1` wh
 differs or is not approved, and `2` when something could not be checked, before anything starts.
 `--no-provenance` skips the package check, as it does without `--enforce`. The check runs before
 the server starts, so the registry lookup is added to its start; `--timeout` bounds it.
+
+The client sees a refused server as one that failed to connect, and the reason is in its MCP log,
+which keeps the server's stderr. Claude Code tells the model only "Connection closed"; `/mcp` and
+its debug log show the lines above. Claude Code starts a server twice while it settles the protocol
+version, so the check, and `--log`, show two launches per session.
 
 Once the server runs, `run` relays its stdin and stdout, one JSON-RPC message per line, and passes
 every message on as sent, except what the server declares to the model:
@@ -1492,7 +1497,7 @@ nulladrift:
       aud: nulladrift
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.26.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.27.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" push'
 ```
 
