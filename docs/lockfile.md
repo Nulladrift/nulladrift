@@ -266,7 +266,7 @@ rule ids, and as the `kind` field in opt-in telemetry.
 | `tool.changed` | A change to a field the specific kinds do not cover: `title`, `annotations.title`, `icons`, how the tool may be run (`execution`) or `_meta`. Reported beside any other finding for the tool, so a title that changed together with the description is not hidden behind it; and if the digest moved with nothing to explain it, reported anyway rather than swallowed. |
 | `resource.*`, `resource_template.*`, `prompt.*` | `added`, `removed`, `changed`. Resources are keyed by `uri` and templates by `uriTemplate`, so a changed URI is reported as an add plus a remove, the URI *is* the capability, and pretending otherwise would hide a widened template. |
 | `plugin.added` / `plugin.removed` | A plugin enabled in a settings file and not in the lock, and one in the lock no longer enabled. Medium and low. See §15. |
-| `plugin.source.changed` | The marketplace or the plugin's source points somewhere else. High. |
+| `plugin.source.changed` | The marketplace or the plugin's source points somewhere else, or its npm tarball or archive is not the one pinned while every file hashes the same. High. |
 | `plugin.context.changed` | A file that reaches the model (a skill, command, agent or output style) was added or changed. High. `member` is the file's path. Which kind a file is follows `pluginFileRole` (§15). |
 | `plugin.code.changed` | A file that runs or decides what runs (a hook, an MCP or LSP definition, a manifest, a script, the marketplace entry, the code a plugin's own MCP server runs) was added or changed. High. A file whose name says it runs or decides what is installed is code wherever it sits (§15). |
 | `plugin.file.changed` | Any other file was added or changed, or any file was removed. Low. |
@@ -778,7 +778,9 @@ of version 3 or later sees a plugin subject, and every one reads any client name
   without being told carries `builtIn: true`.
 - **`origin`**: `type`, the location and `requested` say where the entry points, and any change
   to them is `plugin.source.changed`. `commit`, `version`, `integrity` and `sha256` are what that
-  resolved to. A change links `https://github.com/<repo>/compare/<old>...<new>` when both commits
+  resolved to. A commit or version that moves with every file the same is not drift; an npm
+  tarball's `integrity` or an archive's `sha256` that does is `plugin.source.changed`, since the
+  same files from different bytes are not a release anybody needs to make. A change links `https://github.com/<repo>/compare/<old>...<new>` when both commits
   are on GitHub, or gives the `npm diff` command for npm.
 
 Which change kind a file's change is depends on its path, by the layout the clients load. The

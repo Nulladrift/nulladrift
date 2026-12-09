@@ -21,6 +21,7 @@ import { isAbsolute, resolve } from "node:path";
 import type { ConfiguredStdio } from "../config/types";
 import { portablePath } from "../config/discover";
 import { USER_AGENT } from "../lib/version";
+import { addressGuardedFetch, forbiddenHost } from "../plugins/http";
 import { hashRegularFile, type Unreadable } from "./files";
 import type { LockedProvenance } from "./types";
 
@@ -590,6 +591,64 @@ const MANIFEST_TYPES = [
   "application/vnd.docker.distribution.manifest.v2+json",
 ].join(", ");
 
+/** Redirects followed for one registry request, as `docker pull` allows. */
+const MAX_REGISTRY_REDIRECTS = 5;
+/** More than a registry's token answer holds. */
+const MAX_TOKEN_BYTES = 64 * 1024;
+
+/*
+ * The registry's host comes from an image name in a configuration or in a plugin, and its token
+ * service's from the registry's answer, so neither is the auditor's choice. Every request to them
+ * goes through the address guard (`addressGuardedFetch`): HTTPS only, never to a loopback,
+ * link-local or metadata address, as written or as resolved.
+ */
+const guardedFetch = addressGuardedFetch();
+
+/**
+ * One request to an image registry or its token service, following redirects by hand: each hop
+ * HTTPS and held to the same guard, at most `MAX_REGISTRY_REDIRECTS` of them, and the
+ * `Authorization` header sent only to the origin it was given for. Nothing when a hop is refused.
+ */
+async function registryRequest(address: string, method: "GET" | "HEAD", headers: Record<string, string>, options: ResolveOptions, signal: AbortSignal): Promise<Response | undefined> {
+  const doFetch = options.fetch ?? guardedFetch;
+  let url = new URL(address);
+  const origin = url.origin;
+  for (let hop = 0; hop <= MAX_REGISTRY_REDIRECTS; hop += 1) {
+    if (url.protocol !== "https:" || forbiddenHost(url)) return undefined;
+    const sent = url.origin === origin ? headers : Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== "authorization"));
+    const response = await doFetch(url.toString(), { method, headers: sent, redirect: "manual", signal });
+    if (response.status < 300 || response.status >= 400) return response;
+    const location = response.headers.get("location");
+    await response.body?.cancel().catch(() => {});
+    if (location === null) return undefined;
+    try {
+      url = new URL(location, url);
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/** A token service's JSON answer, read up to `MAX_TOKEN_BYTES`, or nothing. */
+async function boundedJson(response: Response): Promise<unknown> {
+  if (!response.ok || response.body === null) return undefined;
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_TOKEN_BYTES) {
+      await reader.cancel().catch(() => {});
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+}
+
 /**
  * What a tag points at right now, by digest, the way `docker pull` would find out.
  *
@@ -599,29 +658,26 @@ const MANIFEST_TYPES = [
 async function resolveOci(reference: ArtifactReference, options: ResolveOptions): Promise<LockedProvenance | undefined> {
   if (reference.digest) return { ecosystem: "oci", name: reference.name, integrity: reference.digest, ...requestedOf(reference) };
 
-  const doFetch = options.fetch ?? fetch;
   const { host, repository } = imageLocation(reference.name);
   const url = `https://${host}/v2/${repository}/manifests/${encodeURIComponent(reference.requested ?? "latest")}`;
+  const signal = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const ask = (authorization?: string) =>
-    doFetch(url, {
-      method: "HEAD",
-      headers: { accept: MANIFEST_TYPES, "user-agent": USER_AGENT, ...(authorization ? { authorization } : {}) },
-      signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
-    });
+    registryRequest(url, "HEAD", { accept: MANIFEST_TYPES, "user-agent": USER_AGENT, ...(authorization ? { authorization } : {}) }, options, signal);
 
   let response = await ask();
-  if (response.status === 401) {
+  if (response?.status === 401) {
     const challenge = bearerChallenge(response.headers.get("www-authenticate"));
     if (!challenge) return undefined;
     const tokenUrl = new URL(challenge.realm);
     if (challenge.service) tokenUrl.searchParams.set("service", challenge.service);
     tokenUrl.searchParams.set("scope", challenge.scope ?? `repository:${repository}:pull`);
-    const grant = (await getJson(tokenUrl.toString(), options)) as { token?: unknown; access_token?: unknown } | undefined;
+    const answer = await registryRequest(tokenUrl.toString(), "GET", { accept: "application/json", "user-agent": USER_AGENT }, options, signal);
+    const grant = (answer ? await boundedJson(answer) : undefined) as { token?: unknown; access_token?: unknown } | undefined;
     const token = typeof grant?.token === "string" ? grant.token : typeof grant?.access_token === "string" ? grant.access_token : undefined;
     if (!token) return undefined;
     response = await ask(`Bearer ${token}`);
   }
-  if (!response.ok) return undefined;
+  if (!response?.ok) return undefined;
 
   const digest = response.headers.get("docker-content-digest");
   if (!digest || !/^sha256:[a-f0-9]{64}$/.test(digest)) return undefined;

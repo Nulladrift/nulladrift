@@ -100,7 +100,7 @@ export async function awaitCallback(expectedState: string): Promise<{ redirectUr
  * stored for its address, which is what `check` looks a token up by.
  */
 async function findPluginServer(projectRoot: string, name: string): Promise<ConfiguredServer | { error: string }> {
-  const policy = await readLockfile(join(projectRoot, DEFAULT_LOCK_FILENAME)).then(
+  const policy = await readLockfile(join(projectRoot, DEFAULT_LOCK_FILENAME), { projectRoot }).then(
     (lock) => lock.policy,
     () => undefined,
   );

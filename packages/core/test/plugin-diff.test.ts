@@ -262,6 +262,28 @@ describe("plugin drift", () => {
     expect(change?.summary).toContain("npm diff --diff=@acme/formatter@1.0.0 --diff=@acme/formatter@1.1.0");
   });
 
+  it("reports an npm tarball or an archive whose own hash moved while every file hashes the same", () => {
+    const npm = (integrity: string | undefined, version = "2.0.0"): LockedPlugin =>
+      plugin({ "agents/a.md": hash(2) }, { origin: { type: "npm", package: "@acme/formatter", requested: "latest", version, ...(integrity ? { integrity } : {}) } });
+    const changes = diffLockfiles(lock(npm("sha512-before")), lock(npm("sha512-after")));
+    expect(changes).toMatchObject([{ kind: "plugin.source.changed", severity: "high", server: KEY }]);
+    expect(changes[0]?.summary).toContain("the npm tarball it comes from is not the one pinned (integrity sha512-after, was sha512-before)");
+    // The registry no longer stating one is a different tarball too, since nothing then vouches for the bytes.
+    expect(diffLockfiles(lock(npm("sha512-before")), lock(npm(undefined)))).toHaveLength(1);
+    // Nothing pinned to compare with, or the same tarball under a new version number: no change.
+    expect(diffLockfiles(lock(npm(undefined)), lock(npm("sha512-after")))).toEqual([]);
+    expect(diffLockfiles(lock(npm("sha512-same", "2.0.0")), lock(npm("sha512-same", "2.0.1")))).toEqual([]);
+
+    const archive = (sha256: string): LockedPlugin => plugin({ "agents/a.md": hash(2) }, { origin: { type: "archive", url: "https://example.com/formatter.zip", sha256 } });
+    expect(diffLockfiles(lock(archive(hash(7))), lock(archive(hash(8))))).toMatchObject([{ kind: "plugin.source.changed", summary: expect.stringContaining("the archive it comes from is not the one pinned") }]);
+  });
+
+  it("says a release that changes a file by that file, not by its new tarball hash as well", () => {
+    const npm = (file: string, integrity: string): LockedPlugin =>
+      plugin({ "agents/a.md": file }, { origin: { type: "npm", package: "@acme/formatter", requested: "latest", version: "2.0.0", integrity } });
+    expect(diffLockfiles(lock(npm(hash(2), "sha512-a")), lock(npm(hash(3), "sha512-b"))).map((change) => change.kind)).toEqual(["plugin.context.changed"]);
+  });
+
   it("reports a plugin that arrived as medium and one that left as low", () => {
     expect(diffLockfiles(lock(), lock(plugin({})))).toMatchObject([{ kind: "plugin.added", severity: "medium", server: KEY }]);
     expect(diffLockfiles(lock(plugin({})), lock())).toMatchObject([{ kind: "plugin.removed", severity: "low", server: KEY }]);

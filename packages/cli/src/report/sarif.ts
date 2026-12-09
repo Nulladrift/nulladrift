@@ -111,7 +111,7 @@ const RULE_HELP: Partial<Record<ChangeKind, string>> = {
   "plugin.code.changed":
     "A file in a plugin that runs changed: a hook, an MCP or LSP server definition, a monitor, an executable, a skill's script or the manifest that declares them. Hooks run on events without any skill being used.",
   "plugin.source.changed":
-    "The settings or the marketplace now point this plugin somewhere else: another marketplace, repository, package or ref. Treat it as a different plugin under the same name.",
+    "The settings or the marketplace now point this plugin somewhere else: another marketplace, repository, package or ref; or its npm tarball or archive is not the one pinned, though every file in it hashes the same. Treat it as a different plugin under the same name.",
   "server.artifact.substituted":
     "The same published version now has different contents. Registries treat a version as immutable, so this means a mirror, proxy or registry served different bytes, or an image tag was repointed. Treat it as a supply-chain incident until shown otherwise.",
 };

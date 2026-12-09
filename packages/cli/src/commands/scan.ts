@@ -57,7 +57,7 @@ export interface ScanResult {
 const keyOf = (transport: LockedTransport): string => stableKey(redactTransport(transport));
 
 export async function scanServers(options: Omit<ScanOptions, "format">): Promise<ScanResult> {
-  const lock = await readLockfile(options.lockPath);
+  const lock = await readLockfile(options.lockPath, { projectRoot: options.projectRoot });
   const approvedByKey = new Map<string, string[]>();
   const approvedByName = new Map<string, LockedTransport>();
   const approve = (name: string, transport: LockedTransport | undefined) => {

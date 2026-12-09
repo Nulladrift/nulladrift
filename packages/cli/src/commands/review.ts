@@ -137,7 +137,7 @@ function describe(change: Change): string {
 }
 
 export async function runReview(options: ReviewOptions): Promise<ExitCode> {
-  const committed = await readLockfile(options.lockPath);
+  const committed = await readLockfile(options.lockPath, { projectRoot: options.projectRoot });
   /*
    * Before anything starts. It used to be asked once every server had been started and compared,
    * so a run with no terminal had already run what it then refused to review.

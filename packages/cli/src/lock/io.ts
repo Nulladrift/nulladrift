@@ -10,7 +10,10 @@
  */
 import { reseal } from "@nulladrift/core";
 import { randomUUID } from "node:crypto";
-import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, rename, rm, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { jsonReason } from "../config/jsonc";
+import { LEAVES_PROJECT, readProjectFile, readRegularFile } from "./files";
 import { lockfileSchema } from "./schema";
 import type { LockedSubject, Lockfile } from "./types";
 import { isPluginServerKey, LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGINS, lockfileVersionFor, READABLE_LOCKFILE_VERSIONS } from "./types";
@@ -240,7 +243,8 @@ export function parseLockfile(text: string, path: string, understands: readonly 
   try {
     raw = JSON.parse(text);
   } catch (error) {
-    throw new LockfileError(`${path} is not valid JSON: ${(error as Error).message}`);
+    // By line and column, never quoting the file, whose text is not the report's to print.
+    throw new LockfileError(`${path} is not valid JSON: ${jsonReason(error, text)}`);
   }
   const duplicate = duplicateKey(text);
   if (duplicate) {
@@ -292,14 +296,12 @@ export function parseLockfile(text: string, path: string, understands: readonly 
  * arrived with, so one that does not was edited by hand or merged badly, and the file cannot be
  * the record of what somebody approved. docs/lockfile.md §1 promised this; now it holds.
  */
-export async function readLockfile(path: string): Promise<Lockfile> {
-  let text: string;
-  try {
-    text = await readFile(path, "utf8");
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") throw new LockfileError(`no lockfile at ${path}. Run \`nulladrift init\` first.`);
-    throw new LockfileError(`could not read ${path}: ${(error as Error).message}`);
+export async function readLockfile(path: string, options: { projectRoot?: string } = {}): Promise<Lockfile> {
+  const text = await readLockText(path, options.projectRoot);
+  if (typeof text !== "string") {
+    if (text.problem === "does not exist") throw new LockfileError(`no lockfile at ${path}. Run \`nulladrift init\` first.`);
+    if (text.problem === LEAVES_PROJECT) throw new LockfileError(`${path} ${LEAVES_PROJECT}. Restore the lock from version control.`);
+    throw new LockfileError(`could not read ${path}: it ${text.problem}`);
   }
   const lock = parseLockfile(text, path);
   const subjects: Record<string, LockedSubject> = {};
@@ -316,6 +318,20 @@ export async function readLockfile(path: string): Promise<Lockfile> {
     setOwnSubject(subjects, name, sealed);
   }
   return { ...lock, subjects };
+}
+
+/** Larger than any lock: one plugin at its 20,000-file limit pins about 2 MB of paths and hashes. */
+export const MAX_LOCK_BYTES = 64 * 1024 * 1024;
+
+/**
+ * The lock's text, read only if it is a regular file within `MAX_LOCK_BYTES`, so that a FIFO, a
+ * device or a huge file in its place is an error rather than a wait or a crash. Within
+ * `projectRoot` (the folder the lock is in, when none is given), a symbolic link that leads out of
+ * it is refused: the lock is the repository's, and the file such a link leads to is not. A lock
+ * named outside the project is read as named.
+ */
+async function readLockText(path: string, projectRoot?: string): Promise<string | { problem: string }> {
+  return projectRoot === undefined ? readProjectFile(path, dirname(path), MAX_LOCK_BYTES) : readProjectFile(path, projectRoot, MAX_LOCK_BYTES);
 }
 
 /** Where a stored digest differs from the one recomputed from the content, or nothing. */
@@ -477,7 +493,9 @@ export const VERSION_3_NOTICE = readerNotice("0.21.0");
 /** The `lockfileVersion` of the lock at `path` as it is now, or nothing when there is none to read. */
 export async function writtenVersion(path: string): Promise<number | undefined> {
   try {
-    const parsed = JSON.parse(await readFile(path, "utf8")) as { lockfileVersion?: unknown };
+    const text = await readRegularFile(path, MAX_LOCK_BYTES);
+    if (typeof text !== "string") return undefined;
+    const parsed = JSON.parse(text) as { lockfileVersion?: unknown };
     return typeof parsed.lockfileVersion === "number" ? parsed.lockfileVersion : undefined;
   } catch {
     return undefined;
@@ -487,7 +505,9 @@ export async function writtenVersion(path: string): Promise<number | undefined> 
 /** The release the lock at `path` needs as it is now (`minimumReader`), or nothing when it needs none or there is none. */
 export async function writtenReader(path: string): Promise<ReaderRelease | undefined> {
   try {
-    const parsed = JSON.parse(await readFile(path, "utf8")) as { subjects?: unknown; unaudited?: unknown };
+    const text = await readRegularFile(path, MAX_LOCK_BYTES);
+    if (typeof text !== "string") return undefined;
+    const parsed = JSON.parse(text) as { subjects?: unknown; unaudited?: unknown };
     return isPlainObject(parsed.subjects) ? minimumReader(parsed.subjects, isPlainObject(parsed.unaudited) ? parsed.unaudited : undefined) : undefined;
   } catch {
     return undefined;

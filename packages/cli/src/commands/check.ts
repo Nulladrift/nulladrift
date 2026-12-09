@@ -1,5 +1,4 @@
 /** `nulladrift check` -- re-capture, diff against the lock, fail on drift. */
-import { readFile } from "node:fs/promises";
 import { lockLinesOf, renderCodeQualityReport } from "../report/code-quality";
 import { renderJunitReport } from "../report/junit";
 import { capabilityViolations, newSteering } from "@nulladrift/core";
@@ -8,7 +7,8 @@ import { agreedFailure, captureAll, compareWithLock, pluginSteering, unrecordedL
 import { scanInstructionFiles } from "../instructions/scan";
 import { scanOutsideSources } from "../outside/scan";
 import { mcpServers, plugins } from "../lock/types";
-import { readLockfile } from "../lock/io";
+import { MAX_LOCK_BYTES, readLockfile } from "../lock/io";
+import { readProjectFile } from "../lock/files";
 import { resolveExitCode, type ExitCode } from "../lib/exit";
 import { renderHumanReport } from "../report/human";
 import { redactedNotes } from "../report/redacted";
@@ -22,7 +22,7 @@ import { reportIfChanged } from "../telemetry";
 import type { CommonOptions } from "./options";
 
 export async function buildReport(options: CommonOptions): Promise<{ report: AuditReport; exitCode: ExitCode }> {
-  const committed = await readLockfile(options.lockPath);
+  const committed = await readLockfile(options.lockPath, { projectRoot: options.projectRoot });
 
   // Read while the servers start; it never waits on them, nor they on it.
   const instructions = scanInstructionFiles(options.projectRoot);
@@ -139,7 +139,8 @@ export async function runCheck(options: CommonOptions): Promise<ExitCode> {
   else if (options.format === "junit") process.stdout.write(renderJunitReport(report, sarifUri(report)));
   else if (options.format === "code-quality") {
     // The committed lock's own lines, so each finding points at its server's entry.
-    const text = await readFile(options.lockPath, "utf8").catch(() => "");
+    const read = await readProjectFile(options.lockPath, options.projectRoot, MAX_LOCK_BYTES);
+    const text = typeof read === "string" ? read : "";
     process.stdout.write(renderCodeQualityReport({ ...report, lockLines: lockLinesOf(text, report.servers ?? []) }));
   } else process.stdout.write(renderHumanReport(report));
 

@@ -15,10 +15,11 @@
  * plugins from it are not pinned until the project says which it means, as a server defined two
  * ways is not audited.
  */
-import { join } from "node:path";
+import { relative, sep } from "node:path";
 import { stableKey } from "@nulladrift/core";
-import { parseJsonc, withoutBom } from "../config/jsonc";
-import { readRegularFile } from "../lock/files";
+import { jsonReason, parseJsonc, withoutBom } from "../config/jsonc";
+import { caseLocator, severalReason } from "../lib/case-paths";
+import { readProjectFile } from "../lock/files";
 import type { LockClient } from "../lock/types";
 import { pluginKey } from "../lock/types";
 import { own } from "../lib/own";
@@ -81,16 +82,30 @@ export function splitPluginId(id: string): { name: string; marketplace: string }
   return ID_PART.test(name) && ID_PART.test(marketplace) ? { name, marketplace } : undefined;
 }
 
-/** A committed JSON settings file: absent, read, or present and unreadable with the reason. Devin's config is read the same way. */
-export async function readSettings(path: string): Promise<{ present: false } | { present: true; value: unknown } | { present: true; reason: string }> {
-  const text = await readRegularFile(path, MAX_SETTINGS_BYTES);
+/**
+ * A committed JSON settings file in the repository at `projectRoot`, as `file` (its path there):
+ * absent, read, or present and unreadable with the reason. Devin's config is read the same way.
+ *
+ * Found as a client on macOS or Windows opens it, whatever its case (`lib/case-paths.ts`), and
+ * named as committed (`file` in the answer); two names for it are a problem. A symbolic link that
+ * leads out of the repository is not followed.
+ */
+export async function readSettings(
+  projectRoot: string,
+  written: string,
+): Promise<{ present: false } | { present: true; file: string; value: unknown } | { present: true; file: string; reason: string }> {
+  const found = await caseLocator()(projectRoot, written);
+  if (found.found === "several") return { present: true, file: written, reason: severalReason(found.paths, projectRoot) };
+  if (found.found === "none") return { present: false };
+  const file = relative(projectRoot, found.path).split(sep).join("/");
+  const text = await readProjectFile(found.path, projectRoot, MAX_SETTINGS_BYTES);
   if (typeof text !== "string") {
     if (text.problem === "does not exist") return { present: false };
-    return { present: true, reason: text.problem };
+    return { present: true, file, reason: text.problem };
   }
   const body = withoutBom(text);
   try {
-    return { present: true, value: JSON.parse(body) as unknown };
+    return { present: true, file, value: JSON.parse(body) as unknown };
   } catch (strict) {
     /*
      * Leniently on a second try. Reading a file its client would refuse finds plugins the client
@@ -98,9 +113,9 @@ export async function readSettings(path: string): Promise<{ present: false } | {
      * less than it should.
      */
     try {
-      return { present: true, value: parseJsonc(body) };
+      return { present: true, file, value: parseJsonc(body) };
     } catch {
-      return { present: true, reason: `not valid JSON: ${(strict as Error).message}` };
+      return { present: true, file, reason: `not valid JSON: ${jsonReason(strict, body)}` };
     }
   }
 }
@@ -112,9 +127,10 @@ export async function discoverPlugins(projectRoot: string): Promise<PluginDiscov
   const problems: PluginDiscovery["problems"] = [];
   const filesRead: string[] = [];
 
-  for (const { file, client } of PLUGIN_SETTINGS_FILES) {
-    const read = await readSettings(join(projectRoot, file));
+  for (const { file: written, client } of PLUGIN_SETTINGS_FILES) {
+    const read = await readSettings(projectRoot, written);
     if (!read.present) continue;
+    const file = read.file;
     if ("reason" in read) {
       problems.push({ file, reason: read.reason });
       continue;

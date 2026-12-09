@@ -10,6 +10,51 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+### Fixed
+
+- **SARIF messages escape `[`, `]` and backslashes,** as SARIF provides, so server text in a
+  result's message is shown as text and never read as an embedded link.
+- **`login` acts on the callback only when it carries the login's `state`.** An error without it
+  no longer ends a login in progress; a request without the right state is answered and ignored.
+- **The plugin sandbox cleans up only what this user's runs left.** Its containers and volumes carry
+  an owner label, a random id kept in the user's config folder, and a leftover's age is judged by
+  the Docker daemon's clock rather than this machine's.
+- **An npm registry lookup encodes every `/` in a package name,** so a name is always one path
+  segment.
+
+- **An agreement in `unaudited` covers a plugin's server that needs a sign-in.** 0.25.0 made an
+  agreement enough on its own, and the README said it covers such a server, but `check` started a
+  plugin's server only when the lock pinned it. One that `init` or `review` started and could not
+  audit, because it refused a client with no credentials say, is never pinned, so `check` held it
+  as `not started`, which no agreement covers: exit 2 on every run unless `--allow-unreachable` was
+  given, with `review` saying there was nothing to review. `check` now starts a plugin's server the
+  lock agrees to leave unaudited, as it is reached now, from plugin files that hash as the lock's
+  pin does, as `init` started it. Failing again, it is reported as agreed and does not make exit 2;
+  answering, it is `server.added`, which `review` pins in place of the agreement. A server whose
+  definition changed is still `not started` until `review`, and never covered; one reached
+  differently than the agreement says is still new; a pinned server that does not answer is still
+  an outage; and `push` still starts a plugin's server only from a pin a person approved in the
+  control plane. A server whose address the connection's own lookup refuses is covered the same
+  way, as one refused as written already was. A server that runs its plugin's own code is not
+  changed: `check` never starts it, agreed to or not, and it never needed an agreement, since one
+  that was not measured in a sandbox never changes the exit code.
+- **The README, the docs, `SECURITY.md`, `CONTRIBUTING.md`, the lock's JSON Schema and `--help`
+  describe 0.27.0.** Each was read again against the code at `v0.27.0`. `docs/lockfile.md` said this
+  build reads lock versions 2 to 4, where it reads 5 too, and that a plugin's server refused for its
+  address still fails `check` without `--allow-unreachable` once agreed to, which 0.25.0 changed.
+  The schema said an agreement passes only under `--allow-unreachable`, that a server is the only
+  kind of subject, that only Claude Code's and Copilot's settings enable plugins, and that nothing
+  else reviews a server's `instructions`. The README said `run` applies to the servers plugins
+  bring, which start through no wrapper, its exit codes and `--help` left out the agreement in
+  `mcp.lock`, and the Action's `exit-code` output left out plugins. Also said now:
+  that `CI` keeps the sandbox off, `.codex/skills/` in the CODEOWNERS example, `checkListing` and
+  `checkInstructions`, which commands `--json`, `--sarif`, `--api`, `--token` and `--project` apply
+  to, `run --enforce` in `SECURITY.md` and `docs/policy-formats.md`, how `scan`, `policy export` and
+  `run --enforce` treat an agreement, and the Docker suite that `CONTRIBUTING.md` said nothing
+  needed. `docs/comparison.md` says at the top that 0.27.0 changed one cell of nulladrift's column,
+  runtime enforcement, and that the rest stays as measured at 0.26.0. The README is what npm shows,
+  so the next release is the one that corrects it there.
+
 ### Security
 
 - **`init` and `review` show each server they would start, and ask, before starting any that
@@ -60,50 +105,41 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   with a `null` id, or with none, is no longer passed to the server; there being no id to answer,
   nothing is sent back.
 
-### Fixed
-
-- **SARIF messages escape `[`, `]` and backslashes,** as SARIF provides, so server text in a
-  result's message is shown as text and never read as an embedded link.
-- **`login` acts on the callback only when it carries the login's `state`.** An error without it
-  no longer ends a login in progress; a request without the right state is answered and ignored.
-- **The plugin sandbox cleans up only what this user's runs left.** Its containers and volumes carry
-  an owner label, a random id kept in the user's config folder, and a leftover's age is judged by
-  the Docker daemon's clock rather than this machine's.
-- **An npm registry lookup encodes every `/` in a package name,** so a name is always one path
-  segment.
-
-- **An agreement in `unaudited` covers a plugin's server that needs a sign-in.** 0.25.0 made an
-  agreement enough on its own, and the README said it covers such a server, but `check` started a
-  plugin's server only when the lock pinned it. One that `init` or `review` started and could not
-  audit, because it refused a client with no credentials say, is never pinned, so `check` held it
-  as `not started`, which no agreement covers: exit 2 on every run unless `--allow-unreachable` was
-  given, with `review` saying there was nothing to review. `check` now starts a plugin's server the
-  lock agrees to leave unaudited, as it is reached now, from plugin files that hash as the lock's
-  pin does, as `init` started it. Failing again, it is reported as agreed and does not make exit 2;
-  answering, it is `server.added`, which `review` pins in place of the agreement. A server whose
-  definition changed is still `not started` until `review`, and never covered; one reached
-  differently than the agreement says is still new; a pinned server that does not answer is still
-  an outage; and `push` still starts a plugin's server only from a pin a person approved in the
-  control plane. A server whose address the connection's own lookup refuses is covered the same
-  way, as one refused as written already was. A server that runs its plugin's own code is not
-  changed: `check` never starts it, agreed to or not, and it never needed an agreement, since one
-  that was not measured in a sandbox never changes the exit code.
-- **The README, the docs, `SECURITY.md`, `CONTRIBUTING.md`, the lock's JSON Schema and `--help`
-  describe 0.27.0.** Each was read again against the code at `v0.27.0`. `docs/lockfile.md` said this
-  build reads lock versions 2 to 4, where it reads 5 too, and that a plugin's server refused for its
-  address still fails `check` without `--allow-unreachable` once agreed to, which 0.25.0 changed.
-  The schema said an agreement passes only under `--allow-unreachable`, that a server is the only
-  kind of subject, that only Claude Code's and Copilot's settings enable plugins, and that nothing
-  else reviews a server's `instructions`. The README said `run` applies to the servers plugins
-  bring, which start through no wrapper, its exit codes and `--help` left out the agreement in
-  `mcp.lock`, and the Action's `exit-code` output left out plugins. Also said now:
-  that `CI` keeps the sandbox off, `.codex/skills/` in the CODEOWNERS example, `checkListing` and
-  `checkInstructions`, which commands `--json`, `--sarif`, `--api`, `--token` and `--project` apply
-  to, `run --enforce` in `SECURITY.md` and `docs/policy-formats.md`, how `scan`, `policy export` and
-  `run --enforce` treat an agreement, and the Docker suite that `CONTRIBUTING.md` said nothing
-  needed. `docs/comparison.md` says at the top that 0.27.0 changed one cell of nulladrift's column,
-  runtime enforcement, and that the rest stays as measured at 0.26.0. The README is what npm shows,
-  so the next release is the one that corrects it there.
+- **An npm plugin is pinned only from a tarball that npm and Claude Code read the same way.** A
+  tarball with an entry the two could take differently (an unusual header field, name or kind of
+  entry) is now not pinned, and the reason names the entry. Links in a tarball are among them, as
+  Claude Code refuses them and npm leaves them out. An entry named more than once is read by the
+  name the clients install it under, or not pinned where they would not agree. Tarballs as
+  `npm pack` and `pnpm pack` write them read as before.
+- **The same files in different bytes are a change.** When a plugin's npm tarball `integrity`, or
+  its archive's `sha256`, is not the one pinned while every file hashes the same, `check` reports
+  `plugin.source.changed` (high). A release that changes a file is reported by that file, as before.
+  An npm entry that names a dist-tag, or no version, follows the tag, so each release under it is a
+  change at the next `check`; the README says so now.
+- **A file in the repository is found whatever its case.** A client on macOS or Windows opens
+  `.Cursor/mcp.json` when it looks for `.cursor/mcp.json`, so config files, plugin settings,
+  Devin's and Codex's files, agent and skill folders, and a Codex plugin's local path are now each
+  found ignoring case, and named as committed, on every filesystem. Two names for one file that
+  differ only in case are a problem (exit 2), since which one a checkout on macOS or Windows keeps
+  is not the repository's to say.
+- **Config files and `mcp.lock` are read only as regular files, within a size bound, and not
+  through a symbolic link that leads out of the project.** Such a link is reported (a config file)
+  or refused (the lock) rather than followed; a FIFO or device in their place is reported rather
+  than waited on; a config file in the project is held to 1 MB, as settings files already were. A
+  file named with `--config` or `--lock` is read where it is. A JSON parse error now gives a line
+  and column and no longer quotes the file.
+- **Reading an image's digest goes through the address guard.** The registry and token requests
+  are HTTPS only, are refused at a loopback, link-local or metadata address as written or as
+  resolved, follow at most five redirects held to the same rules, and send a registry token only to
+  the origin it was given for. An image on a registry at a loopback address is no longer looked up.
+- **A plugin's git fetch does not follow a redirect.** A remote that answers with one is not
+  fetched, and the reason says to give the address it redirects to.
+- **A download has an overall time limit**, not only a limit on silence: a marketplace, tarball or
+  archive still arriving when its time is up is stopped.
+- **More addresses are refused** for a plugin's downloads and servers: an IPv6 address that carries
+  an IPv4 one (IPv4-compatible, SIIT, NAT64 and 6to4 forms) is judged as the IPv4 address it
+  carries, and Google Cloud's IPv6 metadata range (`fd20:ce::/64`), `168.63.129.16` and
+  `192.0.0.192` are refused.
 
 ## [0.27.0] - 2026-12-09
 
