@@ -8,7 +8,7 @@ import { renderOutsideSources } from "./outside";
 import type { AuditReport } from "./types";
 import { undeclaredLine } from "./undeclared";
 import { checkedLine, isPluginName } from "./subjects";
-import { codeReadLines } from "./plugin-code";
+import { codeReadLines, sandboxLines } from "./plugin-code";
 
 const MARK: Record<Severity, (text: string) => string> = {
   high: red,
@@ -272,6 +272,7 @@ export function renderHumanReport(report: AuditReport): string {
     for (const entry of pluginCode) {
       lines.push(`  ${bold(visibleControls(entry.server))}`, `      ${visibleLines(entry.reason, "      ")}`);
       for (const line of codeReadLines(entry)) lines.push(`      ${dim(visibleLines(line, "      "))}`);
+      for (const line of sandboxLines(entry)) lines.push(`      ${dim(visibleLines(line, "      "))}`);
     }
     lines.push(dim("  Never started here; a change to the plugin's files fails the check. This did not change the verdict."), "");
   }

@@ -74,10 +74,30 @@ export interface PluginCodeFile {
   note?: string;
 }
 
-/** A server a plugin brings that runs code from the plugin, never started, with how its code was read. */
+/**
+ * Whether a server that runs its plugin's code had its tools read in a sandbox, as `check --json`
+ * says it. The field names are a contract.
+ *
+ * - `measured`: started in a sandbox on this run, and its tools read.
+ * - `pinned`: its tools are in mcp.lock, measured from these same files, and were not read again.
+ * - `held`: mcp.lock holds tools measured from files of the plugin that have changed since, which are
+ *   not compared; `review` measures it again, or drops them when the new files are accepted.
+ * - `not-measured`: `init` or `review` could not start it in a sandbox; `reason` says why.
+ */
+export interface PluginCodeSandbox {
+  state: "measured" | "pinned" | "held" | "not-measured";
+  /** Why it was not measured on this run, for `held` and `not-measured`. */
+  reason?: string;
+  /** How many tools it listed, for `measured` and `pinned`. */
+  tools?: number;
+}
+
+/** A server a plugin brings that runs code from the plugin, never started on this machine, with how its code was read. */
 export interface PluginCodeServer {
   server: string;
   reason: string;
+  /** Whether its tools were read in a sandbox; absent from `check` when mcp.lock holds none, and from a report written before there was one. */
+  sandbox?: PluginCodeSandbox;
   /**
    * Each file its definition runs and each file those load, as read. Empty when its definition names
    * no file of the plugin (a folder, or a script its package runs); absent from a report written

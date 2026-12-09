@@ -8,7 +8,7 @@
 import { CAPABILITY_KINDS, redactArgs } from "@nulladrift/core";
 import { z } from "zod";
 import type { JsonValue } from "./types";
-import { LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGIN_SERVERS, LOCKFILE_VERSION_WITH_PLUGINS } from "./types";
+import { LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGIN_SERVERS, LOCKFILE_VERSION_WITH_PLUGINS, LOCKFILE_VERSION_WITH_SANDBOX } from "./types";
 
 /**
  * JSON exactly as JSON.parse produced it, checked without being rebuilt.
@@ -163,6 +163,8 @@ const server = z.object({
   launch: launch.optional(),
   credential: z.object({ server: z.string(), profile: z.string() }).strict().optional(),
   coverage: z.object({ complete: z.literal(false), reasons: z.array(z.string()) }).optional(),
+  // Listed here or lost: stripped on read, a server measured in a sandbox would be taken for one `check` starts.
+  sandbox: z.object({ files: digestString }).strict().optional(),
   protocol: z.object({
     era: z.enum(["modern", "legacy"]),
     version: z.string(),
@@ -292,7 +294,12 @@ export const lockfileSchema = z.object({
    * An unknown version is refused rather than read optimistically: a format we do not understand
    * is exactly the case where guessing produces a confident wrong answer about what changed.
    */
-  lockfileVersion: z.union([z.literal(LOCKFILE_VERSION), z.literal(LOCKFILE_VERSION_WITH_PLUGINS), z.literal(LOCKFILE_VERSION_WITH_PLUGIN_SERVERS)]),
+  lockfileVersion: z.union([
+    z.literal(LOCKFILE_VERSION),
+    z.literal(LOCKFILE_VERSION_WITH_PLUGINS),
+    z.literal(LOCKFILE_VERSION_WITH_PLUGIN_SERVERS),
+    z.literal(LOCKFILE_VERSION_WITH_SANDBOX),
+  ]),
   generatedBy: z.string().optional(),
   policy: z
     .object({

@@ -17,7 +17,7 @@ import { floatingDependenciesLine, floatingLine } from "./floating";
 import { escapeInvisibleJson } from "./json";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
 import { undeclaredLine } from "./undeclared";
-import { codeReadLines } from "./plugin-code";
+import { codeReadLines, sandboxLines } from "./plugin-code";
 
 const LEVEL: Record<Severity, "error" | "warning" | "note"> = {
   high: "error",
@@ -397,7 +397,7 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
             ruleId: PLUGIN_CODE_RULE,
             level: "note",
             // With how its code was read as text; the passages found are steering results of their own.
-            message: { text: [`${entry.server}: ${entry.reason}.`, ...codeReadLines(entry)].join(" ") },
+            message: { text: [`${entry.server}: ${entry.reason}.`, ...codeReadLines(entry), ...sandboxLines(entry)].join(" ") },
             locations: at(entry.server, entry.server),
             partialFingerprints: { "mcpAuditChange/v1": `${entry.server}/plugin-code` },
           })),

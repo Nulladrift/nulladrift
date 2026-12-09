@@ -61,12 +61,12 @@ describe("lockfileVersion", () => {
     );
   });
 
-  it("is read back by this build, both versions, and refused past 4", () => {
+  it("is read back by this build, both versions, and refused past 5", () => {
     const text = serializeLockfile(withPlugin());
     expect(parseLockfile(text, "mcp.lock").subjects["plugin:formatter@acme-tools"]).toEqual(plugin);
     expect(parseLockfile(serializeLockfile(lockOfTools([])), "mcp.lock").lockfileVersion).toBe(2);
-    // Version 4 is a lock holding a plugin's server (plugin-server-lock.test.ts); 5 is nothing this build knows.
-    expect(() => parseLockfile(text.replace('"lockfileVersion": 3', '"lockfileVersion": 5'), "mcp.lock")).toThrow(/understands 2, 3 and 4\. Upgrade nulladrift/);
+    // Version 4 is a lock holding a plugin's server (plugin-server-lock.test.ts), 5 one measured in a sandbox (plugin-sandbox-lock.test.ts); 6 is nothing this build knows.
+    expect(() => parseLockfile(text.replace('"lockfileVersion": 3', '"lockfileVersion": 6'), "mcp.lock")).toThrow(/understands 2, 3, 4 and 5\. Upgrade nulladrift/);
   });
 });
 

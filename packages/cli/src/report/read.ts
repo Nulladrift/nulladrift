@@ -35,6 +35,10 @@ const reportSchema = z
           read: z
             .array(z.object({ file: text, passages: z.number().int().nonnegative(), more: z.number().int().nonnegative().optional(), loadedBy: text.optional(), note: text.optional() }))
             .optional(),
+          // Absent from a report written before a plugin's servers could be measured in a sandbox.
+          sandbox: z
+            .object({ state: z.enum(["measured", "pinned", "held", "not-measured"]), reason: text.optional(), tools: z.number().int().nonnegative().optional() })
+            .optional(),
         }),
       )
       .optional(),

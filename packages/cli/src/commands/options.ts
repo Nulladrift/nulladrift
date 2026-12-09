@@ -1,3 +1,5 @@
+import type { SandboxSetting } from "../plugins/measure";
+
 /** Flags shared by the commands that talk to servers. */
 export interface CommonOptions {
   projectRoot: string;
@@ -34,4 +36,11 @@ export interface CommonOptions {
   provenance?: boolean;
   /** Read user-level client configs too (`--user-configs`). Their servers then go into the lock. */
   userConfigs?: boolean;
+  /**
+   * `--no-sandbox`: `init` and `review` start no plugin's own server in a sandbox, even with a
+   * person at the terminal and Docker running.
+   */
+  noSandbox?: boolean;
+  /** For tests: the sandbox `init` and `review` use, or why there is none, in place of deciding. */
+  sandbox?: SandboxSetting;
 }

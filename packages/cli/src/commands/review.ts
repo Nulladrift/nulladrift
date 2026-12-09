@@ -16,6 +16,7 @@ import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE, type ExitCode } from "../lib/e
 import { own, setOwn } from "../lib/own";
 import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls } from "../lib/ui";
 import { isPluginName } from "../report/subjects";
+import { sandboxSetting } from "../plugins/measure";
 import type { CommonOptions } from "./options";
 
 
@@ -80,6 +81,43 @@ function describePlugin(name: string, committed: Lockfile, result: CaptureResult
   return lines;
 }
 
+/**
+ * Tools read in a sandbox are kept only beside the plugin files they were read from.
+ *
+ * Once a plugin's new files are accepted, a server of it whose tools were not read from them (Docker
+ * was not running, the server did not start, or its new tools were not accepted) has the old ones
+ * dropped, and that is said, rather than kept as though they described the new files. New tools
+ * accepted while the plugin's new files were not are put back as they were, which is said too. How
+ * many entries this changed.
+ */
+function dropStaleMeasurements(committed: Lockfile, next: Lockfile, result: CaptureResult): number {
+  let dropped = 0;
+  for (const [key, subject] of Object.entries(next.subjects)) {
+    if (!isMcpServer(subject) || subject.sandbox === undefined) continue;
+    const plugin = own(next.subjects, subject.source.plugin ?? "");
+    if (isPlugin(plugin) && plugin.digest === subject.sandbox.files) continue;
+    dropped += 1;
+    const before = own(committed.subjects, key);
+    if (isPlugin(plugin) && isMcpServer(before) && before.sandbox?.files === plugin.digest) {
+      setOwn(next.subjects, key, before);
+      process.stdout.write(
+        `\n${yellow(visibleControls(`Kept the tools of ${key} as they were: the new ones were read from files of its plugin that were not accepted.`))}\n`,
+      );
+      continue;
+    }
+    delete next.subjects[key];
+    const why = result.pluginCodeServers.find((entry) => entry.server === key)?.sandbox?.reason;
+    process.stdout.write(
+      `\n${yellow(
+        visibleControls(
+          `Dropped the tools of ${key} from the lock: they were read in a sandbox from files of its plugin that are no longer the ones pinned, and were not read from the accepted ones${why !== undefined ? ` (${why})` : ""}. Run review again where Docker runs to measure it.`,
+        ),
+      )}\n`,
+    );
+  }
+  return dropped;
+}
+
 interface ReviewOptions extends CommonOptions {
   acceptAll: boolean;
 }
@@ -113,6 +151,8 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
      * started here, where `check` would not start it, and its surface is shown before it is accepted.
      */
     pluginServers: "all",
+    // And one that runs its plugin's code, in a sandbox, when its plugin's files are not the ones its tools were read from.
+    sandbox: sandboxSetting(options),
   });
 
   const changes = compareWithLock(committed, result);
@@ -255,7 +295,9 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
     readline?.close();
   }
 
-  if (accepted > 0 || recorded > 0) {
+  const dropped = dropStaleMeasurements(committed, next, result);
+
+  if (accepted > 0 || recorded > 0 || dropped > 0) {
     const before = await writtenReader(options.lockPath);
     await writeLockfile(options.lockPath, next);
     const notice = newReaderNotice(before, next.subjects, next.unaudited);

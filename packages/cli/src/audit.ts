@@ -15,6 +15,7 @@ import { withCodeSignals, type PluginCodeServer } from "./plugins/code";
 import { isMcpServer, isPlugin, isPluginServerKey, LOCKFILE_VERSION, lockfileVersionFor, PLUGIN_KEY_PREFIX, pluginOfServerKey, profileKey } from "./lock/types";
 import { capturePlugins, type PluginCaptureOptions } from "./plugins/capture";
 import { planPluginServers, pluginsWithServers } from "./plugins/servers";
+import { measureInPlugin, type SandboxSetting } from "./plugins/measure";
 import type { PluginDiscovery } from "./plugins/settings";
 import { captureSurface } from "./mcp/capture";
 import { DEFAULT_TIMEOUT_MS } from "./mcp/connect";
@@ -76,6 +77,13 @@ export interface CaptureOptions {
    * plugin left out, starts none of that plugin's servers.
    */
   pluginPins?: (plugins: Readonly<Record<string, LockedPlugin>>) => Promise<PluginPins>;
+  /**
+   * For `init` and `review`: a sandbox to start the servers that run their plugin's code in, to read
+   * their tools, or why there is none on this run (`plugins/measure.ts`). Absent for `check` and
+   * `push`, which never start plugin code: tools the previous lock measured from the same files are
+   * carried, and any others held.
+   */
+  sandbox?: SandboxSetting;
   onServerDone?: (name: string, outcome: "captured" | "failed") => void;
 }
 
@@ -451,6 +459,22 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
     ? await mapWithLimit([...pluginServers.start, ...pluginProfiles.servers], options.concurrency ?? 4, (server) => captureOne(server, options))
     : [];
 
+  /*
+   * The servers that run their plugin's code: started in a sandbox by `init` and `review` with a
+   * person there, from exactly the files just pinned, or carried as the lock holds them. Never
+   * through `captureOne`, which would read `docker` as the artifact a server runs; and never into
+   * `unreachable`, since one that is not measured is said beside the verdict, not part of it.
+   */
+  const measured =
+    pluginServers !== undefined && plugins !== undefined
+      ? await measureInPlugin(pluginServers.sandbox, plugins.subjects, plugins.definitions, {
+          ...(options.sandbox !== undefined ? { sandbox: options.sandbox } : {}),
+          ...(options.previous !== undefined && options.pluginServers !== "control-plane" ? { previous: options.previous } : {}),
+          ...(options.policy !== undefined ? { policy: options.policy } : {}),
+          ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+        })
+      : undefined;
+
   const subjects: Record<string, LockedSubject> = {};
   const unreachable: Unreachable[] = [];
   const unverified: string[] = [];
@@ -532,6 +556,8 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
     if (own(unaudited, problem.server) === undefined) setOwn(unaudited, problem.server, problem.transport ? { transport: problem.transport } : {});
   }
 
+  for (const [key, entry] of Object.entries(measured?.subjects ?? {})) setOwn(subjects, key, entry);
+
   /*
    * Plugins. One that could not be pinned leaves the audit incomplete, as an unreachable server does,
    * and is recorded by how it is sourced so that an agreement to leave it unpinned can be checked.
@@ -572,7 +598,10 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
     pluginGaps: plugins?.gaps ?? {},
     pluginNotes: [...(plugins?.notes ?? []), ...(pluginServers?.notes ?? [])],
     ...(plugins ? { plugins: plugins.discovery } : {}),
-    pluginCodeServers: pluginServers?.inPlugin ?? [],
+    pluginCodeServers: (pluginServers?.inPlugin ?? []).map((entry) => {
+      const sandbox = own(measured?.states, entry.server);
+      return sandbox !== undefined ? { ...entry, sandbox } : entry;
+    }),
   };
 }
 
