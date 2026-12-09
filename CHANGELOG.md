@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.26.0] - 2026-12-09
+
 ### Added
 
 - **`init`, `check` and `scan` read Antigravity's MCP files.** Antigravity's CLI, IDE and desktop
@@ -133,8 +137,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   lists `mcp_servers`"), so a Codex file exported by 0.25.0 or earlier with no Codex plugin approved
   needs exporting again. The control plane's download changes the same way once it takes this
   version of `@nulladrift/core`.
-
-
 ## [0.25.0] - 2026-12-09
 
 ### Changed
