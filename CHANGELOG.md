@@ -31,6 +31,28 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   `sha` in an `optionalPlugins` entry allows, are not documented, and Devin's pages still disagree
   on whether `.devin/config.json` may hold plugin lists, so Devin plugins stay left out of every
   policy. `docs/policy-formats.md` lists each, with its source.
+
+### Fixed
+
+- **Codex's `requirements.toml` refuses the servers of every plugin it doesn't list, also with no
+  Codex plugin approved.** Codex checks a plugin's servers only against the plugin tables,
+  `[plugins."<plugin>".mcp_servers]`, and only once one of them exists; the top-level list never
+  applies to them. A lock that approved servers but no Codex plugin was exported with no plugin
+  table, so a plugin the marketplace rules don't cover, a bundled one or one installed from the
+  workspace, started every server it brings. Whenever no approved plugin has a table, the file now
+  gives one to a plugin that doesn't exist, `nulladrift-refuses-unlisted-plugin-servers@nulladrift`,
+  with an empty `mcp_servers`, which turns the filter on for every plugin. It also keeps the filter
+  on when another requirements layer adds servers to the empty top-level list written when nothing
+  is approved, since Codex merges its layers table by table. Read in Codex's source at
+  `rust-v0.175.0`. `policy check --client codex` reports a file deployed without it ("no plugin
+  lists `mcp_servers`"), so a Codex file exported by 0.25.0 or earlier with no Codex plugin approved
+  needs exporting again. The control plane's download changes the same way once it takes this
+  version of `@nulladrift/core`.
+
+## [0.25.0] - 2026-12-09
+
+### Changed
+
 - **An agreement in `mcp.lock` to leave one server unaudited is enough on its own.** `check` used to
   exit 2 for every server it could not audit unless `--allow-unreachable` was also set, agreed to
   or not, so the only way to pass with one server that needs a sign-in CI cannot complete was the
@@ -51,20 +73,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Fixed
 
-- **Codex's `requirements.toml` refuses the servers of every plugin it doesn't list, also with no
-  Codex plugin approved.** Codex checks a plugin's servers only against the plugin tables,
-  `[plugins."<plugin>".mcp_servers]`, and only once one of them exists; the top-level list never
-  applies to them. A lock that approved servers but no Codex plugin was exported with no plugin
-  table, so a plugin the marketplace rules don't cover, a bundled one or one installed from the
-  workspace, started every server it brings. Whenever no approved plugin has a table, the file now
-  gives one to a plugin that doesn't exist, `nulladrift-refuses-unlisted-plugin-servers@nulladrift`,
-  with an empty `mcp_servers`, which turns the filter on for every plugin. It also keeps the filter
-  on when another requirements layer adds servers to the empty top-level list written when nothing
-  is approved, since Codex merges its layers table by table. Read in Codex's source at
-  `rust-v0.175.0`. `policy check --client codex` reports a file deployed without it ("no plugin
-  lists `mcp_servers`"), so a Codex file exported by 0.25.0 or earlier with no Codex plugin approved
-  needs exporting again. The control plane's download changes the same way once it takes this
-  version of `@nulladrift/core`.
 - **`docs/comparison.md` reads RugSnare, `mcp-warden` and the xuange-hu `mcplock` again.** Their
   default branches had moved past the commits their cells described, so every cell of theirs was
   derived again from source at their default branch on 9 December 2026, with nothing executed. The
@@ -75,7 +83,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   marked as missing. `mcp-warden`'s guard now checks a Linux Python zipapp against a digest it is
   given before starting it. RugSnare's cells are unchanged. The README is what npm shows, so the
   next release is the one that corrects it there.
-
 ## [0.24.1] - 2026-12-08
 
 ### Fixed
