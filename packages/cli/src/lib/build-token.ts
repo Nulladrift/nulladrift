@@ -52,6 +52,11 @@ export type BuildTokenHint = { hint: string };
 
 export interface AcquireOptions {
   env?: NodeJS.ProcessEnv;
+  /**
+   * The control plane's address. A build token is minted for its origin, which is what the
+   * control plane expects unless NULLADRIFT_BUILD_AUDIENCE names something else on both sides.
+   */
+  apiUrl?: string;
   fetch?: typeof fetch;
   timeoutMs?: number;
   /** Runs a CI agent's command and returns its stdout. Swappable for tests, which have no agent. */
@@ -102,7 +107,7 @@ export async function acquireBuildToken(options: AcquireOptions = {}): Promise<B
   const env = options.env ?? process.env;
   const explicit = env["NULLADRIFT_ID_TOKEN"];
   if (explicit) return { token: explicit, source: "environment" };
-  const audience = env["NULLADRIFT_BUILD_AUDIENCE"] || DEFAULT_AUDIENCE;
+  const audience = buildAudience(options.apiUrl, env);
   if (env["BUILDKITE"] === "true") return fromAgent("buildkite", audience, options);
   if (env["CIRCLECI"] === "true") return fromAgent("circleci", audience, options);
   /*
@@ -113,17 +118,31 @@ export async function acquireBuildToken(options: AcquireOptions = {}): Promise<B
    */
   if (env["BITBUCKET_BUILD_NUMBER"] !== undefined) {
     return env["BITBUCKET_STEP_OIDC_TOKEN"]
-      ? { hint: "Bitbucket's step token is not sent unasked; add `oidc: audiences: [nulladrift]` to the step and pass the token as NULLADRIFT_ID_TOKEN" }
+      ? { hint: `Bitbucket's step token is not sent unasked; add \`oidc: audiences: [${audience}]\` to the step and pass the token as NULLADRIFT_ID_TOKEN` }
       : undefined;
   }
 
   if (env["GITHUB_ACTIONS"] !== "true") return undefined;
-  /*
-   * `||`, as the reading audience reads it, not `??`. A workflow's `${{ vars.X }}` for an unset
-   * variable is the empty string, and that asked GitHub for a token with an empty audience, which
-   * the control plane was never going to accept for this and something else might.
-   */
-  return fromGithubActions(env["NULLADRIFT_BUILD_AUDIENCE"] || DEFAULT_AUDIENCE, env, options);
+  return fromGithubActions(audience, env, options);
+}
+
+/**
+ * Whom a build token is for: NULLADRIFT_BUILD_AUDIENCE when it is set, else the control plane's
+ * origin, as it expects. `||`, not `??`: a workflow's `${{ vars.X }}` for an unset variable is the
+ * empty string, which asked GitHub for a token with an empty audience. `nulladrift`, the audience
+ * before 0.27.1, only when there is no address to take an origin from.
+ */
+export function buildAudience(apiUrl: string | undefined, env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env["NULLADRIFT_BUILD_AUDIENCE"];
+  if (configured) return configured;
+  if (apiUrl) {
+    try {
+      return new URL(apiUrl).origin;
+    } catch {
+      // An address push already refuses; nothing better to mint for.
+    }
+  }
+  return DEFAULT_AUDIENCE;
 }
 
 /**

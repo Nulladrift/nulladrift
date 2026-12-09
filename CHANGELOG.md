@@ -10,6 +10,14 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+### Changed
+
+- **A build token is minted for the control plane's own address.** `push` used to ask GitHub
+  Actions, Buildkite and CircleCI for a token with the audience `nulladrift`, the same for every
+  deployment. It now asks for the origin of the address it pushes to, which control plane 0.14.1 and
+  later expect by default; `NULLADRIFT_BUILD_AUDIENCE` still sets it on both sides. GitLab's
+  `id_tokens` and Bitbucket's `oidc: audiences` name that address too, and the Bitbucket hint says so.
+
 ### Fixed
 
 - **SARIF messages escape `[`, `]` and backslashes,** as SARIF provides, so server text in a
