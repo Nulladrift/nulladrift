@@ -43,12 +43,13 @@ together, and you are credited unless you ask otherwise.
   hook, filter or submodule runs, and a `command` source is never run. A plugin's download, and the address of a
   server a plugin brings, are refused at a loopback, link-local or cloud-metadata address, as
   written or as resolved; a git source, whose name git resolves itself, as written and by a
-  metadata service's name. `check` starts a plugin's server only when the lock pins it and the
-  plugin files that define it hash as the lock's pin, and never one that runs the plugin's own
-  code. `init` and `review` start a server that runs the plugin's own code only in a Docker
-  container, only with a person at a terminal and `CI` unset: no network, a read-only root, the
-  plugin read-only in a volume written from bytes checked against the pin, no bind mount, none of
-  the machine's environment, no privileges, and a time limit inside the container. A way around any
+  metadata service's name. `check` starts a plugin's server only when the lock pins it, or agrees
+  to leave it unaudited as it is reached, and the plugin files that define it hash as the lock's
+  pin, and never one that runs the plugin's own code. `init` and `review` start a server that runs
+  the plugin's own code only in a Docker container, only with a person at a terminal and `CI`
+  unset: no network, a read-only root, the plugin read-only in a volume written from bytes checked
+  against the pin, no bind mount, none of the machine's environment, no privileges, and a time
+  limit inside the container. A way around any
   of these is in scope: plugin code that runs outside that container, reaches the network or the
   machine's files or variables from it, outlives it, or is started by `check` or with `CI` set.
 - **A generated policy that allows more than the lock approves.** Any server that a file from

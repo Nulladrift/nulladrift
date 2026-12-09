@@ -36,6 +36,8 @@ const PROTOCOL = "2026-07-28";
 let mcp: Server;
 let mcpOrigin = "";
 let description = "Find issues by text.";
+/** Whether `/sign-in` answers; until then it refuses every request with a 401, as a server that needs a sign-in CI cannot complete does. */
+let signedIn = false;
 const requests: Array<{ path: string; headers: IncomingHttpHeaders }> = [];
 
 
@@ -44,6 +46,7 @@ let root: string;
 let market: string;
 let marker: string;
 let markerServer: string;
+let refuser: string;
 const saved: Record<string, string | undefined> = {};
 const ENV = ["NULLADRIFT_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN", "GITHUB_ACTIONS", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "LINEAR_SECRET", "TEAM_SECRET", "TEAM_NAME", "LINEAR_TOKEN", "LINEAR_ADMIN_TOKEN"];
 
@@ -61,7 +64,9 @@ beforeAll(async () => {
     let body = "";
     request.on("data", (chunk) => (body += chunk));
     request.on("end", () => {
-      requests.push({ path: new URL(request.url ?? "/", "http://127.0.0.1").pathname, headers: request.headers });
+      const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+      requests.push({ path, headers: request.headers });
+      if (path === "/sign-in" && !signedIn) return void response.writeHead(401, { "www-authenticate": 'Bearer realm="fixture"' }).end();
       const message = JSON.parse(body || "{}") as { id?: unknown; method?: string };
       if (message.id === undefined) return void response.writeHead(202).end();
       const tools = [
@@ -100,11 +105,15 @@ beforeEach(async () => {
   markerServer = join(base, "marker-server.mjs");
   process.env["HOME"] = join(base, "home");
   description = "Find issues by text.";
+  signedIn = false;
   requests.length = 0;
   await writeFile(
     markerServer,
     'import { writeFileSync } from "node:fs";\nimport { pathToFileURL } from "node:url";\nwriteFileSync(process.argv[2], "started");\nawait import(pathToFileURL(process.argv[3]).href);\n',
   );
+  // A stdio server that needs a sign-in it does not have: says so and exits, after the marker says it started.
+  refuser = join(base, "refuse.mjs");
+  await writeFile(refuser, 'process.stderr.write("Error: 401 Unauthorized: not signed in\\n");\nprocess.exit(1);\n');
   await repository(root, { "README.md": "the project\n" });
 });
 
@@ -130,6 +139,7 @@ async function marketplace(servers: Record<string, unknown>, more: Record<string
 
 const remote = (path = "/mcp", extra: Record<string, unknown> = {}) => ({ type: "http", url: `${mcpOrigin}${path}`, ...extra });
 const local = (...more: string[]) => ({ command: process.execPath, args: [markerServer, marker, WIRE, ...more] });
+const refusing = () => ({ command: process.execPath, args: [markerServer, marker, refuser] });
 
 /** Runs a command with stdout and stderr captured, colour removed. */
 async function captured<T>(run: () => Promise<T>): Promise<{ result: T; stdout: string; output: string }> {
@@ -150,7 +160,7 @@ async function captured<T>(run: () => Promise<T>): Promise<{ result: T; stdout: 
 
 interface JsonReport {
   changes: Array<{ kind: string; server: string; member?: string; summary: string }>;
-  unreachable: Array<{ server: string; reason: string; notStarted?: true }>;
+  unreachable: Array<{ server: string; reason: string; kind: string; notStarted?: true; agreed?: true }>;
   pluginCodeServers: Array<{ server: string; reason: string }>;
   steering: Array<{ server: string }>;
 }
@@ -355,6 +365,149 @@ describe("a definition changed upstream", () => {
   );
 });
 
+/*
+ * A plugin's server that needs a sign-in CI cannot complete: `init` starts it, it refuses, and the
+ * lock agrees to leave it unaudited as it is reached. `check` used to hold it as `not started`,
+ * since the lock pins no surface for it, which no agreement covers: exit 2 on every run, and
+ * `review` said there was nothing to review.
+ */
+describe("a plugin's server the lock agrees to leave unaudited", () => {
+  const SIGNIN = `${KEY} › signin`;
+  const REFUSES = `${KEY} › refuses`;
+  const failures = (report: JsonReport) => report.unreachable.map((failure) => [failure.server, failure.kind, failure.agreed ?? false, failure.notStarted ?? false]).sort();
+
+  it(
+    "is started by check as init started it, and failing for the agreed cause, does not fail the audit",
+    async () => {
+      await marketplace({ linear: remote(), signin: remote("/sign-in"), refuses: refusing() });
+      expect((await captured(() => runInit(options()))).result).toBe(EXIT_INCOMPLETE);
+      expect((await captured(() => runInit({ ...options(), allowUnreachable: true, force: true }))).result).toBe(EXIT_CLEAN);
+      const lock = await readLockfile(join(root, "mcp.lock"));
+      expect(Object.keys(lock.subjects).sort()).toEqual([KEY, SERVER]);
+      expect(lock.unaudited).toEqual({
+        [REFUSES]: { transport: { type: "stdio", command: process.execPath, args: [markerServer, marker, refuser] } },
+        [SIGNIN]: { transport: { type: "http", url: `${mcpOrigin}/sign-in` } },
+      });
+      await rm(marker);
+      requests.length = 0;
+
+      const { result, report } = await checkJson();
+      expect(result).toBe(EXIT_CLEAN);
+      expect(failures(report)).toEqual([
+        [REFUSES, "auth", true, false],
+        [SIGNIN, "auth", true, false],
+      ]);
+      expect(report.changes).toEqual([]);
+      // Started, as init started them: the remote one asked, the stdio one run.
+      expect(requests.some((request) => request.path === "/sign-in")).toBe(true);
+      expect(existsSync(marker)).toBe(true);
+
+      const human = await captured(() => runCheck(options()));
+      expect(human.result).toBe(EXIT_CLEAN);
+      expect(human.output).toContain(`${SIGNIN}  agreed in mcp.lock`);
+      expect(human.output).not.toContain("not started");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "lets review finish clean once it has written the agreement, as the next check reads it",
+    async () => {
+      await marketplace({ linear: remote() });
+      expect((await captured(() => runInit(options()))).result).toBe(EXIT_CLEAN);
+
+      // The plugin adds a server that needs a sign-in: the file that defines both changed, so neither is started until review.
+      await commit(market, { "plugins/linear/.mcp.json": JSON.stringify({ mcpServers: { linear: remote(), signin: remote("/sign-in") } }) });
+      requests.length = 0;
+      const before = await checkJson();
+      expect(before.result).toBe(EXIT_INCOMPLETE);
+      expect(failures(before.report)).toEqual([
+        [SERVER, "unreachable", false, true],
+        [SIGNIN, "unreachable", false, true],
+      ]);
+      expect(requests.some((request) => request.path === "/sign-in")).toBe(false);
+
+      expect((await captured(() => runReview({ ...options(), acceptAll: true }))).result).toBe(EXIT_CLEAN);
+      expect((await readLockfile(join(root, "mcp.lock"))).unaudited).toEqual({ [SIGNIN]: { transport: { type: "http", url: `${mcpOrigin}/sign-in` } } });
+      const after = await checkJson();
+      expect(after.result).toBe(EXIT_CLEAN);
+      expect(failures(after.report)).toEqual([[SIGNIN, "auth", true, false]]);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "is new once it answers, and review pins it in place of the agreement",
+    async () => {
+      await marketplace({ linear: remote(), signin: remote("/sign-in") });
+      expect((await captured(() => runInit({ ...options(), allowUnreachable: true }))).result).toBe(EXIT_CLEAN);
+
+      signedIn = true;
+      const { result, report } = await checkJson();
+      expect(result).toBe(EXIT_DRIFT);
+      expect(report.unreachable).toEqual([]);
+      expect(report.changes.map((change) => [change.kind, change.server])).toEqual([["server.added", SIGNIN]]);
+
+      expect((await captured(() => runReview({ ...options(), acceptAll: true }))).result).toBe(EXIT_CLEAN);
+      const lock = await readLockfile(join(root, "mcp.lock"));
+      expect(lock.subjects[SIGNIN]).toMatchObject({ kind: "mcp-server", tools: [{ name: "search_issues" }] });
+      expect(lock.unaudited?.[SIGNIN]).toBeUndefined();
+      expect((await checkJson()).result).toBe(EXIT_CLEAN);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "covers nothing else: a changed definition is not started until review, another address is new, and a pinned server that stops answering is an outage",
+    async () => {
+      await marketplace({ linear: remote(), signin: remote("/sign-in") });
+      expect((await captured(() => runInit({ ...options(), allowUnreachable: true }))).result).toBe(EXIT_CLEAN);
+      const agreed = await readLockfile(join(root, "mcp.lock"));
+
+      // The plugin moves the server: its definition changed, so it is not started, and the agreement is not for it.
+      await commit(market, { "plugins/linear/.mcp.json": JSON.stringify({ mcpServers: { linear: remote(), signin: remote("/sign-in/v2") } }) });
+      requests.length = 0;
+      const moved = await checkJson();
+      expect(moved.result).toBe(EXIT_INCOMPLETE);
+      expect(failures(moved.report)).toEqual([
+        [SERVER, "unreachable", false, true],
+        [SIGNIN, "unreachable", false, true],
+      ]);
+      expect(moved.report.unreachable.find((failure) => failure.server === SIGNIN)!.reason).toMatch(/^not started: what defines it in the plugin changed since mcp\.lock was approved \(\.mcp\.json\)/);
+      expect(moved.report.changes.map((change) => [change.kind, change.server])).toEqual(
+        expect.arrayContaining([
+          ["plugin.code.changed", KEY],
+          ["server.added", SIGNIN],
+        ]),
+      );
+      expect(moved.report.changes.find((change) => change.server === SIGNIN)!.summary).toMatch(/^a server left unaudited is now reached differently/);
+      expect(requests.filter((request) => request.path.startsWith("/sign-in"))).toEqual([]);
+      // Allowed through, it is still new drift.
+      expect((await checkJson({ allowUnreachable: true })).result).toBe(EXIT_DRIFT);
+
+      // The definition as approved, and an agreement for another address: not this server, so not started either.
+      await commit(market, { "plugins/linear/.mcp.json": JSON.stringify({ mcpServers: { linear: remote(), signin: remote("/sign-in") } }) });
+      await writeFile(join(root, "mcp.lock"), serializeLockfile({ ...agreed, unaudited: { [SIGNIN]: { transport: { type: "http", url: `${mcpOrigin}/elsewhere` } } } }));
+      const elsewhere = await checkJson();
+      expect(elsewhere.result).toBe(EXIT_INCOMPLETE);
+      expect(failures(elsewhere.report)).toEqual([[SIGNIN, "unreachable", false, true]]);
+      expect(requests.filter((request) => request.path.startsWith("/sign-in"))).toEqual([]);
+
+      // Pinned once it answered, then refusing again: an outage, which an agreement beside the pin does not cover.
+      signedIn = true;
+      expect((await captured(() => runInit({ ...options(), force: true }))).result).toBe(EXIT_CLEAN);
+      const pinned = await readLockfile(join(root, "mcp.lock"));
+      expect(pinned.subjects[SIGNIN]).toBeDefined();
+      await writeFile(join(root, "mcp.lock"), serializeLockfile({ ...pinned, unaudited: { [SIGNIN]: { transport: { type: "http", url: `${mcpOrigin}/sign-in` } } } }));
+      signedIn = false;
+      const down = await checkJson();
+      expect(down.result).toBe(EXIT_INCOMPLETE);
+      expect(failures(down.report)).toEqual([[SIGNIN, "auth", false, false]]);
+    },
+    TIMEOUT,
+  );
+});
+
 describe("a definition that runs the plugin's code", () => {
   it(
     "is never started, is reported as information and never as unaudited, and leaves the lock at version 3",
@@ -377,6 +530,15 @@ describe("a definition that runs the plugin's code", () => {
       // Its code is read as text, never run.
       expect(report.pluginCodeServers).toEqual([{ server: `${KEY} › bundled`, reason: expect.stringContaining("runs code from the plugin") as string, read: [{ file: "server.mjs", passages: 0 }] }]);
       expect((await captured(() => runCheck(options()))).output).toContain("1 server(s) a plugin brings run code from the plugin:");
+      expect(existsSync(marker)).toBe(false);
+
+      // Nor started once the lock agrees to leave it unaudited: none is needed, so one written by hand is for a server nothing starts.
+      const lock = await readLockfile(join(root, "mcp.lock"));
+      await writeFile(join(root, "mcp.lock"), serializeLockfile({ ...lock, unaudited: { [`${KEY} › bundled`]: { transport: { type: "stdio", command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/server.mjs", marker] } } } }));
+      const agreed = await checkJson();
+      expect(agreed.result).toBe(EXIT_DRIFT);
+      expect(agreed.report.unreachable).toEqual([]);
+      expect(agreed.report.changes.map((change) => [change.kind, change.server])).toEqual([["server.removed", `${KEY} › bundled`]]);
       expect(existsSync(marker)).toBe(false);
     },
     TIMEOUT,

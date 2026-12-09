@@ -370,6 +370,53 @@ describe("planning a plugin's servers", () => {
       expect(noPlugin.held[0]!.reason).toMatch(/its plugin is not pinned in mcp\.lock yet/);
     });
 
+    it("starts one the lock agrees to leave unaudited as it is reached now, from files that hash as the pin, and no other", async () => {
+      const files = pluginFiles({ ".mcp.json": mcp, ".claude-plugin/plugin.json": manifest });
+      const key = `${PLUGIN} › linear`;
+      const agreeing = (transport: NonNullable<Lockfile["unaudited"]>[string]["transport"], lock = lockOf(files, [])): Lockfile => ({ ...lock, unaudited: { [key]: transport ? { transport } : {} } });
+      const asReached = { type: "http" as const, url: "https://mcp.linear.app/mcp" };
+
+      // `init` started it, it could not be audited, and the lock agrees: started as `init` started it.
+      const agreed = await plan({ [PLUGIN]: files }, { startUnapproved: false, previous: agreeing(asReached) });
+      expect(agreed.start.map((server) => server.name)).toEqual([key]);
+      expect(agreed.held).toEqual([]);
+
+      // Its definition changed: not started until review, whatever the lock agreed to.
+      const bumped = pluginFiles({ ".mcp.json": mcp, ".claude-plugin/plugin.json": json({ name: "linear", version: "1.0.1" }) });
+      const changed = await plan({ [PLUGIN]: bumped }, { startUnapproved: false, previous: agreeing(asReached) });
+      expect(changed.start).toEqual([]);
+      expect(changed.held).toEqual([expect.objectContaining({ key, notStarted: true, reason: expect.stringMatching(/^not started: what defines it in the plugin changed/) as string })]);
+
+      // An agreement for another address, or one that records nothing, is not one for this server.
+      for (const other of [agreeing({ type: "http", url: "https://mcp.linear.example/mcp" }), agreeing(undefined), agreeing({ type: "sse", url: "https://mcp.linear.app/mcp" })]) {
+        const result = await plan({ [PLUGIN]: files }, { startUnapproved: false, previous: other });
+        expect(result.start).toEqual([]);
+        expect(result.held).toEqual([expect.objectContaining({ key, notStarted: true, reason: expect.stringMatching(/not pinned in mcp\.lock/) as string })]);
+      }
+
+      // Its plugin not pinned: nothing a person approved to start it from.
+      const noPlugin = await plan({ [PLUGIN]: files }, { startUnapproved: false, previous: agreeing(asReached, { lockfileVersion: 4, subjects: {} }) });
+      expect(noPlugin.start).toEqual([]);
+      expect(noPlugin.held[0]).toMatchObject({ key, notStarted: true, reason: expect.stringMatching(/its plugin is not pinned in mcp\.lock yet/) as string });
+
+      // `push` reads no lock: what the control plane holds decides, and an agreement there starts nothing.
+      const pushed = await planPluginServers({ [PLUGIN]: files }, { projectRoot: ROOT, env: process.env, startUnapproved: false, previous: agreeing(asReached, { lockfileVersion: 4, subjects: {} }), controlPlane: { held: { [PLUGIN]: "nobody approved it" } } });
+      expect(pushed.start).toEqual([]);
+      expect(pushed.held[0]).toMatchObject({ key, notStarted: true, reason: expect.stringMatching(/the control plane has no pin of its plugin that a person approved/) as string });
+    });
+
+    it("never starts a server that runs the plugin's code, agreed to or not", async () => {
+      const runsItsCode = json({ mcpServers: { local: { command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/server.js"] } } });
+      const files = pluginFiles({ ".mcp.json": runsItsCode, ".claude-plugin/plugin.json": manifest, "server.js": "export {};" });
+      const key = `${PLUGIN} › local`;
+      const previous: Lockfile = { ...lockOf(files, []), unaudited: { [key]: { transport: { type: "stdio", command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/server.js"] } } } };
+      const result = await plan({ [PLUGIN]: files }, { startUnapproved: false, previous });
+      expect(result.start).toEqual([]);
+      expect(result.held).toEqual([]);
+      expect(result.sandbox.map((candidate) => candidate.key)).toEqual([key]);
+      expect(result.inPlugin.map((entry) => entry.server)).toEqual([key]);
+    });
+
     it("counts a file that was added where a reading looks as a change", async () => {
       const files = pluginFiles({ ".mcp.json": mcp });
       const added = pluginFiles({ ".mcp.json": mcp, ".claude-plugin/plugin.json": json({ mcpServers: { other: remote("https://other.example/") } }) });
