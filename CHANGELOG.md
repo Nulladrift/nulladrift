@@ -32,6 +32,28 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   client's own reading of its `mcp.json`. Kiro's CLI reads a project's `.amazonq/` folder as well. An
   agent file that will not parse is reported as a problem, and a folder of more than 1,000 entries
   is reported rather than read in part.
+- **The MCP servers a Codex skill in the repository asks for are pinned and audited.** A skill's
+  `agents/openai.yaml` can list `dependencies.tools` of `type: mcp`, with a name and a URL or a
+  command. When someone mentions the skill, Codex offers to install each one it does not already
+  run, writes it into their own `~/.codex/config.toml`, signs in and connects; with approvals off
+  and full access it does so without asking. So a pull request that adds a skill, or changes the
+  URL in one, chose a server that then runs in every project of everyone who uses the skill, and
+  nothing here saw it. Such a server is now pinned like a configured one, as `"client": "codex"`
+  with the skill file as `source.file`, so the lock needs no new field and `lockfileVersion` stays
+  2. Every skill folder Codex reads in the repository is walked as Codex walks it
+  (`.agents/skills/` and `.codex/skills/`, six folders deep, hidden folders skipped, linked folders
+  followed while they stay in the repository), and each dependency is read as Codex reads it:
+  Streamable HTTP unless `transport: stdio`, a stdio command started with no arguments, whitespace
+  collapsed, a field past Codex's length limit dropped, and nothing for a type or transport Codex
+  does not install. One Codex already runs from `.codex/config.toml`, by the same URL or command, is
+  noted and not pinned twice. A skill file that is not YAML, or whose dependencies are not in the
+  shape Codex reads, is reported as a problem. YAML is read with
+  [`yaml`](https://www.npmjs.com/package/yaml), a dependency with none of its own, as TOML is read
+  with `smol-toml`.
+- **Kiro's agents written in Markdown are read as its JSON ones are.** A `.md` file in
+  `.kiro/agents/` keeps an agent's fields, `mcpServers` among them, in YAML front matter; its servers
+  are now pinned too. A file with no front matter names none, and front matter that is not YAML is
+  reported as a problem, by line and column, without quoting the file.
 
 ### Changed
 

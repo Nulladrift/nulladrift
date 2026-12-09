@@ -93,8 +93,9 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
   past the diff. Git already records when the lock changed and who changed it, more
   reliably than we can.
 - **`source`**, for digest purposes. The entry records which config file a server came from
-  so a reviewer can find it, but moving a server from `.vscode/mcp.json` to `.mcp.json` is
-  not a capability change and does not break the digest. `source.client` names the client by its
+  so a reviewer can find it (for a server a Codex skill asks for, the skill's
+  `agents/openai.yaml`; for a Kiro or Amazon Q agent's, the agent file), but moving a server from
+  `.vscode/mcp.json` to `.mcp.json` is not a capability change and does not break the digest. `source.client` names the client by its
   own name, one of those the JSON Schema lists: `zed`, `codex`, `gemini-cli`, `roo-code`, `kiro`,
   `amazon-q`, `cline`, `devin` and `antigravity` as well as the six clients CLI 0.20.1 knows,
   `generic` and `manual`. A reader takes any name there, and reads one it does not know as `generic`, so a lock

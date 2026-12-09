@@ -14,8 +14,9 @@ silent package release becomes a pull request somebody reviews.
 
 What `check` pins, and fails on when it changes:
 
-- **The MCP servers your configs define**, read from fifteen clients' config and agent files (the
-  table under [30 seconds](#30-seconds)).
+- **The MCP servers your configs define**, read from fifteen clients' config and agent files, and
+  the servers a Codex skill in the repository asks Codex to install (the table under
+  [30 seconds](#30-seconds)).
 - **The plugins your project's settings enable from outside the repository**, for Claude Code,
   Copilot, Codex and Devin, by the hash of every file in each.
 - **The MCP servers those plugins bring**, started and pinned as configured servers are.
@@ -137,11 +138,11 @@ servers, often with their keys and home paths, and the lock is the project's and
 | Windsurf | | `~/.codeium/windsurf/mcp_config.json` |
 | Copilot CLI | | `~/.copilot/mcp-config.json` |
 | Zed | `.zed/settings.json` | `~/.config/zed/settings.json`; `%APPDATA%\Zed\settings.json` on Windows |
-| Codex | `.codex/config.toml` | `~/.codex/config.toml`, or under `CODEX_HOME` |
+| Codex | `.codex/config.toml`; the MCP servers a skill's `agents/openai.yaml` asks for, in `.agents/skills/` and `.codex/skills/` | `~/.codex/config.toml`, or under `CODEX_HOME` |
 | Gemini CLI | `.gemini/settings.json` | `~/.gemini/settings.json` |
 | Antigravity | `.agents/mcp_config.json`, and the same file in `.agent/`, `_agents/` or `_agent/` | `~/.gemini/config/mcp_config.json` |
 | Roo Code | `.roo/mcp.json` | `mcp_settings.json` in VS Code's storage for the extension |
-| Kiro | `.kiro/settings/mcp.json`; `mcpServers` in each agent file in `.kiro/agents/` | `~/.kiro/settings/mcp.json`; agent files in `~/.kiro/agents/` |
+| Kiro | `.kiro/settings/mcp.json`; `mcpServers` in each agent file in `.kiro/agents/`, JSON or Markdown | `~/.kiro/settings/mcp.json`; agent files in `~/.kiro/agents/` |
 | Amazon Q Developer | `.amazonq/mcp.json`; `mcpServers` in each agent file in `.amazonq/cli-agents/` | `~/.aws/amazonq/mcp.json`; agent files in `~/.aws/amazonq/cli-agents/` |
 | Cline | | `~/.cline/data/settings/cline_mcp_settings.json` |
 | Devin | `.devin/mcp_config.json`; `mcpServers` in `.devin/config.json` | `.devin/mcp_config.local.json` (gitignored); `~/.config/devin/mcp_config.json`, `%APPDATA%\devin\` on Windows; `mcpServers` in the `config.json` and `config.local.json` beside them |
@@ -176,6 +177,22 @@ Gemini CLI's configuration when its CLI first starts. A Kiro or Amazon Q agent f
 when that agent is in use, and a name an agent and `mcp.json` define differently is a conflict, as
 between any two files. Kiro's CLI also reads a project's `.amazonq/` folder, unless the project has
 a `.kiro/` folder too.
+
+A Codex skill can ask for MCP servers: `dependencies.tools` in its `agents/openai.yaml`, each with
+`type: mcp`, a name (`value`), and a `url` (Streamable HTTP, the default) or a `command`
+(`transport: stdio`, started with no arguments). When someone mentions the skill, Codex offers to
+install each one it does not already run; on Install it writes the server into their own
+`~/.codex/config.toml`, signs in if the server asks, and connects at once, and with approvals off
+and full access it does so without asking. From then on the server runs in every project, at the
+address this repository chose, so it is pinned like a configured server, with the skill file as its
+source. Every skill folder Codex walks in `.agents/skills/` and `.codex/skills/` is read, six
+folders deep, hidden folders skipped, as Codex reads them. A dependency Codex already runs from
+`.codex/config.toml`, by the same URL or command, is not pinned twice, since Codex does not install
+it again; a skill file that is not YAML, or whose dependencies are not in the shape Codex reads, is
+reported as a problem rather than guessed at. A person's own skills, in `~/.agents/skills/` and
+`~/.codex/skills/`, are not read: what they install lands in `~/.codex/config.toml`, which
+`--user-configs` reads. Kiro's Markdown agents keep the same fields as its JSON ones in their YAML
+front matter.
 
 Two of these clients are winding down, and their files are still read while copies of them may
 run. Roo Code's extension was shut down on 15 May 2026: its repository is archived, and the

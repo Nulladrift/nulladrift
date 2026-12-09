@@ -17,6 +17,9 @@ import type { MapKey, ParsedConfig, UnsupportedServerError } from "./parsers";
 import { carryWritten, CLIENT_DIALECT, CLIENT_MAP_KEY, detectMapKey, parseClaudeJson, parseServerMap } from "./parsers";
 import type { ExpandContext } from "./expand";
 import { parseJsonc, parseJsonWithComments, withoutBom } from "./jsonc";
+import { codexSkillMetadataFiles, installedKey, readSkillMetadata, skillServerKey, skillServers } from "./codex-skills";
+import { setOwn } from "../lib/own";
+import { parseDocument } from "yaml";
 
 function claudeDesktopPath(): string {
   const home = homedir();
@@ -178,7 +181,8 @@ export function candidateConfigFiles(projectRoot: string): ConfigFile[] {
 /**
  * The folders of agent files whose `mcpServers` a client starts when that agent is in use, and the
  * extensions it reads there. Kiro's custom agents (kiro.dev/docs/custom-agents/configuration-reference)
- * are in `.kiro/agents/` and `~/.kiro/agents/`, as JSON; their servers take precedence over
+ * are in `.kiro/agents/` and `~/.kiro/agents/`, as JSON or as Markdown whose YAML front matter holds
+ * the same fields (`markdownAgent`); their servers take precedence over
  * `mcp.json`'s when the agent is in use (kiro.dev/docs/mcp/configuration). Amazon Q Developer's CLI
  * keeps its agents in `.amazonq/cli-agents/` and `~/.aws/amazonq/cli-agents/`, as JSON files read
  * one level deep (`util/paths.rs` and `cli/agent/mod.rs` in aws/amazon-q-developer-cli), and Kiro's
@@ -187,9 +191,9 @@ export function candidateConfigFiles(projectRoot: string): ConfigFile[] {
 export function agentConfigFolders(projectRoot: string): Array<{ client: ClientKind; folder: string; extensions: readonly string[]; scope: "project" | "user" }> {
   const home = homedir();
   return [
-    { client: "kiro", folder: join(projectRoot, ".kiro", "agents"), extensions: [".json"], scope: "project" },
+    { client: "kiro", folder: join(projectRoot, ".kiro", "agents"), extensions: [".json", ".md"], scope: "project" },
     { client: "amazon-q", folder: join(projectRoot, ".amazonq", "cli-agents"), extensions: [".json"], scope: "project" },
-    { client: "kiro", folder: join(kiroHome(), "agents"), extensions: [".json"], scope: "user" },
+    { client: "kiro", folder: join(kiroHome(), "agents"), extensions: [".json", ".md"], scope: "user" },
     { client: "amazon-q", folder: join(home, ".aws", "amazonq", "cli-agents"), extensions: [".json"], scope: "user" },
   ];
 }
@@ -210,19 +214,19 @@ export async function agentConfigFiles(
   const searched: Array<{ path: string; scope: "project" | "user" }> = [];
   const problems: Array<{ file: string; reason: string; scope: "project" | "user" }> = [];
   for (const { client, folder, extensions, scope } of agentConfigFolders(projectRoot)) {
-    const pattern = { path: join(folder, `*${extensions.join(", *")}`), scope };
+    const patterns = extensions.map((extension) => ({ path: join(folder, `*${extension}`), scope }));
     let entries: Dirent[];
     try {
       entries = await readdir(folder, { withFileTypes: true });
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code !== "ENOENT" && code !== "ENOTDIR") problems.push({ file: portablePath(folder, projectRoot), reason: `could not be listed: ${code ?? (error as Error).message}`, scope });
-      searched.push(pattern);
+      searched.push(...patterns);
       continue;
     }
     if (entries.length > MAX_AGENT_FOLDER_ENTRIES) {
       problems.push({ file: portablePath(folder, projectRoot), reason: `holds more than ${MAX_AGENT_FOLDER_ENTRIES.toLocaleString("en-US")} entries, so its agent files were not read`, scope });
-      searched.push(pattern);
+      searched.push(...patterns);
       continue;
     }
     // A file, or a link to one: the clients read what a name opens. A folder named `x.json` is not an agent.
@@ -230,7 +234,7 @@ export async function agentConfigFiles(
       .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && extensions.some((extension) => entry.name.endsWith(extension)))
       .map((entry) => entry.name)
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    if (names.length === 0) searched.push(pattern);
+    if (names.length === 0) searched.push(...patterns);
     for (const name of names) files.push({ client, path: join(folder, name), scope });
   }
   return { files, searched, problems };
@@ -318,6 +322,27 @@ function tomlReason(error: unknown): string {
   return line === undefined ? first : `${first} (line ${line}, column ${column ?? 0})`;
 }
 
+/** The front matter of a Markdown file: `---` on its first line, through the next line that is `---`. */
+const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+
+/**
+ * A Kiro agent written in Markdown: its front matter, read as YAML, holds what a JSON agent file
+ * holds, `mcpServers` among it, and the body is the agent's prompt. A file with no front matter
+ * names no server. The parser's complaint names a line and column, never the line's text.
+ */
+export function markdownAgent(body: string): { ok: true; value: unknown } | { ok: false; reason: string } {
+  const match = FRONT_MATTER.exec(body);
+  if (!match) return { ok: true, value: {} };
+  const doc = parseDocument(match[1] ?? "", { prettyErrors: false, uniqueKeys: true, merge: false });
+  const error = doc.errors[0];
+  if (error !== undefined) {
+    // The YAML starts on the line after the opening `---`.
+    const before = body.slice(0, match[0].indexOf("\n") + 1 + error.pos[0]);
+    return { ok: false, reason: `its front matter is not valid YAML: ${error.message} (line ${before.split("\n").length}, column ${before.length - before.lastIndexOf("\n")})` };
+  }
+  return { ok: true, value: doc.toJS({ maxAliasCount: 100 }) as unknown };
+}
+
 async function readConfigIfPresent(path: string, client: ClientKind): Promise<ReadResult> {
   let text: string;
   try {
@@ -334,6 +359,14 @@ async function readConfigIfPresent(path: string, client: ClientKind): Promise<Re
    * pinned from a file its client cannot read yet is one already pinned when it can.
    */
   const body = withoutBom(text);
+  if (client === "kiro" && path.endsWith(".md")) {
+    try {
+      const agent = markdownAgent(body);
+      return agent.ok ? { present: true, ok: true, value: agent.value } : { present: true, ok: false, reason: agent.reason };
+    } catch (error) {
+      return { present: true, ok: false, reason: `its front matter could not be read: ${(error as Error).message}` };
+    }
+  }
   if (TOML_CLIENTS.has(client)) {
     try {
       return { present: true, ok: true, value: parseToml(body) as unknown };
@@ -442,6 +475,32 @@ export async function discoverServers(
   // "no servers found, exit 0" for a mistyped --config is a silent pass over an unaudited project.
   const requested = new Set(files.filter((file) => file.client === "generic").map((file) => file.path));
 
+  /** Each server Codex's config files define, by what Codex compares to tell one is installed. */
+  const installed = new Map<string, { name: string; file: string }>();
+
+  /** A file's servers, each kept by name: once when defined alike, and as a conflict when not. */
+  const take = (parsed: ParsedConfig, from: string): void => {
+    skipped.push(...parsed.skipped);
+    for (const server of parsed.servers.map((entry) => anchorCwd(entry, projectRoot))) {
+      const contested = conflicting.get(server.name);
+      if (contested) {
+        contested.push({ file: from, server });
+        continue;
+      }
+      const existing = byName.get(server.name);
+      if (existing) {
+        if (sameDefinition(existing.server, server)) {
+          shadowed.push({ name: server.name, keptFrom: existing.from, alsoIn: from });
+          continue;
+        }
+        byName.delete(server.name);
+        conflicting.set(server.name, [{ file: existing.from, server: existing.server }, { file: from, server }]);
+        continue;
+      }
+      byName.set(server.name, { server, from });
+    }
+  };
+
   for (const file of files) {
     const read = await readConfigIfPresent(file.path, file.client);
     if (!read.present) {
@@ -480,24 +539,38 @@ export async function discoverServers(
         ? await parseClaudeJson(raw, projectRoot, source, fileContext)
         : await parseServerMap(raw, mapKey, { ...source, scope: file.scope }, fileContext);
 
-    skipped.push(...parsed.skipped);
-    for (const server of parsed.servers.map((entry) => anchorCwd(entry, projectRoot))) {
-      const contested = conflicting.get(server.name);
-      if (contested) {
-        contested.push({ file: source.file, server });
+    take(parsed, source.file);
+    // What Codex counts as installed, for the servers a skill asks it to install.
+    if (file.client === "codex") for (const server of parsed.servers) installed.set(installedKey(server.transport), { name: server.name, file: source.file });
+  }
+
+  /*
+   * The servers the repository's Codex skills ask Codex to install, after every config file, so
+   * that one Codex already runs, by its URL or command, is known: Codex does not install it again,
+   * and it is not pinned again under the skill's name.
+   */
+  const skills = await codexSkillMetadataFiles(projectRoot);
+  problems.push(...skills.problems);
+  for (const file of skills.files) {
+    const text = await readSkillMetadata(projectRoot, file);
+    if (text === undefined) continue;
+    const at = portablePath(file, projectRoot);
+    const read = typeof text === "string" ? skillServers(text) : text;
+    if ("problem" in read) {
+      problems.push({ file: at, reason: read.problem });
+      continue;
+    }
+    filesRead.push(file);
+    for (const dependency of read.servers) {
+      const already = installed.get(skillServerKey(dependency.entry));
+      if (already !== undefined) {
+        shadowed.push({ name: already.name, keptFrom: already.file, alsoIn: already.name === dependency.name ? at : `${at} (as "${dependency.name}")` });
         continue;
       }
-      const existing = byName.get(server.name);
-      if (existing) {
-        if (sameDefinition(existing.server, server)) {
-          shadowed.push({ name: server.name, keptFrom: existing.from, alsoIn: source.file });
-          continue;
-        }
-        byName.delete(server.name);
-        conflicting.set(server.name, [{ file: existing.from, server: existing.server }, { file: source.file, server }]);
-        continue;
-      }
-      byName.set(server.name, { server, from: source.file });
+      // Into the `config.toml` entry Codex would write, read as any of Codex's.
+      const map: Record<string, unknown> = {};
+      setOwn(map, dependency.name, dependency.entry);
+      take(await parseServerMap({ mcp_servers: map }, "mcp_servers", { client: "codex", file: at, scope: "project" }, { ...context, dialect: CLIENT_DIALECT.codex }), at);
     }
   }
 
@@ -505,7 +578,7 @@ export async function discoverServers(
     servers: [...byName.values()].map((entry) => entry.server).sort((a, b) => a.name.localeCompare(b.name)),
     skipped,
     filesRead,
-    searched: [...files.map((file) => file.path), ...agents.searched.filter(inScope).map((entry) => entry.path)],
+    searched: [...files.map((file) => file.path), ...agents.searched.filter(inScope).map((entry) => entry.path), ...skills.searched],
     userConfigsSkipped:
       options.userConfigs === true
         ? []
