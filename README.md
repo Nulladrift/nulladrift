@@ -1252,12 +1252,12 @@ scan of their descriptions.
   cannot resolve one way for the check and another for the connection. Such a server is not
   connected to, and is not audited (exit 2) until it is agreed to in `unaudited` by how it is
   reached. A server your own config defines is not held to this: you chose its address.
-- **`check` starts one only as a person approved it**: pinned in `mcp.lock`, from plugin files that
-  hash exactly as the lock's pin of the plugin does. A plugin update that changes a server's
-  definition is `plugin.code.changed`, and the server is reported as `not started` (exit 2), so a
-  new command never runs in CI, with CI's secrets, before anybody has read it. `init` and `review`,
-  which a person runs, start it. An agreement in `unaudited` never covers a server that was not
-  started: approving it is the answer.
+- **`check` starts one only as a person approved it**: pinned in `mcp.lock`, or agreed to in
+  `unaudited` as it is reached, from plugin files that hash exactly as the lock's pin of the plugin
+  does. A plugin update that changes a server's definition is `plugin.code.changed`, and the server
+  is reported as `not started` (exit 2), so a new command never runs in CI, with CI's secrets,
+  before anybody has read it. `init` and `review`, which a person runs, start it. An agreement in
+  `unaudited` never covers a server that was not started: approving it is the answer.
 - **Keyed under the plugin**: `plugin:linear@codex:openai-curated › linear`, with `source.plugin`
   naming the plugin. Drift reads as it does for any server:
 
@@ -1269,11 +1269,11 @@ scan of their descriptions.
   own, keyed with the first client that reads it so: `… › linear (copilot)`.
 - **A server that needs a sign-in, a token or a setting** is handled as a configured server is:
   `nulladrift login '<key>'`, CI variables or credential profiles named by its key, and otherwise
-  not audited (exit 2) unless agreed to in `unaudited`. The exception is one `init` could not
-  audit, a server that refused a client with no credentials say: `check` starts only a plugin's
-  server the lock pins, so it is reported as `not started` (exit 2). No agreement covers that;
-  `--allow-unreachable` makes it a warning. A Claude Code plugin's install-time settings,
-  `${user_config.KEY}`, come from an environment variable the lock names, names only:
+  not audited (exit 2) unless agreed to in `unaudited`. Agreed to, it is started by `check` as
+  `init` started it, while its plugin's files are the ones the lock pins: one that refuses a
+  client with no credentials is reported as agreed and does not fail the audit. A Claude Code
+  plugin's install-time settings, `${user_config.KEY}`, come from an environment variable the lock
+  names, names only:
 
   ```json
   "policy": { "pluginUserConfig": { "plugin:alloydb@claude-plugins-official": { "project_id": "ALLOYDB_PROJECT" } } }
@@ -1392,7 +1392,7 @@ reported as not audited and no longer fails the audit. One that is not on it, or
 differently than when it went on, still fails (exit 2) and is reported as new drift, so a pull
 request cannot add a server that refuses the auditor and pass. A pinned server that does not
 answer is never covered by the list: that is an outage, not a decision. Nor is a plugin's server
-that `check` did not start, since it starts only one the lock pins (see
+that `check` did not start because its definition changed since it was approved (see
 [Plugins from outside the repository](#plugins-from-outside-the-repository)). `--allow-unreachable`,
 or `policy.allowUnreachable` in the lock, downgrades every server that could not be audited to a
 warning, on the list or not; one that is not on it is still new drift.

@@ -35,12 +35,12 @@
  * the plugin's files, and starting it would mean writing the plugin to disk and running it. That is
  * said as information, never as an unfinished audit.
  *
- * Whether `check` starts one (decision 2): only when the lock pins it, and every file its client's
- * reading looked at hashes as the lock's pin of the plugin does. Otherwise a plugin update could run
- * a new command in CI with CI's secrets before anybody had read it. `init` and `review`, which a
- * person runs, start it.
+ * Whether `check` starts one (decision 2): only when the lock pins it, or agrees in `unaudited` to
+ * leave it unaudited as it is reached now, and every file its client's reading looked at hashes as
+ * the lock's pin of the plugin does. Otherwise a plugin update could run a new command in CI with
+ * CI's secrets before anybody had read it. `init` and `review`, which a person runs, start it.
  */
-import { MARKETPLACE_ENTRY_FILE, stableKey, type LockedTransport, type Lockfile, type LockPolicy, type SteeringSignal } from "@nulladrift/core";
+import { MARKETPLACE_ENTRY_FILE, redactTransport, stableKey, type LockedTransport, type Lockfile, type LockPolicy, type SteeringSignal } from "@nulladrift/core";
 import { posix } from "node:path";
 import { anchorCwd } from "../config/discover";
 import { parseJsonc, withoutBom } from "../config/jsonc";
@@ -607,6 +607,15 @@ export function pluginsWithServers(definitions: Readonly<Record<string, PluginDe
   });
 }
 
+/**
+ * Whether an agreement in `unaudited` is for a server reached as `now` is, which `lockTransport`
+ * wrote. Against what the agreement would hold today: an older lock can hold a credential this
+ * release leaves out. One without a transport agrees to nothing.
+ */
+export function sameAgreedTransport(agreed: LockedTransport | undefined, now: LockedTransport | undefined): boolean {
+  return agreed !== undefined && now !== undefined && stableKey(redactTransport(agreed)) === stableKey(now);
+}
+
 /** The files a reading looked at that hash differently from the lock's pin of the plugin, or were not pinned at all. */
 function changedSince(plugin: string, files: PluginDefinitionFiles, consulted: readonly string[], previous: Lockfile | undefined): string[] | "unpinned" {
   const pinned = own(previous?.subjects, plugin);
@@ -736,15 +745,23 @@ export async function planPluginServers(definitions: Readonly<Record<string, Plu
                 transport,
                 notStarted: true,
               });
-            } else if (!isMcpServer(pinned) || pinned.source.plugin !== plugin) {
+            } else if (isMcpServer(pinned) && pinned.source.plugin === plugin) {
+              plan.start.push(server);
+            } else if (pinned === undefined && sameAgreedTransport(own(options.previous?.unaudited, key)?.transport, transport)) {
+              /*
+               * Not pinned, because `init` or `review` started it and it could not be audited (a
+               * sign-in CI cannot complete, say), and the lock agrees to leave it unaudited as it is
+               * reached now, from files that hash as the pin a person approved. Started as they
+               * started it: if it fails, the agreement covers it, and if it answers, it is new.
+               */
+              plan.start.push(server);
+            } else {
               plan.held.push({
                 key,
                 reason: "not started: it is not pinned in mcp.lock, and check starts a plugin's server only as a person approved it. `nulladrift review` starts it and pins it.",
                 transport,
                 notStarted: true,
               });
-            } else {
-              plan.start.push(server);
             }
             break;
           }

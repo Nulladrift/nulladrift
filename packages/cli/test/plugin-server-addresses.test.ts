@@ -14,7 +14,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { captureAll } from "../src/audit";
+import { agreedFailure, captureAll } from "../src/audit";
+import type { Lockfile } from "../src/lock/types";
 import { addressGuardedFetch, ForbiddenAddressError, type Resolver } from "../src/plugins/http";
 import type { PluginDefinitionFiles } from "../src/plugins/resolve";
 import { planPluginServers } from "../src/plugins/servers";
@@ -228,6 +229,26 @@ describe("through init's capture", () => {
       });
       expect(result.unaudited["plugin:x@acme › rebind"]).toEqual({ transport: { type: "http", url: "http://rebind.example/mcp" } });
       expect(asked).toEqual(expect.arrayContaining(["rebind.example", "mapped.example"]));
+    },
+    60_000,
+  );
+
+  it(
+    "refuses them again in check once agreed to, refused as written or by the lookup, and the agreement covers each",
+    async () => {
+      const root = await project({ literal: `http://127.0.0.1:${port}/mcp`, rebind: "http://rebind.example/mcp" });
+      const first = await capture(root);
+      const lock: Lockfile = { ...first.lock, unaudited: first.unaudited };
+      asked.length = 0;
+
+      // As `check` reads it: only what the lock approved, or agrees to leave unaudited as it is reached.
+      const checked = await captureAll({ projectRoot: root, provenance: false, timeoutMs: 10_000, previous: lock, pluginFetch: { localSources: true } });
+      expect(connections).toBe(0);
+      expect(asked).toEqual(["rebind.example"]);
+      expect(checked.unreachable.map((failure) => [failure.server, failure.notStarted ?? false, agreedFailure(lock, checked, failure)])).toEqual([
+        ["plugin:x@acme › rebind", false, true],
+        ["plugin:x@acme › literal", false, true],
+      ]);
     },
     60_000,
   );

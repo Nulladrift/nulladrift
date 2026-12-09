@@ -531,9 +531,10 @@ audit unfinished: `check` still reports it, marked as agreed (`agreed: true` in 
 `note`), and does not exit 2 for it. One that is not listed, or is reached differently than when it
 was agreed to, is an unfinished audit (exit 2) and `server.added`. A server this lock pins that
 does not answer is never covered, and neither is a plugin's server held until a person approves it
-(`notStarted`). `--allow-unreachable`, or `policy.allowUnreachable`, makes every server that could
-not be audited a warning, listed or not; one that is not listed is still `server.added`, exit 1. A
-server skipped at discovery is recorded as written too; an entry of `{}`,
+(`notStarted`); one agreed to from the plugin files the lock pins is started, and covered (§16).
+`--allow-unreachable`, or `policy.allowUnreachable`, makes every server that could not be audited
+a warning, listed or not; one that is not listed is still `server.added`, exit 1. A server skipped
+at discovery is recorded as written too; an entry of `{}`,
 which older locks hold for such servers, agrees to nothing, and is reported once
 until it is accepted again in `review`: without the list, a pull request could add a server that refused the
 auditor -- one that exits when the client says it is nulladrift -- and pass with nothing in the
@@ -890,20 +891,23 @@ lets through, so a name cannot resolve to an allowed address for the check and a
 the connection. OAuth requests made for such a server go the same way. A server refused either way
 is not connected to, and is not audited: `<host> is a loopback, link-local or metadata address,
 which is not connected to`. Like a plugin whose source is at such an address, it can be agreed to
-in `unaudited`, by its transport, so a changed address is asked about again. Agreed to, one refused
-as written is still reported as not audited on every run, and no longer fails `check` (§10);
-otherwise it fails (exit 2) unless `--allow-unreachable` is given. A server a config defines is not
-held to this: its address is the project's choice. Tests reach a stand-in on 127.0.0.1 with
-`NULLADRIFT_TEST_LOCAL_SOURCES=1`, which allows loopback and nothing else.
+in `unaudited`, by its transport, so a changed address is asked about again. Agreed to, it is still
+reported as not audited on every run, refused as written or by the lookup, and no longer fails
+`check` (§10); not agreed to, it fails (exit 2) unless `--allow-unreachable` is given. A server a
+config defines is not held to this: its address is the project's choice. Tests reach a stand-in on
+127.0.0.1 with `NULLADRIFT_TEST_LOCAL_SOURCES=1`, which allows loopback and nothing else.
 
-**What `check` starts.** Only a server the lock pins, read from plugin files that hash exactly as the
-lock's pin of the plugin does: every file the client's reading looked at, present or absent. Any
-other is read, not started, and reported as not audited with `notStarted: true` and the files that
-changed. A plugin update that changes a server's definition is therefore `plugin.code.changed`
-plus a server `check` did not start (exit 2), and a new command never runs in CI before a person has
-read it. `init` and `review` start it. A server the lock does not pin at all (the first `check` after
-upgrading to this release, in a project that enables such a plugin) is the same: `server.added`
-and not started, until `review` pins it.
+**What `check` starts.** Only a server the lock pins, or agrees in `unaudited` to leave unaudited as
+it is reached now (§10), read from plugin files that hash exactly as the lock's pin of the plugin
+does: every file the client's reading looked at, present or absent. Any other is read, not started,
+and reported as not audited with `notStarted: true` and the files that changed. A plugin update
+that changes a server's definition is therefore `plugin.code.changed` plus a server `check` did not
+start (exit 2), and a new command never runs in CI before a person has read it. `init` and
+`review` start it. A server the lock does not pin at all (the first `check` after upgrading to this
+release, in a project that enables such a plugin) is the same: `server.added` and not started,
+until `review` pins it. One the lock agrees to leave unaudited is started as `init` started it, so
+one that fails for the cause agreed to, a sign-in CI cannot complete say, is reported as agreed;
+one the agreement records another way is not started, and is `server.added`.
 
 **The subject.**
 
@@ -940,13 +944,14 @@ and not started, until `review` pins it.
   variables, never their values.
 
 **Sign-in, tokens and settings.** As for a configured server, and otherwise not audited (exit 2)
-unless agreed to in `unaudited`, keyed as the subject would be, with one exception: `check` starts
-only a server the lock pins, so one that `init` could not audit, because it refused a client with
-no credentials say, is `notStarted` in `check`, which no agreement covers. `--allow-unreachable`
-makes it a warning, and the agreement keeps it from being `server.added`. `nulladrift login` and
-`logout` take the server's key (`nulladrift login 'plugin:linear@acme-tools › linear'`) and store a
-token for its address, which is what `check` looks one up by. A `${VAR}` is filled from the
-environment, as CI sets it. A credential profile (§13) is named by the server's key too,
+unless agreed to in `unaudited`, keyed as the subject would be. A server `init` or `review` could
+not audit, because it refused a client with no credentials say, is not pinned; agreed to, `check`
+starts it as they did, from the plugin files the lock pins, so failing for the same cause it is
+reported as agreed and does not fail `check`, and answering it is `server.added`, which `review`
+pins in place of the agreement. `nulladrift login` and `logout` take the server's key
+(`nulladrift login 'plugin:linear@acme-tools › linear'`) and store a token for its address, which
+is what `check` looks one up by. A `${VAR}` is filled from the environment, as CI sets it. A
+credential profile (§13) is named by the server's key too,
 `"credentials": { "plugin:linear@acme-tools › linear": { "admin": { "LINEAR_TOKEN": "LINEAR_ADMIN_TOKEN" } } }`,
 pinned as `plugin:linear@acme-tools › linear#admin`, and read only when the server it reads again
 is started. A Claude Code plugin's install-time settings, `${user_config.KEY}`, are filled from the
@@ -1019,7 +1024,10 @@ as any server's entry, with one more field:
 - **A server that was not measured** (no Docker, `CI` set, `--no-sandbox`, a command neither image
   has, an exit or a timeout) is said in `pluginCodeServers[].sandbox` as `"not-measured"`, with why.
   It never changes the exit code: its code is still pinned by the plugin's files. A listing read
-  only in part is not pinned either, so that a measurement never makes an audit incomplete.
+  only in part is not pinned either, so that a measurement never makes an audit incomplete. So no
+  agreement in `unaudited` is written for such a server, or needed; one written by hand starts
+  nothing, since `check` never starts plugin code, and is reported as an agreement for a server
+  nothing starts (`server.removed`) until `review` drops it.
 - **`policy export`** leaves the server out of every allowlist: its command runs a file whose
   folder differs on every machine.
 

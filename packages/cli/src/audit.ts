@@ -14,7 +14,7 @@ import type { ConfiguredServer } from "./config/types";
 import { withCodeSignals, type PluginCodeServer } from "./plugins/code";
 import { isMcpServer, isPlugin, isPluginServerKey, LOCKFILE_VERSION, lockfileVersionFor, PLUGIN_KEY_PREFIX, pluginOfServerKey, profileKey } from "./lock/types";
 import { capturePlugins, type PluginCaptureOptions } from "./plugins/capture";
-import { planPluginServers, pluginsWithServers } from "./plugins/servers";
+import { planPluginServers, pluginsWithServers, sameAgreedTransport } from "./plugins/servers";
 import { measureInPlugin, type SandboxSetting } from "./plugins/measure";
 import type { PluginDiscovery } from "./plugins/settings";
 import { captureSurface } from "./mcp/capture";
@@ -60,9 +60,10 @@ export interface CaptureOptions {
   /**
    * Which of the MCP servers a pinned plugin brings are started (`plugins/servers.ts`).
    *
-   * - `approved`, the default and `check`'s: one the lock pins, read from plugin files that hash as
-   *   the lock's pin of the plugin does. Any other is read, not started, and not audited, so a
-   *   plugin update cannot run a new command in CI before a person has read it.
+   * - `approved`, the default and `check`'s: one the lock pins, or agrees in `unaudited` to leave
+   *   unaudited as it is reached now, read from plugin files that hash as the lock's pin of the
+   *   plugin does. Any other is read, not started, and not audited, so a plugin update cannot run a
+   *   new command in CI before a person has read it.
    * - `all`: `init` and `review`, which a person runs.
    * - `control-plane`: `push`, which reads no lock. One whose plugin's definition files hash as the
    *   pin a person stood behind in the control plane (`pluginPins`), else read, not started, and
@@ -641,9 +642,8 @@ function acknowledged(committed: Lockfile, name: string, now: LockedUnaudited): 
     const agreedPlugin = own(committed.unaudited, name)?.plugin;
     return agreedPlugin !== undefined && stableKey(agreedPlugin) === stableKey(now.plugin);
   }
-  const agreed = own(committed.unaudited, name)?.transport;
   // Against what the agreement would hold today: an older lock can hold a credential this release leaves out.
-  return agreed !== undefined && now.transport !== undefined && stableKey(redactTransport(agreed)) === stableKey(now.transport);
+  return sameAgreedTransport(own(committed.unaudited, name)?.transport, now.transport);
 }
 
 /**
