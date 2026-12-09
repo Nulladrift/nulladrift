@@ -139,8 +139,8 @@ const TOOLS = [
 
 describe.skipIf(!DOCKER)("the sandbox, on Docker", () => {
   beforeAll(async () => {
-    // Pulled once, by digest, before the tests time anything.
-    const sandbox = new DockerSandbox({ env: DOCKER_ENV });
+    // Pulled once, by digest, before the tests time anything. An owner of its own: HOME is still this machine's here.
+    const sandbox = new DockerSandbox({ env: DOCKER_ENV, owner: "00000000-0000-4000-8000-000000000000" });
     expect(await sandbox.ready(["node", "bun"])).toBeUndefined();
     await sandbox.dispose();
   }, 600_000);
