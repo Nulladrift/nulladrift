@@ -100,10 +100,10 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
   `roo-code`, `kiro`, `amazon-q`, `cline`, `devin` and `antigravity` as well as the six clients CLI
   0.20.1 knows, `generic` and `manual`. A reader takes any name there, and reads one it does not
   know as `generic`, so a lock a later version writes stays readable. That is what CLI 0.21.0 and
-  later do; 0.20.1, and the GitHub Action pinned to it, refuse a lock that names any of them. CLIs
-  0.21.0 to 0.23.0 wrote a server from the first eight, `zed` to `devin`, as `generic`, with `file`
-  saying whose config it came from; a lock they wrote keeps `generic` for such a server until it is
-  pinned again, which is not drift, since `source` is outside the digest.
+  later do; 0.20.1, and the GitHub Action pinned to it, refuse a lock that names one of the nine.
+  CLIs 0.21.0 to 0.23.0 wrote a server from the first eight, `zed` to `devin`, as `generic`, with
+  `file` saying whose config it came from; a lock they wrote keeps `generic` for such a server
+  until it is pinned again, which is not drift, since `source` is outside the digest.
 - **Skill and instruction files committed in the repository.** `AGENTS.md`, `CLAUDE.md`, and the
   project's `.claude/skills/`, `.agents/skills/`, `.github/skills/`, `.claude/commands/`,
   `.claude/agents/` and `.github/agents/` change only through a pull request, which is reviewed,
