@@ -590,7 +590,7 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
   const payload = JSON.stringify(body);
   const digest = createHash("sha256").update(payload).digest("hex");
   const [build, reading] = await Promise.all([
-    acquireBuildToken(),
+    acquireBuildToken({ apiUrl }),
     acquireReadingToken(readingAudience(readingAudienceBase(apiUrl), digest)),
   ]);
   const sendable = (candidate: string | undefined, what: string): string | undefined => {

@@ -99,7 +99,7 @@ afterEach(async () => {
 });
 
 function options(sandbox?: SandboxSetting, format: CommonOptions["format"] = "human"): CommonOptions {
-  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 20_000, allowUnreachable: false, format, provenance: false, ...(sandbox ? { sandbox } : {}) };
+  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 20_000, startServers: true, allowUnreachable: false, format, provenance: false, ...(sandbox ? { sandbox } : {}) };
 }
 
 async function marketplace(server: Record<string, unknown>, files: Record<string, string>): Promise<void> {

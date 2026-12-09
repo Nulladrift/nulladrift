@@ -30,6 +30,15 @@ import { readCheckReport } from "../src/report/read";
 import { renderSarifReport } from "../src/report/sarif";
 import type { AuditReport, FloatingServer } from "../src/report/types";
 
+/*
+ * An image's registry is reached through the address guard (`addressGuardedFetch`), which does not
+ * go through the global `fetch` these tests stub. Here it does, so that no lookup leaves the machine.
+ */
+vi.mock("../src/plugins/http", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/plugins/http")>();
+  return { ...actual, addressGuardedFetch: () => ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => globalThis.fetch(input, init)) as typeof fetch };
+});
+
 const ROOT = "/work/project";
 const DIGEST = `sha256:${"d".repeat(64)}`;
 const run = (command: string, ...args: string[]): ConfiguredStdio => ({ type: "stdio", command, args, env: {} });
@@ -293,7 +302,7 @@ describe("init, check and push", () => {
   }
 
   function options(root: string, overrides: Partial<CommonOptions> = {}): CommonOptions {
-    return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, allowUnreachable: false, format: "human", provenance: true, ...overrides };
+    return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, startServers: true, allowUnreachable: false, format: "human", provenance: true, ...overrides };
   }
 
   /** Everything written to stdout and stderr while `body` runs, with no home directory to read config from. */

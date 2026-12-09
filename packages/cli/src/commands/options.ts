@@ -43,4 +43,9 @@ export interface CommonOptions {
   noSandbox?: boolean;
   /** For tests: the sandbox `init` and `review` use, or why there is none, in place of deciding. */
   sandbox?: SandboxSetting;
+  /**
+   * `--start-servers`: `init` and `review` start the servers `mcp.lock` does not pin as they start
+   * now without asking, which is how they run with no terminal. The commands are shown either way.
+   */
+  startServers?: boolean;
 }

@@ -5,13 +5,14 @@
  * itself is tested as a real process, because the property that matters -- the server gets the
  * client's own stdin and stdout, its exit code, and its signals -- only exists between processes.
  */
-import { spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { spawn, spawnSync } from "node:child_process";
+import { constants as fsConstants } from "node:fs";
+import { chmod, mkdir, mkdtemp, open, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { inspectLaunch, serverEnvironment, type InspectOptions } from "../src/commands/run";
+import { appendLog, inspectLaunch, serverEnvironment, type InspectOptions } from "../src/commands/run";
 import { writeLockfile } from "../src/lock/io";
 import { referenceOf, resolveReference } from "../src/lock/provenance";
 import type { LockedMcpServer, Lockfile } from "../src/lock/types";
@@ -274,6 +275,38 @@ describe("the launch", () => {
     await run.done;
     expect(await readFile(join(root, "bashrc"), "utf8")).toBe("# mine\n");
   }, 30_000);
+
+  it.skipIf(process.platform === "win32")("does not append to a log that other users can write, and says why", async () => {
+    await writeFile(join(root, "server.mjs"), `${SERVER_JS}process.stdin.on("end", () => process.exit(0));\n`);
+    await lockFor("local", "node", ["server.mjs"]);
+    // As another account could leave it in a shared folder: there first, and writable by anyone.
+    await writeFile(join(root, "run.log"), "");
+    await chmod(join(root, "run.log"), 0o666);
+    const run = cli(["run", "--server", "local", "--cwd", root, "--lock", "mcp.lock", "--log", join(root, "run.log"), "--", "node", "server.mjs"]);
+    run.child.stdin.end();
+    const { code, stderr } = await run.done;
+    expect(code).toBe(0);
+    expect(await readFile(join(root, "run.log"), "utf8")).toBe("");
+    expect(stderr).toMatch(/could not write the log: .*run\.log can be written by other users/);
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")("refuses a FIFO at the log's path at once, whether or not anything reads it", async () => {
+    const fifo = join(root, "run.log");
+    expect(spawnSync("mkfifo", [fifo]).status).toBe(0);
+    // Nothing reads it: opening it to write would wait for a reader for ever.
+    await expect(appendLog(fifo, "{}\n")).rejects.toThrow(/run\.log is not a regular file/);
+    // Something reads it: still not a file to keep a log in.
+    const reader = await open(fifo, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK);
+    try {
+      await expect(appendLog(fifo, "{}\n")).rejects.toThrow(/run\.log is not a regular file/);
+    } finally {
+      await reader.close();
+    }
+    // A log of the person's own is still appended to.
+    await appendLog(join(root, "own.log"), "{}\n");
+    await appendLog(join(root, "own.log"), "{}\n");
+    expect(await readFile(join(root, "own.log"), "utf8")).toBe("{}\n{}\n");
+  }, 10_000);
 
   it.skipIf(process.platform === "win32")("starts the real launcher, not one npm put first on PATH from the project", async () => {
     await writeFile(join(root, "server.mjs"), `${SERVER_JS}process.stdin.on("end", () => process.exit(3));\n`);

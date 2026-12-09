@@ -57,7 +57,7 @@ async function configure(servers: Record<string, unknown>): Promise<void> {
 }
 
 function options(format: CommonOptions["format"] = "human"): CommonOptions {
-  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, allowUnreachable: false, format };
+  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, startServers: true, allowUnreachable: false, format };
 }
 
 /** Runs a command with stdout and stderr captured, so a credential printed anywhere can be found. */

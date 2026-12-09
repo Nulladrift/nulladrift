@@ -28,6 +28,7 @@ import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { type Document, isAlias, isMap, isScalar, isSeq, type Node, parseDocument, Scalar } from "yaml";
 import { readRegularFile } from "../lock/files";
+import { caseLocator, severalReason } from "../lib/case-paths";
 
 /** The folders, relative to the repository root, that Codex reads a repository's skills from. */
 export const CODEX_SKILL_ROOTS: readonly string[] = [".agents/skills", ".codex/skills"];
@@ -80,10 +81,23 @@ export async function codexSkillMetadataFiles(projectRoot: string, limits: Codex
     return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path));
   };
   const result: SkillMetadataRead = { files: [], searched: [], problems: [] };
+  /*
+   * Codex opens a skills folder, and a skill's `agents/openai.yaml`, by joining their names, so on
+   * macOS or Windows it finds them whatever their case; each is matched that way here
+   * (`lib/case-paths.ts`). `SKILL.md` is found by comparing the names a folder lists, so its case
+   * matters everywhere, as it does here.
+   */
+  const locate = caseLocator();
 
   for (const skills of CODEX_SKILL_ROOTS) {
-    const start = join(projectRoot, ...skills.split("/"));
-    result.searched.push(join(start, "**", "agents", "openai.yaml"));
+    const written = join(projectRoot, ...skills.split("/"));
+    result.searched.push(join(written, "**", "agents", "openai.yaml"));
+    const found = await locate(projectRoot, skills);
+    if (found.found === "several") {
+      result.problems.push({ file: skills, reason: severalReason(found.paths, projectRoot) });
+      continue;
+    }
+    const start = found.found === "one" ? found.path : written;
     const real = await realpath(start).catch(() => undefined);
     if (real === undefined || !(await stat(real).then((found) => found.isDirectory(), () => false))) continue;
     if (!inside(real)) {
@@ -128,7 +142,11 @@ export async function codexSkillMetadataFiles(projectRoot: string, limits: Codex
           if (visited.has(target)) continue;
           visited.add(target);
         } else {
-          if (link.isFile() && name === "SKILL.md") result.files.push(join(path, "agents", "openai.yaml"));
+          if (link.isFile() && name === "SKILL.md") {
+            const metadata = await locate(path, "agents/openai.yaml");
+            if (metadata.found === "several") result.problems.push({ file: inProject(projectRoot, join(path, "agents", "openai.yaml")), reason: severalReason(metadata.paths, projectRoot) });
+            else result.files.push(metadata.found === "one" ? metadata.path : join(path, "agents", "openai.yaml"));
+          }
           continue;
         }
         directories += 1;

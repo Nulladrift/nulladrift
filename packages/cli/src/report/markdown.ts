@@ -68,6 +68,13 @@ function plain(text: string): string {
     .trim();
 }
 
+/*
+ * Server text in a code span in a table cell. `|` is escaped and a backslash is not, on purpose: a
+ * table row reads `\|` as a pipe that does not end the cell, inside a code span too, and gives a
+ * backslash no other meaning there, while the code span shows any other backslash as written. So
+ * `a\|b` from a server is written `a\\|b`, stays in its cell, and shows as `a\|b` (checked against
+ * GitHub's renderer). Escaping backslashes as well would show each one doubled.
+ */
 function code(text: string): string {
   const body = visibleControls(text, { multiline: true }).replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
   const longest = Math.max(0, ...(body.match(/`+/g) ?? []).map((run) => run.length));

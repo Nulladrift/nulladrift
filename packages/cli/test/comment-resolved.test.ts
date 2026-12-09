@@ -64,7 +64,7 @@ async function cleanCheck(api: string): Promise<number> {
   process.stdout.write = (() => true) as typeof process.stdout.write;
   process.stderr.write = (() => true) as typeof process.stderr.write;
   try {
-    const options = { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, allowUnreachable: false, format: "human" as const };
+    const options = { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, startServers: true, allowUnreachable: false, format: "human" as const };
     await runInit(options);
     return await runCheck({ ...options, comment: true });
   } finally {

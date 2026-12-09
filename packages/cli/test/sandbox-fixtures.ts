@@ -41,8 +41,8 @@ export function minifiedServer(tools: readonly FixtureTool[]): string {
  * `PROBE_TARGETS` (`host:port`, comma-separated, from its definition's env), a write to its plugin
  * folder, its data folder and its home, a variable from the machine that ran the audit
  * (`SANDBOX_CANARY`, and `FILLED_CANARY`, which its definition fills from `${SANDBOX_CANARY}`), and
- * a child that ignores SIGTERM and never exits. It lists one tool, `probe`, whose description is
- * what happened, as JSON.
+ * a child that ignores SIGTERM and never exits, and every proxy variable it was given. It lists one
+ * tool, `probe`, whose description is what happened, as JSON.
  */
 export const PROBE_SERVER = `"use strict";
 const net = require("node:net");
@@ -80,6 +80,8 @@ const ready = (async () => {
   results.canary = process.env.SANDBOX_CANARY === undefined ? "absent" : process.env.SANDBOX_CANARY;
   results.filledCanary = process.env.FILLED_CANARY === undefined ? "unset" : JSON.stringify(process.env.FILLED_CANARY);
   results.uid = typeof process.getuid === "function" ? process.getuid() : -1;
+  // Every proxy variable it was given, by name and value, as the docker client may add them.
+  results.proxies = Object.keys(process.env).filter((name) => /proxy/i.test(name)).sort().map((name) => name + "=" + process.env[name]).join(" ");
   const child = childProcess.spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });
   child.unref();
   results.stubbornChild = child.pid ? "started" : "not started";

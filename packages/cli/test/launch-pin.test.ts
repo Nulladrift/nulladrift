@@ -61,7 +61,7 @@ async function fakeLauncher(root: string, name: string): Promise<string> {
 }
 
 function options(root: string, overrides: Partial<CommonOptions> = {}): CommonOptions {
-  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, allowUnreachable: false, format: "human", provenance: false, ...overrides };
+  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, startServers: true, allowUnreachable: false, format: "human", provenance: false, ...overrides };
 }
 
 async function run<T>(root: string, body: () => Promise<T>): Promise<{ result: T; output: string }> {

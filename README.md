@@ -84,6 +84,11 @@ npx nulladrift init      # discover servers, fetch capabilities, write mcp.lock
 git add mcp.lock && git commit -m "pin MCP capabilities"
 ```
 
+`init` reads a stdio server by starting it, so it runs the commands your configs name, as you,
+with your files and credentials. It lists each one first, as written (credentials left out), and
+asks before it starts any; with no terminal it starts nothing and says so, unless you pass
+`--start-servers`, which starts them without asking and still lists them.
+
 Then check every pull request against it in CI, with [the GitHub Action](#in-cicd-the-github-action)
 or as under [Other CI systems](#other-ci-systems). Both install nulladrift outside the checkout, so
 a pull request cannot swap in a copy of its own. `check` exits 0 clean, 1 drift, 2 when it could
@@ -101,13 +106,24 @@ filled as written.
 `check` also starts the MCP servers that the plugins your settings enable bring, and pins their
 tools, but only a definition `mcp.lock` already approved: one a plugin update changed is reported
 and not started until somebody runs `review`, and one that runs the plugin's own code is never
-started (see [Plugins from outside the repository](#plugins-from-outside-the-repository)).
+started by `check` (see [Plugins from outside the
+repository](#plugins-from-outside-the-repository)). `init` and `review`, run by a person at a
+terminal, can start that one in a Docker container with no network to pin its tools (see [A
+plugin's own servers, in a sandbox](#a-plugins-own-servers-in-a-sandbox)).
 
 When it fails, see what moved and decide:
 
 ```bash
 npx nulladrift review    # show each change, accept into the lock interactively
 ```
+
+`review` starts a server without asking only when `mcp.lock` already pins it as it starts now: the
+same command, arguments, environment names and folder, the same launch record, and the same
+release or file. Anything else, a command a pull request added or changed, a script it rewrote, or
+a plugin's server whose definition changed upstream, is listed and asked about first, so running
+`review` on a branch does not run the branch's commands before you have seen them. With no terminal
+it refuses before starting anything, unless `--accept-all` is given, and even then starts nothing
+the lock does not pin unless `--start-servers` is given too.
 
 `init` refuses to run over an existing `mcp.lock`. Re-pinning accepts every pending change
 without showing you one, which is the thing `review` exists to prevent; `nulladrift init --force`
@@ -168,6 +184,18 @@ the GitHub Action pinned to it, and control planes up to 0.6.3 refuse them. A co
 does not know `"antigravity"` yet keeps such a server as `generic`, with the file it came from.
 JetBrains AI Assistant keeps its servers in IDE settings, with no file to read. For any other
 client, name its JSON file with `--config <file>`.
+
+A file in the project is found the way a client on macOS or Windows finds it, where the filesystem
+ignores case: `.Cursor/mcp.json` is the file Cursor opens there, so it is read, and named as it is
+committed, on every filesystem, Linux CI's included. Two names for one file that differ only in
+case cannot both be checked out on macOS or Windows, and which one a checkout keeps is not the
+repository's to say, so neither is read and the audit is incomplete (exit 2) until one is gone. The
+same holds for the plugin settings below, Codex's and Devin's files, the agent and skill folders, and
+a local plugin's path. A config file in the project, and `mcp.lock`, is read only if it is a regular
+file (a config file of at most 1 MB), and a symbolic link only while it stays in the project: one
+that leads out is reported and not read. A file named with `--config`, or a lock with `--lock`, is
+read where it is. When a JSON file does not parse, the reason gives a line and column and never
+quotes the file.
 
 Antigravity's CLI, IDE and desktop app all read its two files, and its CLI takes comments and
 trailing commas in them; a remote server's address is `serverUrl` (or `url`), always Streamable
@@ -316,7 +344,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.27.0
+      - uses: Nulladrift/nulladrift@v0.28.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -330,7 +358,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.27.0
+      - uses: Nulladrift/nulladrift@v0.28.0
         with:
           args: --comment
         env:
@@ -341,7 +369,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.27.0
+      - uses: Nulladrift/nulladrift@v0.28.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -350,10 +378,10 @@ add `id-token: write` to the permissions so the reading is signed by the build t
 
 | Input | Default | What it does |
 | --- | --- | --- |
-| `command` | `check` | `check` or `push`. From 0.20.0 also `comment` or `issue`, which deliver a report an earlier step wrote and start no server. |
+| `command` | `check` | `check` or `push`. From 0.20.0 also `comment` or `issue`, which deliver a report `check` wrote and start no server. Run them in a job of their own. |
 | `args` | none | More arguments for the command, split on spaces and line breaks: `--comment`, `--allow-unreachable`, `--timeout 60000`. Quotes are not read. |
 | `sarif` | none | For `check`, from 0.14.0: write a SARIF 2.1.0 report to this path in place of the readable output. |
-| `report` | none | For `check`, from 0.20.0: write the `--json` report to this path in place of the readable output, for a later `comment` or `issue` step. |
+| `report` | none | For `check`, from 0.20.0: write the `--json` report to this path in place of the readable output, for `comment` or `issue` in a later job. |
 | `working-directory` | `.` | Where `mcp.lock` and the MCP configs are. |
 | `version` | the action's release | The nulladrift version to run from npm. |
 | `node-version` | the runner's, or 22 | Node.js to run it on. Setting it always sets that version up. |
@@ -387,7 +415,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.27.0
+      - uses: Nulladrift/nulladrift@v0.28.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif
@@ -402,27 +430,71 @@ The log then lists one line per finding in place of the readable report. On a pr
 code scanning needs GitHub Code Security. With 0.13.0, write the report yourself:
 `npx nulladrift@0.13.0 check --sarif > nulladrift.sarif`.
 
-### Comment from a step that starts no server
+### Comment from a job that starts no server
 
 `check --comment` needs a token that can write to the pull request, in the same process that
 starts every stdio server the pull request configures. A server cannot name the token in its
-config, but it can read its parent's environment as any process of the same user can. On a
-pull request from a fork, audit in one step and post in another:
+config, but it can read its parent's environment as any process of the same user can. So audit
+in one job, with no write token, and post from another, which starts nothing and is handed the
+report as an artifact:
 
-```sh
-"$nulladrift" check --json > nulladrift-report.json     # no write token in this step
-"$nulladrift" comment --report nulladrift-report.json   # the token, and no servers
+```yaml
+name: mcp
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.check.outputs.report-file }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: Nulladrift/nulladrift@v0.28.0
+        id: check
+        with:
+          report: nulladrift-report.json
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
+        with:
+          name: nulladrift-report
+          path: nulladrift-report.json
+  comment:
+    needs: check
+    if: ${{ !cancelled() && needs.check.outputs.report != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: nulladrift-report
+      - uses: Nulladrift/nulladrift@v0.28.0
+        with:
+          command: comment
+          args: --report nulladrift-report.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
 `comment` (0.19.0 and later) reads the report strictly, refuses anything `check --json` would not
-write, and starts nothing. The verdict is still `check`'s exit code. `$nulladrift` is a copy
-installed outside the checkout, as below.
+write, and starts nothing. The verdict is still `check`'s exit code, which fails the `check` job.
+GitHub gives a pull request from a fork a read-only token whatever the job asks for, so there
+the comment job cannot post. In another CI, run `"$nulladrift" comment --report
+nulladrift-report.json` in a job of its own the same way, where `$nulladrift` is a copy installed
+outside the checkout, as below.
 
-Two steps keep the token out of the servers' environment, not off their machine. `check` ends
-each server with every process in its process group, but a process that leaves the group with
-`setsid` keeps running after `check`, and in the same job it can read the next step's environment
-or rewrite the report before `comment` reads it. The strong form posts from a separate job on a
-fresh runner, handed the report as an artifact, as in the scheduled example below.
+A second step in the same job is not a second job. The servers `check` starts run as the job's
+user on the job's machine, and what they do there reaches the steps after it: a process that
+leaves its process group with `setsid` keeps running after `check`, and a server can append to the
+files the runner reads between steps (`GITHUB_PATH`, `GITHUB_ENV`), which change what every later
+step runs. Either way the next step's token, and the report it reads, are within reach. A job of
+its own on a fresh runner (GitHub-hosted runners are; a reused self-hosted runner is not) is not.
 
 ### Catch a server that changes between pull requests
 
@@ -442,43 +514,6 @@ on:
 permissions:
   contents: read
 jobs:
-  drift:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.27.0
-        id: check
-        with:
-          report: nulladrift-report.json
-      - uses: Nulladrift/nulladrift@v0.27.0
-        if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
-        with:
-          command: issue
-          args: --report nulladrift-report.json
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-```
-
-The two steps are separate on purpose. The change this catches is a server that changed under you,
-and `check` is what starts that server. If `check` had a token that can write issues, the server
-could read it from its parent's environment and close the issue about itself. So the first step
-audits with no token, and the second posts the issue and starts nothing. The scheduled run still
-fails on drift, as `check` exits.
-
-Two steps still share a machine. `check` ends each server with every process in its process
-group, but a process that leaves the group with `setsid` survives it, and in the same job it can
-rewrite the report before `issue` reads it, or read the token from the `issue` step's environment.
-In an audit, one rewrote a drifted report as clean and `issue` closed the issue. The strong form
-runs `issue` in a job of its own, which on a GitHub-hosted runner is a fresh machine, handed the
-report as an artifact (a self-hosted runner that is reused is not fresh):
-
-```yaml
-jobs:
   check:
     runs-on: ubuntu-latest
     permissions:
@@ -489,7 +524,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.27.0
+      - uses: Nulladrift/nulladrift@v0.28.0
         id: check
         with:
           report: nulladrift-report.json
@@ -509,13 +544,25 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: nulladrift-report
-      - uses: Nulladrift/nulladrift@v0.27.0
+      - uses: Nulladrift/nulladrift@v0.28.0
         with:
           command: issue
           args: --report nulladrift-report.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
+
+The two jobs are separate on purpose. The change this catches is a server that changed under you,
+and `check` is what starts that server. If the job that ran it held a token that can write issues,
+the server could take it and close the issue about itself. So `check` audits in a job with no
+token, and `issue` posts from a job of its own, on a fresh runner, that starts nothing and is
+handed the report as an artifact. The scheduled run still fails on drift, as `check` exits.
+
+Two steps of one job would not do. A server's process that leaves its process group with `setsid`
+outlives `check`, and a server can append to the files the runner reads between steps
+(`GITHUB_PATH`, `GITHUB_ENV`) to change what every later step runs, so the `issue` step's token and
+the report it reads are within reach: a process left running can rewrite a drifted report as
+clean, and `issue` then closes the issue. A self-hosted runner that is reused is not fresh either.
 
 - **One issue per branch and lockfile.** A monorepo with several locks keeps one issue for each,
   and a clean run on a feature branch never closes the default branch's issue.
@@ -539,7 +586,7 @@ nulladrift-drift:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.27.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.28.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" check --json > nulladrift-report.json'
   artifacts:
     when: always
@@ -555,7 +602,7 @@ nulladrift-issue:
     action: prepare
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.27.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.28.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" issue --report nulladrift-report.json'
 ```
 
@@ -585,7 +632,7 @@ nulladrift:
   script:
     # From registry.npmjs.org into a fresh directory, with no .npmrc and no install scripts
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.27.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.28.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - nulladrift="$tool/node_modules/.bin/nulladrift"
     - '"$nulladrift" check --code-quality > gl-code-quality.json || status=$?'
     - '"$nulladrift" check --junit > nulladrift.xml || true'
@@ -621,6 +668,7 @@ mcp.lock                         @acme/mcp-approvers
 # Skills and instructions committed here, the settings that enable plugins, and other outside content
 /.claude/skills/                 @acme/mcp-approvers
 /.agents/skills/                 @acme/mcp-approvers
+/.codex/skills/                  @acme/mcp-approvers
 /.github/skills/                 @acme/mcp-approvers
 /.claude/commands/               @acme/mcp-approvers
 /.claude/agents/                 @acme/mcp-approvers
@@ -646,20 +694,21 @@ CLAUDE.md                        @acme/mcp-approvers
 Then turn on "Require review from Code Owners" in the branch's ruleset or protection rule. A bare
 `mcp.lock` matches every lockfile in the repository, so a monorepo needs one line. Skills and
 instruction files in the repository are not pinned: a reviewed pull request already covers them,
-and these lines make sure the right person reviews it. The settings files, and the folders a
-repository's own plugin marketplace is kept in (`.agents/plugins/`, `.claude-plugin/` and
-`.cursor-plugin/`, which Codex reads), are listed because enabling a plugin from outside the
-repository is a one-line edit to them. The dev container
-configs, Gemini CLI's agent files and `skills-lock.json` are listed for the same reason: a line in
-any of them changes what reaches the agent from outside the repository (see
+and these lines make sure the right person reviews it. Codex reads skills from `.codex/skills/` as
+well as `.agents/skills/`, and the MCP servers a skill in either asks for are pinned in `mcp.lock`
+like a configured server's. The settings files, and the folders a repository's own plugin
+marketplace is kept in (`.agents/plugins/`, `.claude-plugin/` and `.cursor-plugin/`, which Codex
+reads), are listed because enabling a plugin from outside the repository is a one-line edit to
+them. The dev container configs, Gemini CLI's agent files and `skills-lock.json` are listed for the
+same reason: a line in any of them changes what reaches the agent from outside the repository (see
 [plugins from outside the repository](#plugins-from-outside-the-repository)). The last two lines
 matter: without them, a pull request could change who reviews the lock, or stop the check from
 running.
 
-`check` still reads those skill and instruction files for passages addressed to the model, as
-information, and lists what it finds beside the verdict (see
-[what a failing check looks like](#what-a-failing-check-looks-like)). It never fails a build on
-them; the reviewer these lines name decides.
+`check` still reads the skill and instruction files named under
+[what a failing check looks like](#what-a-failing-check-looks-like) for passages addressed to the
+model, as information, and lists what it finds beside the verdict. It never fails a build on them;
+the reviewer these lines name decides.
 
 | Host | Same thing |
 | --- | --- |
@@ -802,7 +851,7 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "--prefix=/", "nulladrift@0.27.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+  "args": ["-y", "--prefix=/", "nulladrift@0.28.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
@@ -811,14 +860,14 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 in the project the client starts it in, where a copy committed to `node_modules` or a registry the
 project's `.npmrc` names would otherwise run in nulladrift's place.
 
-It starts the server at once with the client's own stdin and stdout, so nothing of the protocol
-passes through it, and it exits with the server's code. The server gets the client's environment,
-less what npm added to it: no `node_modules/.bin` on PATH, and none of npm's `npm_*` variables
-unless the lock records them. While the server runs it compares the command, the artifact behind it
-(against the registry your own `~/.npmrc` names, never one the server's environment or the project
-picks), and any variable that loads code (`NODE_OPTIONS`, `LD_PRELOAD`, `DYLD_*`, `PYTHONPATH`) or
-chooses a registry (`npm_config_registry`, `UV_INDEX_URL`, `PIP_INDEX_URL`) with the lock, and
-writes what differs to stderr, which the client keeps in its MCP logs:
+By default it starts the server at once with the client's own stdin and stdout, so nothing of the
+protocol passes through it, and it exits with the server's code. The server gets the client's
+environment, less what npm added to it: no `node_modules/.bin` on PATH, and none of npm's `npm_*`
+variables unless the lock records them. While the server runs it compares the command, the artifact
+behind it (against the registry your own `~/.npmrc` names, never one the server's environment or
+the project picks), and any variable that loads code (`NODE_OPTIONS`, `LD_PRELOAD`, `DYLD_*`,
+`PYTHONPATH`) or chooses a registry (`npm_config_registry`, `UV_INDEX_URL`, `PIP_INDEX_URL`) with
+the lock, and writes what differs to stderr, which the client keeps in its MCP logs:
 
 ```
 nulladrift run: memory differs from mcp.lock (observe only: it was started anyway)
@@ -858,7 +907,8 @@ nulladrift run: memory was not started: it differs from mcp.lock (--enforce)
 What it cannot check is refused as well: a lock it cannot read, a package registry that does not
 answer, a lock that pins no package for the command, and a server the lock agreed to leave
 unaudited, since the lock pins nothing that server lists. A refusal exits `1` when something
-differs or is not approved, and `2` when something could not be checked, before anything starts.
+differs or is not approved, and `2` when something could not be checked (`2` when both), before
+anything starts.
 `--no-provenance` skips the package check, as it does without `--enforce`. The check runs before
 the server starts, so the registry lookup is added to its start; `--timeout` bounds it.
 
@@ -904,6 +954,15 @@ accepts each server with or without it. Remote servers are not filtered: a polic
 and nothing of `run` sits between a client and an HTTP server. Neither the arguments of a tool call
 nor the servers a plugin starts itself are inspected.
 
+`--enforce` filters what passes through `run`: the server's stdin and stdout. It is not a boundary
+against the server's own code. The server runs on the same machine, as the same user, as the client,
+and a process can reach another process of its own user without going through its stdout, or change
+the client's config, the lock, or any file that user can write. So `--enforce` holds an approved
+server to what the lock approves on the protocol; it does not contain a server whose code sets out
+to get around it. To contain one, run it in a sandbox (a container or a virtual machine with none of
+your files or credentials) or as a user of its own, and start that through `run --enforce`. See
+[SECURITY.md](SECURITY.md).
+
 ### Check an agent's tools as it receives them
 
 An agent you build yourself connects to MCP servers without a client's allowlist in front of it,
@@ -921,7 +980,10 @@ const memory = new MCPServerStdio({ name: "memory", fullCommand: "...", toolFilt
 ```
 
 `lock` is the parsed `mcp.lock`. Anything else that holds a `tools/list` result can call
-`checkTools(lock, server, listing)` from `@nulladrift/core`.
+`checkTools(lock, server, listing)` from `@nulladrift/core`. To decide item by item, as
+`run --enforce` does, `checkListing(lock, server, list, items)` says which tools, prompts, resources
+or resource templates of one page the lock approves, and `checkInstructions(lock, server, text)`
+whether the server's instructions are the pinned ones.
 
 Both adapters observe only: every tool goes through, and a changed or unpinned tool is reported to
 an `onDrift` callback, or as a `console.warn` line per change, in `check`'s words
@@ -1144,11 +1206,19 @@ repository. The digest covers `files` only, so a commit that moves while every f
 same is not drift. A git source is fetched shallow into a scratch repository and read blob by blob,
 never checked out: no hook runs, no submodule is fetched (one is pinned by the commit it points
 at, and reported), no LFS content is downloaded, and a symbolic link is hashed as the text of its
-target and never followed. npm sources are the registry's tarball for an exact version, checked
-against its `dist.integrity`; archives are checked against the `sha256` their entry gives. Text is
-hashed with CRLF read as LF. A token for a private repository comes from `GITHUB_TOKEN` or
-`GH_TOKEN` (github.com) or `GITLAB_TOKEN` (gitlab.com) and is sent only to that host; your own git
-credential helpers and SSH keys work as well. Nothing about a credential is written to the lock.
+target and never followed. An npm source is the registry's tarball for the version its entry
+names, checked against its `dist.integrity`; a dist-tag, or no version at all (npm's `latest`), is
+pinned at the version the tag points to when the lock is written, so a release under the tag is a
+change at the next `check`, until `review` takes it. Name an exact version to keep a plugin where
+it is. A tarball is read only as npm and Claude Code both read it: one with an entry they could
+take differently (an unusual header, name or kind of entry, links included) is not pinned, and the
+reason names the entry. Archives are checked against the `sha256` their entry gives. An npm
+tarball's `integrity`, or an archive's `sha256`, that is not the one pinned while every file
+hashes the same is `plugin.source.changed`. A git remote that answers with a redirect is not
+fetched: give the address it redirects to. Text is hashed with CRLF read as LF. A token for a
+private repository comes from `GITHUB_TOKEN` or `GH_TOKEN` (github.com) or `GITLAB_TOKEN`
+(gitlab.com) and is sent only to that host; your own git credential helpers and SSH keys work as
+well. Nothing about a credential is written to the lock.
 
 **How drift reads.** Each change names the file:
 
@@ -1161,17 +1231,19 @@ credential helpers and SSH keys work as well. Nothing about a credential is writ
 | --- | --- | --- |
 | `plugin.added` | medium | Enabled in settings, not in the lock |
 | `plugin.removed` | low | In the lock, no longer enabled |
-| `plugin.source.changed` | high | The marketplace or the plugin's source points somewhere else |
+| `plugin.source.changed` | high | The marketplace or the plugin's source points somewhere else, or its npm tarball or archive is not the one pinned though every file hashes the same |
 | `plugin.context.changed` | high | A file that reaches the model was added or changed: a skill, command, agent or output style |
-| `plugin.code.changed` | high | A file that runs or decides what runs was added or changed: a hook, an MCP or LSP definition, a manifest, a script, the marketplace entry, the code a plugin's own MCP server runs |
+| `plugin.code.changed` | high | A file that runs or decides what runs was added or changed: a hook, an MCP or LSP definition, a manifest, the marketplace entry, and anywhere in the plugin a file whose name says it runs or decides what is installed (`.js`, `.py`, `.sh`, `.wasm`, `package.json`, `requirements.txt`, a `Dockerfile`), such as the code a plugin's own MCP server runs |
 | `plugin.file.changed` | low | Any other file was added or changed, or any file was removed |
 
 A file's kind is decided by its path, by the rules of `pluginFileRole` in
 [`packages/core/src/plugins/paths.ts`](packages/core/src/plugins/paths.ts), which the control plane
-shares. Severity ranks; every kind fails `check`. When both commits are on GitHub, the change links
-the comparison; for npm it gives the `npm diff` command. Passages in a skill, command or agent that
-read as instructions to the model are shown at `init` and, when the file changes, at `check`, the
-way tool descriptions are. They never change the exit code.
+shares: a file whose name says it runs is code wherever it sits, and any other file is ranked by
+where it sits ([docs/lockfile.md](docs/lockfile.md#15-plugins) has the full list). Severity ranks;
+every kind fails `check`. When both commits are on GitHub, the change links the comparison; for npm
+it gives the `npm diff` command. Passages in a skill, command or agent that read as instructions to
+the model are shown at `init` and, when the file changes, at `check`, the way tool descriptions
+are. They never change the exit code.
 
 **What cannot be pinned.** A `command` source, which a client runs on every machine to produce the
 plugin, is never run here, and a marketplace or directory on a path outside the repository is on
@@ -1236,17 +1308,20 @@ scan of their descriptions.
   compressed.
 - **Not at a loopback, link-local or metadata address.** A plugin's server is at an address a third
   party chose, so it is held to the rules a plugin's own download is: `localhost`, `127.0.0.1`,
-  `169.254.169.254`, `metadata.google.internal`, `[::ffff:a9fe:a9fe]` and the like are refused as
-  written, and a name is refused when the connection's own lookup resolves it to one, so a name
-  cannot resolve one way for the check and another for the connection. Such a server is not
-  connected to, and is not audited (exit 2) until it is agreed to in `unaudited` by how it is
-  reached. A server your own config defines is not held to this: you chose its address.
-- **`check` starts one only as a person approved it**: pinned in `mcp.lock`, from plugin files that
-  hash exactly as the lock's pin of the plugin does. A plugin update that changes a server's
-  definition is `plugin.code.changed`, and the server is reported as `not started` (exit 2), so a
-  new command never runs in CI, with CI's secrets, before anybody has read it. `init` and `review`,
-  which a person runs, start it. An agreement in `unaudited` never covers a server that was not
-  started: approving it is the answer.
+  `169.254.169.254`, `metadata.google.internal`, `[fd20:ce::254]`, `168.63.129.16` and the like
+  are refused as written, an IPv6 address that carries an IPv4 one (`[::ffff:a9fe:a9fe]`, NAT64,
+  6to4) as the IPv4 address it carries, and a name is refused when the connection's own lookup
+  resolves it to one, so a name cannot resolve one way for the check and another for the
+  connection. Such a server is not connected to, and is not audited (exit 2) until it is agreed to
+  in `unaudited` by how it is reached. A server your own config defines is not held to this: you
+  chose its address. Private ranges (`10.0.0.0/8`, `192.168.0.0/16`, `fc00::/7`) are not refused,
+  as Claude Code does not refuse them; on a self-hosted runner, keep what they reach off its network.
+- **`check` starts one only as a person approved it**: pinned in `mcp.lock`, or agreed to in
+  `unaudited` as it is reached, from plugin files that hash exactly as the lock's pin of the plugin
+  does. A plugin update that changes a server's definition is `plugin.code.changed`, and the server
+  is reported as `not started` (exit 2), so a new command never runs in CI, with CI's secrets,
+  before anybody has read it. `init` and `review`, which a person runs, start it. An agreement in
+  `unaudited` never covers a server that was not started: approving it is the answer.
 - **Keyed under the plugin**: `plugin:linear@codex:openai-curated › linear`, with `source.plugin`
   naming the plugin. Drift reads as it does for any server:
 
@@ -1258,8 +1333,11 @@ scan of their descriptions.
   own, keyed with the first client that reads it so: `… › linear (copilot)`.
 - **A server that needs a sign-in, a token or a setting** is handled as a configured server is:
   `nulladrift login '<key>'`, CI variables or credential profiles named by its key, and otherwise
-  not audited (exit 2) unless agreed to in `unaudited`. A Claude Code plugin's install-time
-  settings, `${user_config.KEY}`, come from an environment variable the lock names, names only:
+  not audited (exit 2) unless agreed to in `unaudited`. Agreed to, it is started by `check` as
+  `init` started it, while its plugin's files are the ones the lock pins: one that refuses a
+  client with no credentials is reported as agreed and does not fail the audit. A Claude Code
+  plugin's install-time settings, `${user_config.KEY}`, come from an environment variable the lock
+  names, names only:
 
   ```json
   "policy": { "pluginUserConfig": { "plugin:alloydb@claude-plugins-official": { "project_id": "ALLOYDB_PROJECT" } } }
@@ -1296,9 +1374,11 @@ for byte.
 
 **Elsewhere.** `push` sends plugins, which control plane 0.8.0 or later records, and the servers
 they bring, which 0.10.0 or later records (see [the hosted control plane](#the-hosted-control-plane)). `policy export` writes
-plugins by the marketplace each comes from, with their servers. `run` and
-`policy.deniedCapabilities` apply to MCP servers, the servers plugins bring included, and not to a
-plugin's own files, which hold no tool to compare or classify.
+plugins by the marketplace each comes from, with their servers. `policy.deniedCapabilities`
+applies to MCP servers, the servers plugins bring included, and not to a plugin's own files, which
+hold no tool to compare or classify. `run` applies to a server a client's config starts through it:
+a plugin starts its own servers, which go through no wrapper, so `run --enforce` filters none of
+them, and a `--wrap` policy refuses a plugin's stdio server.
 
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:
@@ -1361,7 +1441,7 @@ shown with its old and new text, and the steering scan reads it. The text scan s
 | ---- | ------- |
 | `0`  | Every server and plugin matched the lock. |
 | `1`  | At least one server or plugin drifted. |
-| `2`  | The audit could not be completed: a server was unreachable or not started, a plugin could not be pinned, or the config or lockfile could not be read. |
+| `2`  | The audit could not be completed: a server was unreachable, or a plugin could not be pinned, and `mcp.lock` does not agree to leave it unaudited (below); a plugin's server was not started; a server's tools were read only in part; the config or lockfile could not be read; or `init` or `review` started nothing, because a server `mcp.lock` does not pin was not agreed to. |
 
 If one server drifts and another is unreachable, the exit code is `2`. An incomplete audit
 cannot claim that the drift it found is the only drift there is. Both appear in the output,
@@ -1375,7 +1455,9 @@ complete, or runs only on developers' machines), record that decision for that s
 reported as not audited and no longer fails the audit. One that is not on it, or is reached
 differently than when it went on, still fails (exit 2) and is reported as new drift, so a pull
 request cannot add a server that refuses the auditor and pass. A pinned server that does not
-answer is never covered by the list: that is an outage, not a decision. `--allow-unreachable`,
+answer is never covered by the list: that is an outage, not a decision. Nor is a plugin's server
+that `check` did not start because its definition changed since it was approved (see
+[Plugins from outside the repository](#plugins-from-outside-the-repository)). `--allow-unreachable`,
 or `policy.allowUnreachable` in the lock, downgrades every server that could not be audited to a
 warning, on the list or not; one that is not on it is still new drift.
 
@@ -1494,10 +1576,10 @@ under [Other CI systems](#other-ci-systems):
 nulladrift:
   id_tokens:
     NULLADRIFT_ID_TOKEN:
-      aud: nulladrift
+      aud: https://nulladrift.example.com # your control plane's address, as push is given it
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.27.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.28.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" push'
 ```
 
@@ -1507,7 +1589,7 @@ Buildkite and CircleCI are asked directly; Bitbucket Pipelines hands its token o
 |---|---|---|---|
 | Buildkite | `buildkite-agent oidc request-token`, for the audience it needs | Yes | `organization/pipeline` |
 | CircleCI | `circleci run oidc get`, for the audience it needs; a job re-run with SSH is refused | Yes | `github.com/owner/repository`, with the host, as CircleCI names it |
-| Bitbucket Pipelines | only when handed over: add `oidc: audiences: [nulladrift]` to the step and set `NULLADRIFT_ID_TOKEN: $BITBUCKET_STEP_OIDC_TOKEN`. Never sent unasked: its default audience is the workspace, which an AWS role trusts | No | `bitbucket/<repository UUID>` |
+| Bitbucket Pipelines | only when handed over: add `oidc: audiences: [https://nulladrift.example.com]`, your control plane's address, to the step and set `NULLADRIFT_ID_TOKEN: $BITBUCKET_STEP_OIDC_TOKEN`. Never sent unasked: its default audience is the workspace, which an AWS role trusts | No | `bitbucket/<repository UUID>` |
 
 These need control plane 0.5.0 or later, which accepts Buildkite's issuer by default. A CircleCI organization's issuer
 (`https://oidc.circleci.com/org/ORG_ID`) and a Bitbucket workspace's are named in its
@@ -1591,7 +1673,7 @@ What a report contains, in full:
   "schema": 2,
   "installId": "3f9c2a7e-...",
   "runId": "9f3c1b80-...",
-  "auditVersion": "0.1.0",
+  "auditVersion": "0.28.0",
   "context": "ci",
   "serverCount": 7,
   "driftedServerCount": 1,
@@ -1660,7 +1742,7 @@ where a flag does the same job the flag wins.
 | `NULLADRIFT_API_URL` | `push` | The control plane to push readings to. Same as `--api`. |
 | `NULLADRIFT_TOKEN` | `push`, `policy check --api` | The collector token issued in the dashboard. Same as `--token`. Keep it in a CI secret; `push` refuses an address with credentials in it. |
 | `NULLADRIFT_ID_TOKEN` | `push` | A CI identity token the pipeline minted for this job, which proves which build sent the reading. GitLab mints one into it with `id_tokens` (above); any CI that can mint an OpenID Connect token can set it. GitHub Actions, Buildkite and CircleCI need nothing here: `push` asks for one itself (on GitHub when the job has `id-token: write`). Bitbucket Pipelines hands its step token over in it (above). |
-| `NULLADRIFT_BUILD_AUDIENCE` | `push` | The audience `push` asks GitHub Actions, Buildkite or CircleCI to mint that token for. Defaults to `nulladrift`; change it only together with the control plane's setting of the same name. When set, it also takes the place of the control plane's address in the reading token's audience, which the control plane accepts because it is configured with the same value. Empty counts as unset, so `${{ vars.X }}` for an unset variable falls back to the default. |
+| `NULLADRIFT_BUILD_AUDIENCE` | `push` | The audience `push` asks GitHub Actions, Buildkite or CircleCI to mint that token for. Defaults to the control plane's origin (from `--api` or `NULLADRIFT_API_URL`), which control plane 0.14.1 and later expect; before 0.28.0 it was `nulladrift`, which they refuse unless their operator allows the shared audience. Change it only together with the control plane's setting of the same name. When set, it also takes the place of the control plane's address in the reading token's audience, which the control plane accepts because it is configured with the same value. Empty counts as unset, so `${{ vars.X }}` for an unset variable falls back to the default. |
 | `GITHUB_TOKEN` | `comment`, `check --comment`, `issue` | Lets `check` post its findings on the pull request under review, and `issue` keep the drift issue. In GitHub Actions pass `${{ secrets.GITHUB_TOKEN }}` to the step, with `pull-requests: write` for comments and `issues: write` for the issue. Without it, both post nothing and say so. |
 | `NULLADRIFT_GITLAB_TOKEN` | `comment`, `check --comment`, `issue` | A GitLab token with the `api` scope (a project access token, Reporter or above), for merge request comments and the drift issue from GitLab CI, or from CircleCI, Buildkite or Jenkins building a GitLab project. GitLab's own `CI_JOB_TOKEN` cannot write notes or issues. A self-managed instance is reached only when named in `NULLADRIFT_GITLAB_API_URL` (or by GitLab CI's own `CI_API_V4_URL`), never an address made from a repository URL. |
 | `NULLADRIFT_BITBUCKET_TOKEN` | `comment`, `check --comment` | A Bitbucket access token with `pullrequest:write`, for pull request comments from Bitbucket Pipelines, CircleCI, Buildkite or Jenkins. |
@@ -1681,7 +1763,7 @@ These are read, never required, and set by the CI provider rather than by you:
 
 | Variable | What it is used for |
 | --- | --- |
-| `CI` | Marks a reading as made in CI rather than locally, and keeps telemetry from asking a question nobody is there to answer. `CI=false` counts as unset. |
+| `CI` | Marks a reading as made in CI rather than locally, keeps telemetry from asking a question nobody is there to answer, and keeps `init` and `review` from starting a plugin's own server in the [sandbox](#a-plugins-own-servers-in-a-sandbox). `CI=false` counts as unset, and for the sandbox so do `CI=0` and an empty value. |
 | `GITHUB_REPOSITORY`, `CI_PROJECT_PATH`, `BITBUCKET_REPO_FULL_NAME`, `BUILD_REPOSITORY_NAME`, `CIRCLE_PROJECT_USERNAME` with `CIRCLE_PROJECT_REPONAME`, `BUILDKITE_REPO` | The project `push` reports under, unless `--project` names one. Outside CI it comes from the git remote (`origin`), in the same `owner/repo` shape, so a laptop and its pipeline report to one project. Only with no remote is it the directory's name, and `push` says so. |
 | `GITHUB_REF_NAME`, `CI_COMMIT_REF_NAME`, `BUILD_SOURCEBRANCH`, `BITBUCKET_BRANCH`, `BITBUCKET_TAG`, `CIRCLE_BRANCH`, `CIRCLE_TAG`, `BUILDKITE_BRANCH` | The branch or tag `push` reports, and the branch `issue` keeps an issue for, unless `--ref` names one. Outside CI, the checked-out branch. |
 | `GITHUB_SHA`, `CI_COMMIT_SHA`, `BUILD_SOURCEVERSION`, `BITBUCKET_COMMIT`, `CIRCLE_SHA1`, `BUILDKITE_COMMIT` | The commit `push` reports, unless `--commit` names one. Outside CI, `HEAD`. The repository is read from `.git` directly; `git` is never run. |

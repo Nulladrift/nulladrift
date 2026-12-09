@@ -18,7 +18,16 @@ these use it. Each installs nulladrift as the GitHub Action does:
 
 The Bitbucket pipe does this when its image is built, so the pipe fetches nothing at run time and
 a pipe tag is one release. The GitLab component checks `version` against `x.y.z` when it is
-included; the others refuse anything else before installing.
+included; the others refuse anything else before installing. nulladrift's own dependencies are
+bundled into the package, so each of these installs the tree its release was tested with.
+
+The GitLab component and the CircleCI orb hand `version` and `args` to their script as variables,
+never written into it, since both platforms fill parameters in as text before the shell reads the
+script. `args` is split on spaces with globbing off, and each argument may hold only letters,
+digits and `_ . / : = @ , + -`. Their default images are pinned by digest; pin yours the same way
+if you pass another. The Bitbucket pipe runs as the image's `node` user (uid 1000), not root: with
+`JUNIT: "true"` it needs a `test-results` folder in the clone it can write, so create one first
+(`mkdir -p test-results && chmod 777 test-results`) where the clone is root's.
 
 The Azure task also drops what the agent hands every task (`SECRET_*`, `ENDPOINT_AUTH_*`, which
 holds the pipeline's access token, `SECUREFILE_TICKET_*`, `VSTS_TASKVARIABLE_*` and `INPUT_*`) from
@@ -26,9 +35,10 @@ the environment of nulladrift and the servers it starts, since a stdio server ca
 process's environment. It runs node and npm directly, with no shell.
 
 A token for `--comment` is still in the process that starts the pull request's servers. On pull
-requests from forks, post from a separate step with `nulladrift comment --report`, or better a
-separate job on a fresh runner, since a process a server starts outside its process group can
-outlive `check` (see the main README and SECURITY.md).
+requests from forks, post with `nulladrift comment --report` from a separate job on a fresh
+runner. A later step in the same job is not separate: a server can leave a process running, or
+change what the next step runs through files the CI reads between steps (see the main README and
+SECURITY.md).
 
 None of them is published yet: each is to be run on its real CI first (see
 [Publishing](#publishing-needs-an-account-on-each-platform)).
@@ -65,14 +75,14 @@ None of them is published yet: each is to be run on its real CI first (see
 ## Publishing (needs an account on each platform)
 
 - **GitLab:** a project, for example `<group>/nulladrift`, holding `templates/check.yml` and a
-  README. Mark it as a CI/CD Catalog resource, and create a release tagged `0.27.0`.
+  README. Mark it as a CI/CD Catalog resource, and create a release tagged `0.28.0`.
 - **CircleCI:** `circleci namespace create nulladrift`, `circleci orb create nulladrift/nulladrift`,
-  then `circleci orb publish orb.yml nulladrift/nulladrift@0.27.0`.
-- **Bitbucket:** `docker build --build-arg VERSION=0.27.0 -t nulladrift/nulladrift-pipe:0.27.0
+  then `circleci orb publish orb.yml nulladrift/nulladrift@0.28.0`.
+- **Bitbucket:** `docker build --build-arg VERSION=0.28.0 -t nulladrift/nulladrift-pipe:0.28.0
   bitbucket/`, then push it to Docker Hub. Pipelines use it as
-  `pipe: docker://nulladrift/nulladrift-pipe:0.27.0`. The base image is pinned by digest, and
+  `pipe: docker://nulladrift/nulladrift-pipe:0.28.0`. The base image is pinned by digest, and
   Dependabot proposes new ones.
 - **Azure Pipelines:** create a Marketplace publisher `nulladrift`, then
   `npx tfx-cli extension create --manifest-globs vss-extension.json` in `azure/` and upload it.
 - **Buildkite:** push `buildkite/` as the root of a repository named `nulladrift-buildkite-plugin`
-  and tag `v0.27.0`. Pipelines use it as `Nulladrift/nulladrift#v0.27.0`.
+  and tag `v0.28.0`. Pipelines use it as `Nulladrift/nulladrift#v0.28.0`.

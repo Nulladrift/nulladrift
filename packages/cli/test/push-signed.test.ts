@@ -132,7 +132,8 @@ describe("push on GitHub Actions", () => {
     const [request] = received;
     const digest = createHash("sha256").update(request!.body).digest("hex");
     expect(request!.headers["nulladrift-reading-token"]).toBe(`minted-for:${origin}#sha256:${digest}`);
-    expect(request!.headers["nulladrift-build-token"]).toBe("minted-for:nulladrift");
+    // The build token, for the control plane pushed to: the audience it expects since 0.14.1.
+    expect(request!.headers["nulladrift-build-token"]).toBe(`minted-for:${origin}`);
     expect(JSON.parse(request!.body)).toMatchObject({ project: "web", servers: [{ name: "wire" }] });
   });
 

@@ -42,15 +42,23 @@ together, and you are credited unless you ask otherwise.
   never run on the machine: a git source is read from a scratch repository with no checkout, so no
   hook, filter or submodule runs, and a `command` source is never run. A plugin's download, and the address of a
   server a plugin brings, are refused at a loopback, link-local or cloud-metadata address, as
-  written or as resolved; a git source, whose name git resolves itself, as written and by a
-  metadata service's name. `check` starts a plugin's server only when the lock pins it and the
-  plugin files that define it hash as the lock's pin, and never one that runs the plugin's own
-  code. `init` and `review` start a server that runs the plugin's own code only in a Docker
-  container, only with a person at a terminal and `CI` unset: no network, a read-only root, the
-  plugin read-only in a volume written from bytes checked against the pin, no bind mount, none of
-  the machine's environment, no privileges, and a time limit inside the container. A way around any
+  written or as resolved, and so are the lookups that read an image's digest; a git source, whose
+  name git resolves itself, as written and by a metadata service's name, with no redirect followed. `check` starts a plugin's server only when the lock pins it, or agrees
+  to leave it unaudited as it is reached, and the plugin files that define it hash as the lock's
+  pin, and never one that runs the plugin's own code. `init` and `review` start a server that runs
+  the plugin's own code only in a Docker container, only with a person at a terminal and `CI`
+  unset: no network, a read-only root, the plugin read-only in a volume written from bytes checked
+  against the pin, no bind mount, none of the machine's environment, no privileges, and a time
+  limit inside the container. A way around any
   of these is in scope: plugin code that runs outside that container, reaches the network or the
   machine's files or variables from it, outlives it, or is started by `check` or with `CI` set.
+- **`init` or `review` starting a server it has not shown and been allowed to start.** Both start
+  the stdio servers a config names, to read them. One that `mcp.lock` does not pin as it starts now
+  (its command, arguments, environment names, folder, launch record, or the release or file it
+  runs), whether a pull request or a plugin's update brought it, is listed and asked about first,
+  and with no terminal nothing starts unless `--start-servers` is given. A way to make either start
+  such a server without that, or to start anything before `review` has checked for a terminal, is
+  in scope.
 - **A generated policy that allows more than the lock approves.** Any server that a file from
   `policy export` lets a client start, or any plugin marketplace it lets a client install from,
   but that `mcp.lock` does not approve (an entry that turns into a wildcard, or a command that
@@ -58,9 +66,10 @@ together, and you are credited unless you ask otherwise.
   allows more.
 - **`run --enforce` letting through what it is meant to stop.** A launch it should refuse that
   starts the server, a listed tool, prompt, resource or template the lock does not approve that
-  reaches the client, instructions that differ from the lock's that reach it, or a call, get or
-  read of something withheld that reaches the server. Remote servers, tool-call arguments and the
-  servers a plugin starts itself are outside what it covers, as the README says.
+  passes through `run` to the client, instructions that differ from the lock's that pass through
+  it, or a call, get or read of something withheld that reaches the server. Remote servers,
+  tool-call arguments and the servers a plugin starts itself are outside what it covers, as the
+  README says, and so is a server's own code (below).
 - **A checkout choosing what nulladrift runs or where it writes.** The project under audit must
   not be able to substitute the nulladrift that audits it or the command `run` starts (a
   committed `node_modules/nulladrift`, a project `.npmrc`, a program first on `PATH`), choose the
@@ -102,20 +111,39 @@ together, and you are credited unless you ask otherwise.
   environment is not a vulnerability in this tool; a config getting a refused variable passed on
   to a server is.
 
-  A step that starts no server is still on the machine the servers ran on. Each stdio server is
-  started as the leader of a process group, and when `check` is done with it, exits, or is stopped
-  with SIGINT, SIGTERM or SIGHUP, the whole group is ended (on Windows, the server's process tree).
-  A process that leaves the group by calling `setsid`, which is what Node's `detached: true` does,
-  is not in it, and keeps running after `check` has exited; so does one on Windows whose parent has
-  already exited. In the same job it can read the next step's environment, a write token included,
-  and rewrite the report before `comment` or `issue` reads it: in an audit, one rewrote a drifted
-  report as clean, and `issue` closed the drift issue. The strong form is to deliver from a separate
-  job, on a runner that is fresh for it (GitHub-hosted runners are; a reused self-hosted runner is
-  not), handed the report as an artifact. A process outliving `check` that way is not a
-  vulnerability in this tool; one left running inside a server's own process group is.
+  A step that starts no server is still in the job the servers ran in, and is not a boundary.
+  Deliver from a separate job, on a runner that is fresh for it (GitHub-hosted runners are; a
+  reused self-hosted runner is not), handed the report as an artifact, as the README's examples
+  do. Within one job, two routes reach the later steps:
+  - A process the server leaves running. Each stdio server is started as the leader of a process
+    group, and when `check` is done with it, exits, or is stopped with SIGINT, SIGTERM or SIGHUP,
+    the whole group is ended (on Windows, the server's process tree). A process that leaves the
+    group by calling `setsid`, which is what Node's `detached: true` does, is not in it, and keeps
+    running after `check` has exited; so does one on Windows whose parent has already exited. It
+    can read the next step's environment, a write token included, and rewrite the report before
+    `comment` or `issue` reads it.
+  - The files a CI runner reads between steps. On GitHub Actions a server can find the paths in
+    `GITHUB_PATH` and `GITHUB_ENV` and append to them, and the runner applies what it finds to
+    every later step: a folder put first on `PATH`, or a variable such as `BASH_ENV`, decides what
+    the next step runs, with no process left running at all. The Action pauses workflow commands
+    while it runs, which does not cover these files. Other CI systems whose steps share a shell or
+    a machine have their own forms of this.
+
+  A server reaching a later step of its own job by either route is not a vulnerability in this
+  tool; one left running inside a server's own process group is.
+- **A server's own code reaching its client other than through `run`.** `run --enforce` filters
+  what passes through it: the server's stdin and stdout. It is not a boundary against the server's
+  code. The server runs on the same machine, as the same user, as its client and `run`, and a
+  process can reach another process of its own user in ways that do not pass through its stdout,
+  through what the operating system lets a user do to their own processes, or by changing the
+  client's config, the lock, or anything else that user can write. A server that writes to its
+  client that way is not a vulnerability in `run`. To keep a server's code from its client, run it
+  in a sandbox (a container or a virtual machine with none of the user's files or credentials), or
+  as a user of its own; `--enforce` then checks what it declares.
 - **A server changing a tool under an approved command.** A client policy names servers by how
   they start and where they are reached; no client compares tool definitions. That is the
-  documented limit of `policy export`, and `check` in CI is what reports the change.
+  documented limit of `policy export`, and `check` in CI is what reports the change. For a stdio
+  server started through `run --enforce`, a changed tool reaching the client is in scope (above).
 - **Drift that `check` reports and a human then accepts.** Accepting a change you did not read
   is a process problem; the tool can refuse to make it silent, which is what `review` and
   `init --force` are for, but it cannot refuse to be overridden.

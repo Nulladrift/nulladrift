@@ -111,10 +111,21 @@ const RULE_HELP: Partial<Record<ChangeKind, string>> = {
   "plugin.code.changed":
     "A file in a plugin that runs changed: a hook, an MCP or LSP server definition, a monitor, an executable, a skill's script or the manifest that declares them. Hooks run on events without any skill being used.",
   "plugin.source.changed":
-    "The settings or the marketplace now point this plugin somewhere else: another marketplace, repository, package or ref. Treat it as a different plugin under the same name.",
+    "The settings or the marketplace now point this plugin somewhere else: another marketplace, repository, package or ref; or its npm tarball or archive is not the one pinned, though every file in it hashes the same. Treat it as a different plugin under the same name.",
   "server.artifact.substituted":
     "The same published version now has different contents. Registries treat a version as immutable, so this means a mirror, proxy or registry served different bytes, or an image tag was repointed. Treat it as a supply-chain incident until shown otherwise.",
 };
+
+/**
+ * A result's `message.text`, with `[`, `]` and the backslash itself escaped by a backslash. SARIF reads
+ * `[text](target)` in a plain-text message as a link (3.11.6), so a server name or a description
+ * in one would have a viewer show a link the server wrote, under text the server chose. Escaped
+ * as SARIF provides (3.11.5), a viewer shows the brackets as text; nulladrift writes no link of
+ * its own in a message.
+ */
+export function sarifPlainText(text: string): string {
+  return text.replace(/[\\[\]]/g, "\\$&");
+}
 
 /**
  * A fingerprint over parts, each kept apart from the next whatever it contains. Violations and
@@ -413,6 +424,7 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
     ],
   };
 
+  for (const result of document.runs[0]!.results) result.message.text = sarifPlainText(result.message.text);
   // Escaped like --json: server text reaches this file, and the file reaches terminals and viewers.
   return `${escapeInvisibleJson(JSON.stringify(document, null, 2))}\n`;
 }

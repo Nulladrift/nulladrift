@@ -311,6 +311,7 @@ describe("init with only .devin/mcp_config.json", () => {
     lockPath: join(root, "mcp.lock"),
     configFiles: [],
     timeoutMs: 20_000,
+    startServers: true,
     allowUnreachable: false,
     format: "human",
     provenance: false,

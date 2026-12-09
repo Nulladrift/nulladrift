@@ -4,8 +4,8 @@
  * Optional by design: no token means an unverified reading, which is what every reading was
  * before this existed. So the property worth testing hardest is that nothing here can fail a push.
  */
-import { describe, expect, it } from "vitest";
-import { acquireBuildToken, acquireReadingToken, DEFAULT_AUDIENCE, readingAudience, readingAudienceBase } from "../src/lib/build-token";
+import { describe, expect, it, vi } from "vitest";
+import { acquireBuildToken, acquireReadingToken, buildAudience, DEFAULT_AUDIENCE, readingAudience, readingAudienceBase } from "../src/lib/build-token";
 
 const ACTIONS = {
   GITHUB_ACTIONS: "true",
@@ -34,6 +34,28 @@ describe("getting a build token", () => {
     // And the runner's own query string survives being added to.
     expect(url.searchParams.get("api-version")).toBe("2.0");
     expect(asked[0]!.authorization).toBe("bearer runner-request-token");
+  });
+
+  it("names the control plane pushed to by its origin, which is the audience it expects", async () => {
+    const JWT = "eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ4In0.c2ln";
+    const { fetch, asked } = provider({ body: { value: "eyJ.signed.token" } });
+    await acquireBuildToken({ env: ACTIONS, fetch, apiUrl: "https://nulladrift.acme.internal/api/" });
+    expect(new URL(asked[0]!.url).searchParams.get("audience")).toBe("https://nulladrift.acme.internal");
+    // A configured audience still wins, on both sides.
+    expect(buildAudience("https://nulladrift.acme.internal", { NULLADRIFT_BUILD_AUDIENCE: "nulladrift-acme" })).toBe("nulladrift-acme");
+    // An address that is not one leaves the old audience rather than throwing.
+    expect(buildAudience("not a url", {})).toBe(DEFAULT_AUDIENCE);
+    // Buildkite and CircleCI are asked for the same.
+    const run = vi.fn(async () => JWT);
+    await acquireBuildToken({ env: { BUILDKITE: "true" }, run, apiUrl: "https://nulladrift.acme.internal" });
+    expect(run).toHaveBeenCalledWith("buildkite-agent", ["oidc", "request-token", "--audience", "https://nulladrift.acme.internal"], expect.any(Number));
+  });
+
+  it("names the audience to add when Bitbucket's token is not handed over", async () => {
+    const JWT = "eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ4In0.c2ln";
+    expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_STEP_OIDC_TOKEN: JWT }, apiUrl: "https://nulladrift.acme.internal" })).toEqual({
+      hint: expect.stringContaining("oidc: audiences: [https://nulladrift.acme.internal]"),
+    });
   });
 
   it("honours an audience the control plane was configured with", async () => {

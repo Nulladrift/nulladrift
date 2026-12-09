@@ -16,7 +16,11 @@ fi
 cd "${BITBUCKET_CLONE_DIR:-.}" || exit 2
 ARGS="${ARGS:-}"
 if [ "${JUNIT:-false}" = "true" ]; then
-  mkdir -p test-results
+  # The pipe runs as uid 1000, not root, and the clone may be root's.
+  if ! mkdir -p test-results 2>/dev/null || [ ! -w test-results ]; then
+    echo "nulladrift: this pipe runs as uid $(id -u) and cannot write test-results/ in the clone; create it writable first (mkdir -p test-results && chmod 777 test-results), or leave JUNIT unset" >&2
+    exit 2
+  fi
   # shellcheck disable=SC2086
   "$nulladrift" check --junit ${ARGS} > test-results/nulladrift.xml
 else
