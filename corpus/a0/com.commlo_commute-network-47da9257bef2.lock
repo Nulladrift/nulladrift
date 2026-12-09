@@ -31,11 +31,17 @@
         {
           "name": "commute_lookup",
           "title": "Commute lookup",
-          "description": "Commute to downtown from a residential address the user names (a home they are considering, never the device's location) on one service date: drive or walk to a rail station and the scheduled train. An address outside coverage returns the covered areas, or no options beyond driving range. window_id only where supported. Up to 5 options, nearest first.",
+          "description": "Commute to downtown from a residential address the user names (a home they are considering, never the device's location) on one service date: drive or walk to a rail station and the scheduled train. Outside coverage it returns the covered areas, or no options beyond driving range. Up to 5 options, nearest first, and where an agency's fares are tabled, fares, parking and the total monthly cost.",
           "inputSchema": {
             "additionalProperties": false,
             "description": "One address selector. Exactly one of window_id, arrive_by, or depart_after. arrive_by and depart_after accept a clock time on the service date (H:MM, HH:MM, or HH:MM:SS, local time in the region of the address or station) or an RFC 3339 date-time with an offset (for example 09:00, 2026-11-12T09:00:00-06:00, or 2026-11-12T15:00:00Z). An omitted direction follows the window (outbound_pm and outbound_offpeak are outbound; other windows and requested times stay inbound). An outbound requested time searches every downtown terminal unless terminal_id is set.",
             "properties": {
+              "access": {
+                "default": "any",
+                "description": "walk: a car-free answer. Only stations the address walks to are offered, with no drive leg. Default any.",
+                "enum": ["any", "walk"],
+                "type": "string"
+              },
               "address_id": {
                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
                 "type": "string"
@@ -426,7 +432,519 @@
                 "required": ["address_id", "components", "display_address", "indexable", "kind", "site_id"],
                 "type": "object"
               },
+              "PublicCommuteCost": {
+                "additionalProperties": false,
+                "properties": {
+                  "access_monthly_usd": {
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "access_usd": {
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "monthly_usd": {
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "parking_daily_usd": {
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "parking_monthly_usd": {
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "rides": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "agency_id": {
+                          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$",
+                          "type": "string"
+                        },
+                        "day_pass_name": {
+                          "maxLength": 60,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "day_pass_usd": {
+                          "maximum": 10000,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "fare_usd": {
+                          "maximum": 10000,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "from": {
+                          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$",
+                          "type": "string"
+                        },
+                        "month_pass_name": {
+                          "maxLength": 60,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "month_pass_usd": {
+                          "maximum": 10000,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "monthly_basis": {
+                          "enum": ["fares", "day_pass", "week_pass", "month_pass"],
+                          "type": "string"
+                        },
+                        "monthly_usd": {
+                          "maximum": 10000,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "to": {
+                          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$",
+                          "type": "string"
+                        },
+                        "week_pass_name": {
+                          "maxLength": 60,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "week_pass_usd": {
+                          "maximum": 10000,
+                          "minimum": 0,
+                          "type": "number"
+                        }
+                      },
+                      "required": ["agency_id", "from", "to"],
+                      "type": "object"
+                    },
+                    "maxItems": 4,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "trip_fare_usd": {
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "trip_usd": {
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "workdays": {
+                    "const": 21
+                  }
+                },
+                "required": ["rides", "workdays"],
+                "type": "object"
+              },
               "PublicCommuteOption": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/PublicTrainOption"
+                  },
+                  {
+                    "$ref": "#/$defs/PublicWalkOption"
+                  }
+                ]
+              },
+              "PublicCommuteResult": {
+                "additionalProperties": false,
+                "properties": {
+                  "access": {
+                    "const": "walk",
+                    "description": "Present when the lookup asked for a car-free answer (access walk)."
+                  },
+                  "address": {
+                    "$ref": "#/$defs/PublicAddress"
+                  },
+                  "direction": {
+                    "enum": ["inbound", "outbound"],
+                    "type": "string"
+                  },
+                  "listing": {
+                    "$ref": "#/$defs/PublicListing"
+                  },
+                  "options": {
+                    "items": {
+                      "$ref": "#/$defs/PublicCommuteOption"
+                    },
+                    "maxItems": 5,
+                    "type": "array"
+                  },
+                  "schema_version": {
+                    "const": 1
+                  },
+                  "service_date": {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  "service_notices": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": ["no_saturday_service", "no_sunday_service", "no_service_on_date"],
+                          "type": "string"
+                        },
+                        "group": {
+                          "const": "nearest"
+                        },
+                        "route_id": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "station_id": {
+                          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$",
+                          "type": "string"
+                        },
+                        "station_name": {
+                          "maxLength": 120,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "text": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "group", "route_id", "station_id", "station_name", "text"],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
+                  },
+                  "source_credits": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "attribution": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "source_slug": {
+                          "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["attribution", "source_slug"],
+                      "type": "object"
+                    },
+                    "maxItems": 14,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "status": {
+                    "enum": ["ready", "no_eligible_road_leg", "no_service_in_window", "summary_refreshing"],
+                    "type": "string"
+                  },
+                  "suggested_terminal": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "pinned_terminal_name": {
+                        "maxLength": 120,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "terminal_id": {
+                        "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$",
+                        "type": "string"
+                      },
+                      "terminal_name": {
+                        "maxLength": 120,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "total_minutes": {
+                        "maximum": 100000,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": ["pinned_terminal_name", "terminal_id", "terminal_name", "total_minutes"],
+                    "type": "object"
+                  },
+                  "timezone": {
+                    "description": "IANA time zone of the address's region. Every *_local time is in this zone.",
+                    "maxLength": 64,
+                    "pattern": "^[A-Z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+){1,2}$",
+                    "type": "string"
+                  },
+                  "warnings": {
+                    "items": {
+                      "enum": ["non_exact_timepoint", "contact_unavailable", "train_horizon"],
+                      "type": "string"
+                    },
+                    "maxItems": 4,
+                    "type": "array",
+                    "uniqueItems": true
+                  }
+                },
+                "required": ["address", "direction", "options", "schema_version", "service_date", "source_credits", "status", "timezone"],
+                "type": "object"
+              },
+              "PublicErrorEnvelope": {
+                "additionalProperties": false,
+                "properties": {
+                  "candidates": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "display": {
+                          "maxLength": 200,
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": ["address", "station", "place"],
+                          "type": "string"
+                        }
+                      },
+                      "required": ["display", "id", "kind"],
+                      "type": "object"
+                    },
+                    "maxItems": 5,
+                    "type": "array"
+                  },
+                  "error": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": {
+                        "enum": ["PUBLIC_ADDRESS_AMBIGUOUS", "PUBLIC_CAPACITY_UNAVAILABLE", "PUBLIC_CONTACT_UNAVAILABLE", "PUBLIC_CURSOR_EXPIRED", "PUBLIC_CURSOR_INVALID", "PUBLIC_DATA_UNAVAILABLE", "PUBLIC_INVALID_ARGUMENT", "PUBLIC_NOT_FOUND", "PUBLIC_NO_SERVICE", "PUBLIC_OUT_OF_COVERAGE", "PUBLIC_PLACE_AMBIGUOUS", "PUBLIC_RATE_LIMITED", "PUBLIC_SCHEDULE_UNAVAILABLE", "PUBLIC_SEARCH_TOO_BROAD", "PUBLIC_STATION_AMBIGUOUS", "PUBLIC_STATION_NOT_FOUND", "PUBLIC_VERSION_UNSUPPORTED"],
+                        "type": "string"
+                      },
+                      "detail": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "expected": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "field": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reason": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": ["expected", "field", "reason"],
+                        "type": "object"
+                      },
+                      "message": {
+                        "enum": ["More than one address matches.", "Capacity is unavailable.", "Listing contact is unavailable.", "The page cursor has expired.", "The page cursor is not valid.", "Public data is unavailable.", "The request is not valid.", "No public record is available.", "No service is available for that request.", "That address is outside Commlo coverage.", "More than one place matches.", "The request rate is limited.", "Schedule data is unavailable.", "The search is too broad.", "More than one station matches.", "No station matches that name or ID exactly. Any close matches are listed.", "This contract version is not supported."],
+                        "type": "string"
+                      },
+                      "retry_after_seconds": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "retryable": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": ["code", "message", "retryable"],
+                    "type": "object"
+                  },
+                  "schema_version": {
+                    "const": 1
+                  }
+                },
+                "required": ["error", "schema_version"],
+                "type": "object"
+              },
+              "PublicListing": {
+                "additionalProperties": false,
+                "properties": {
+                  "address_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                    "type": "string"
+                  },
+                  "attribution": {
+                    "anyOf": [
+                      {
+                        "maxLength": 200,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "canonical_url": {
+                    "format": "uri",
+                    "pattern": "^https://",
+                    "type": "string"
+                  },
+                  "co_listing_contacts": {
+                    "items": {
+                      "$ref": "#/$defs/PublicListingContact"
+                    },
+                    "maxItems": 4,
+                    "type": "array"
+                  },
+                  "contact": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/PublicListingContact"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "effective_at": {
+                    "anyOf": [
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "effective_local": {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+                    "type": "string"
+                  },
+                  "observed_at": {
+                    "anyOf": [
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "observed_local": {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+                    "type": "string"
+                  },
+                  "projection_version": {
+                    "pattern": "^(?:0|[1-9][0-9]{0,18})$",
+                    "type": "string"
+                  },
+                  "representation": {
+                    "enum": ["current", "none"],
+                    "type": "string"
+                  },
+                  "schema_version": {
+                    "const": 1
+                  },
+                  "source": {
+                    "anyOf": [
+                      {
+                        "enum": ["agent_reported", "idx_own_listing", "mls_grid", "idx_observed"],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "status": {
+                    "enum": ["active", "pending", "sold", "off_market"],
+                    "type": "string"
+                  },
+                  "valid_until": {
+                    "anyOf": [
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "valid_until_local": {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+                    "type": "string"
+                  }
+                },
+                "required": ["address_id", "attribution", "co_listing_contacts", "contact", "effective_at", "observed_at", "projection_version", "representation", "schema_version", "source", "status", "valid_until"],
+                "type": "object"
+              },
+              "PublicListingContact": {
+                "additionalProperties": false,
+                "properties": {
+                  "brokerage_name": {
+                    "maxLength": 160,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "business_phone": {
+                    "anyOf": [
+                      {
+                        "maxLength": 32,
+                        "minLength": 7,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "business_website": {
+                    "anyOf": [
+                      {
+                        "format": "uri",
+                        "pattern": "^https://",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "directory_contact_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                    "type": "string"
+                  },
+                  "disclosure": {
+                    "const": "represents_seller"
+                  },
+                  "display_name": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "verification": {
+                    "enum": ["identity_verified", "provider_attributed"],
+                    "type": "string"
+                  },
+                  "verified_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "verified_local": {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+                    "type": "string"
+                  }
+                },
+                "required": ["brokerage_name", "business_phone", "business_website", "directory_contact_id", "disclosure", "display_name", "verification", "verified_at", "verified_local"],
+                "type": "object"
+              },
+              "PublicTrainOption": {
                 "additionalProperties": false,
                 "properties": {
                   "access_mode": {
@@ -461,6 +979,9 @@
                     "maximum": 86400,
                     "minimum": 0,
                     "type": "integer"
+                  },
+                  "cost": {
+                    "$ref": "#/$defs/PublicCommuteCost"
                   },
                   "departure_at": {
                     "format": "date-time",
@@ -658,363 +1179,56 @@
                 "required": ["access_mode", "access_ms", "access_seconds", "arrival_at", "arrival_local", "arrival_s", "departure_at", "departure_local", "departure_s", "drive_ms", "drive_seconds", "express_class", "group", "other_arrivals", "route_id", "route_name", "station_id", "station_name", "terminal_id", "terminal_name", "total_minutes", "train_seconds", "trip_id"],
                 "type": "object"
               },
-              "PublicCommuteResult": {
+              "PublicWalkOption": {
                 "additionalProperties": false,
                 "properties": {
-                  "address": {
-                    "$ref": "#/$defs/PublicAddress"
-                  },
-                  "direction": {
-                    "enum": ["inbound", "outbound"],
+                  "group": {
+                    "enum": ["nearest", "other"],
                     "type": "string"
                   },
-                  "listing": {
-                    "$ref": "#/$defs/PublicListing"
+                  "kind": {
+                    "const": "walk",
+                    "description": "A walk-only option: the address is a short walk from the destination, with no train. It has no station, route or train time."
                   },
-                  "options": {
+                  "limitations": {
                     "items": {
-                      "$ref": "#/$defs/PublicCommuteOption"
-                    },
-                    "maxItems": 5,
-                    "type": "array"
-                  },
-                  "schema_version": {
-                    "const": 1
-                  },
-                  "service_date": {
-                    "format": "date",
-                    "type": "string"
-                  },
-                  "service_notices": {
-                    "items": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "code": {
-                          "enum": ["no_saturday_service", "no_sunday_service", "no_service_on_date"],
-                          "type": "string"
-                        },
-                        "group": {
-                          "const": "nearest"
-                        },
-                        "route_id": {
-                          "maxLength": 128,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "station_id": {
-                          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$",
-                          "type": "string"
-                        },
-                        "station_name": {
-                          "maxLength": 120,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "text": {
-                          "maxLength": 500,
-                          "minLength": 1,
-                          "type": "string"
-                        }
-                      },
-                      "required": ["code", "group", "route_id", "station_id", "station_name", "text"],
-                      "type": "object"
-                    },
-                    "maxItems": 8,
-                    "type": "array"
-                  },
-                  "source_credits": {
-                    "items": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "attribution": {
-                          "maxLength": 200,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "source_slug": {
-                          "pattern": "^[a-z][a-z0-9-]{0,63}$",
-                          "type": "string"
-                        }
-                      },
-                      "required": ["attribution", "source_slug"],
-                      "type": "object"
-                    },
-                    "maxItems": 14,
-                    "minItems": 1,
-                    "type": "array"
-                  },
-                  "status": {
-                    "enum": ["ready", "no_eligible_road_leg", "no_service_in_window", "summary_refreshing"],
-                    "type": "string"
-                  },
-                  "timezone": {
-                    "description": "IANA time zone of the address's region. Every *_local time is in this zone.",
-                    "maxLength": 64,
-                    "pattern": "^[A-Z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+){1,2}$",
-                    "type": "string"
-                  },
-                  "warnings": {
-                    "items": {
-                      "enum": ["non_exact_timepoint", "contact_unavailable", "train_horizon"],
+                      "enum": ["non_exact_timepoint", "downtown_intermediate", "train_over_24h", "contact_unavailable"],
                       "type": "string"
                     },
                     "maxItems": 4,
                     "type": "array",
                     "uniqueItems": true
-                  }
-                },
-                "required": ["address", "direction", "options", "schema_version", "service_date", "source_credits", "status", "timezone"],
-                "type": "object"
-              },
-              "PublicErrorEnvelope": {
-                "additionalProperties": false,
-                "properties": {
-                  "candidates": {
-                    "items": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "display": {
-                          "maxLength": 200,
-                          "type": "string"
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "kind": {
-                          "enum": ["address", "station", "place"],
-                          "type": "string"
-                        }
-                      },
-                      "required": ["display", "id", "kind"],
-                      "type": "object"
-                    },
-                    "maxItems": 5,
-                    "type": "array"
                   },
-                  "error": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "code": {
-                        "enum": ["PUBLIC_ADDRESS_AMBIGUOUS", "PUBLIC_CAPACITY_UNAVAILABLE", "PUBLIC_CONTACT_UNAVAILABLE", "PUBLIC_CURSOR_EXPIRED", "PUBLIC_CURSOR_INVALID", "PUBLIC_DATA_UNAVAILABLE", "PUBLIC_INVALID_ARGUMENT", "PUBLIC_NOT_FOUND", "PUBLIC_NO_SERVICE", "PUBLIC_OUT_OF_COVERAGE", "PUBLIC_PLACE_AMBIGUOUS", "PUBLIC_RATE_LIMITED", "PUBLIC_SCHEDULE_UNAVAILABLE", "PUBLIC_SEARCH_TOO_BROAD", "PUBLIC_STATION_AMBIGUOUS", "PUBLIC_STATION_NOT_FOUND", "PUBLIC_VERSION_UNSUPPORTED"],
-                        "type": "string"
-                      },
-                      "detail": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "expected": {
-                            "maxLength": 200,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "field": {
-                            "maxLength": 200,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "reason": {
-                            "maxLength": 200,
-                            "minLength": 1,
-                            "type": "string"
-                          }
-                        },
-                        "required": ["expected", "field", "reason"],
-                        "type": "object"
-                      },
-                      "message": {
-                        "enum": ["More than one address matches.", "Capacity is unavailable.", "Listing contact is unavailable.", "The page cursor has expired.", "The page cursor is not valid.", "Public data is unavailable.", "The request is not valid.", "No public record is available.", "No service is available for that request.", "That address is outside Commlo coverage.", "More than one place matches.", "The request rate is limited.", "Schedule data is unavailable.", "The search is too broad.", "More than one station matches.", "No Metra station matches that name or ID.", "This contract version is not supported."],
-                        "type": "string"
-                      },
-                      "retry_after_seconds": {
-                        "minimum": 1,
-                        "type": "integer"
-                      },
-                      "retryable": {
-                        "type": "boolean"
-                      }
-                    },
-                    "required": ["code", "message", "retryable"],
-                    "type": "object"
-                  },
-                  "schema_version": {
-                    "const": 1
-                  }
-                },
-                "required": ["error", "schema_version"],
-                "type": "object"
-              },
-              "PublicListing": {
-                "additionalProperties": false,
-                "properties": {
-                  "address_id": {
-                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "terminal_id": {
+                    "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$",
                     "type": "string"
                   },
-                  "attribution": {
-                    "anyOf": [
-                      {
-                        "maxLength": 200,
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "canonical_url": {
-                    "format": "uri",
-                    "pattern": "^https://",
-                    "type": "string"
-                  },
-                  "co_listing_contacts": {
-                    "items": {
-                      "$ref": "#/$defs/PublicListingContact"
-                    },
-                    "maxItems": 4,
-                    "type": "array"
-                  },
-                  "contact": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/$defs/PublicListingContact"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "effective_at": {
-                    "anyOf": [
-                      {
-                        "format": "date-time",
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "effective_local": {
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
-                    "type": "string"
-                  },
-                  "observed_at": {
-                    "anyOf": [
-                      {
-                        "format": "date-time",
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "observed_local": {
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
-                    "type": "string"
-                  },
-                  "projection_version": {
-                    "pattern": "^(?:0|[1-9][0-9]{0,18})$",
-                    "type": "string"
-                  },
-                  "representation": {
-                    "enum": ["current", "none"],
-                    "type": "string"
-                  },
-                  "schema_version": {
-                    "const": 1
-                  },
-                  "source": {
-                    "anyOf": [
-                      {
-                        "enum": ["agent_reported", "idx_own_listing", "mls_grid", "idx_observed"],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "status": {
-                    "enum": ["active", "pending", "sold", "off_market"],
-                    "type": "string"
-                  },
-                  "valid_until": {
-                    "anyOf": [
-                      {
-                        "format": "date-time",
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "valid_until_local": {
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
-                    "type": "string"
-                  }
-                },
-                "required": ["address_id", "attribution", "co_listing_contacts", "contact", "effective_at", "observed_at", "projection_version", "representation", "schema_version", "source", "status", "valid_until"],
-                "type": "object"
-              },
-              "PublicListingContact": {
-                "additionalProperties": false,
-                "properties": {
-                  "brokerage_name": {
-                    "maxLength": 160,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "business_phone": {
-                    "anyOf": [
-                      {
-                        "maxLength": 32,
-                        "minLength": 7,
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "business_website": {
-                    "anyOf": [
-                      {
-                        "format": "uri",
-                        "pattern": "^https://",
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "directory_contact_id": {
-                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-                    "type": "string"
-                  },
-                  "disclosure": {
-                    "const": "represents_seller"
-                  },
-                  "display_name": {
+                  "terminal_name": {
                     "maxLength": 120,
                     "minLength": 1,
                     "type": "string"
                   },
-                  "verification": {
-                    "enum": ["identity_verified", "provider_attributed"],
+                  "terminal_url": {
+                    "format": "uri",
+                    "pattern": "^https://",
                     "type": "string"
                   },
-                  "verified_at": {
-                    "format": "date-time",
-                    "type": "string"
+                  "total_minutes": {
+                    "description": "The walk, rounded up to whole minutes.",
+                    "minimum": 0,
+                    "type": "integer"
                   },
-                  "verified_local": {
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
-                    "type": "string"
+                  "walk_ms": {
+                    "maximum": 5400000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "walk_seconds": {
+                    "minimum": 0,
+                    "type": "number"
                   }
                 },
-                "required": ["brokerage_name", "business_phone", "business_website", "directory_contact_id", "disclosure", "display_name", "verification", "verified_at", "verified_local"],
+                "required": ["group", "kind", "terminal_id", "terminal_name", "total_minutes", "walk_ms", "walk_seconds"],
                 "type": "object"
               }
             },
@@ -1041,16 +1255,22 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:53118a0c75c7211b092e34c4f141bd0bd5eed554a03f009af9c59794c1fafabc"
+          "digest": "sha256:bbaa9b173cfb1266b3d3743ee2449577d7e8e09c62f2a111af002d57ae90c629"
         },
         {
           "name": "commute_lookup_batch",
           "title": "Commute lookup, batch",
-          "description": "The same dated commute as commute_lookup for up to 10 US home addresses in one call, for comparing homes. Returns one result per address in request order; an address that cannot be answered gets its own error entry and the others still answer. Each address lists its nearest one or two stations; options adds faster ones.",
+          "description": "The same dated commute as commute_lookup for up to 10 US home addresses in one call. Returns one result per address in request order; an address that cannot be answered gets its own error entry and the others still answer. Each address lists its nearest one or two stations; options adds faster ones, and where an agency's fares are tabled, fares, parking and the total monthly cost.",
           "inputSchema": {
             "additionalProperties": false,
             "description": "Up to 10 addresses answered for one dated query. Exactly one of window_id, arrive_by, or depart_after. arrive_by and depart_after accept a clock time on the service date (H:MM, HH:MM, or HH:MM:SS, local time in the region of the address or station) or an RFC 3339 date-time with an offset (for example 09:00, 2026-11-12T09:00:00-06:00, or 2026-11-12T15:00:00Z). An omitted direction follows the window. An outbound requested time searches every downtown terminal unless terminal_id is set. Each address needs exactly one of address_id, address_text or components.",
             "properties": {
+              "access": {
+                "default": "any",
+                "description": "walk: a car-free answer. Only stations the address walks to are offered, with no drive leg. Default any.",
+                "enum": ["any", "walk"],
+                "type": "string"
+              },
               "addresses": {
                 "items": {
                   "additionalProperties": false,
@@ -1510,7 +1730,519 @@
                 "required": ["results", "schema_version"],
                 "type": "object"
               },
+              "PublicCommuteCost": {
+                "additionalProperties": false,
+                "properties": {
+                  "access_monthly_usd": {
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "access_usd": {
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "monthly_usd": {
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "parking_daily_usd": {
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "parking_monthly_usd": {
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "rides": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "agency_id": {
+                          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$",
+                          "type": "string"
+                        },
+                        "day_pass_name": {
+                          "maxLength": 60,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "day_pass_usd": {
+                          "maximum": 10000,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "fare_usd": {
+                          "maximum": 10000,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "from": {
+                          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$",
+                          "type": "string"
+                        },
+                        "month_pass_name": {
+                          "maxLength": 60,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "month_pass_usd": {
+                          "maximum": 10000,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "monthly_basis": {
+                          "enum": ["fares", "day_pass", "week_pass", "month_pass"],
+                          "type": "string"
+                        },
+                        "monthly_usd": {
+                          "maximum": 10000,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "to": {
+                          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$",
+                          "type": "string"
+                        },
+                        "week_pass_name": {
+                          "maxLength": 60,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "week_pass_usd": {
+                          "maximum": 10000,
+                          "minimum": 0,
+                          "type": "number"
+                        }
+                      },
+                      "required": ["agency_id", "from", "to"],
+                      "type": "object"
+                    },
+                    "maxItems": 4,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "trip_fare_usd": {
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "trip_usd": {
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "workdays": {
+                    "const": 21
+                  }
+                },
+                "required": ["rides", "workdays"],
+                "type": "object"
+              },
               "PublicCommuteOption": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/PublicTrainOption"
+                  },
+                  {
+                    "$ref": "#/$defs/PublicWalkOption"
+                  }
+                ]
+              },
+              "PublicCommuteResult": {
+                "additionalProperties": false,
+                "properties": {
+                  "access": {
+                    "const": "walk",
+                    "description": "Present when the lookup asked for a car-free answer (access walk)."
+                  },
+                  "address": {
+                    "$ref": "#/$defs/PublicAddress"
+                  },
+                  "direction": {
+                    "enum": ["inbound", "outbound"],
+                    "type": "string"
+                  },
+                  "listing": {
+                    "$ref": "#/$defs/PublicListing"
+                  },
+                  "options": {
+                    "items": {
+                      "$ref": "#/$defs/PublicCommuteOption"
+                    },
+                    "maxItems": 5,
+                    "type": "array"
+                  },
+                  "schema_version": {
+                    "const": 1
+                  },
+                  "service_date": {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  "service_notices": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": ["no_saturday_service", "no_sunday_service", "no_service_on_date"],
+                          "type": "string"
+                        },
+                        "group": {
+                          "const": "nearest"
+                        },
+                        "route_id": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "station_id": {
+                          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$",
+                          "type": "string"
+                        },
+                        "station_name": {
+                          "maxLength": 120,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "text": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "group", "route_id", "station_id", "station_name", "text"],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
+                  },
+                  "source_credits": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "attribution": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "source_slug": {
+                          "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["attribution", "source_slug"],
+                      "type": "object"
+                    },
+                    "maxItems": 14,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "status": {
+                    "enum": ["ready", "no_eligible_road_leg", "no_service_in_window", "summary_refreshing"],
+                    "type": "string"
+                  },
+                  "suggested_terminal": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "pinned_terminal_name": {
+                        "maxLength": 120,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "terminal_id": {
+                        "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$",
+                        "type": "string"
+                      },
+                      "terminal_name": {
+                        "maxLength": 120,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "total_minutes": {
+                        "maximum": 100000,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": ["pinned_terminal_name", "terminal_id", "terminal_name", "total_minutes"],
+                    "type": "object"
+                  },
+                  "timezone": {
+                    "description": "IANA time zone of the address's region. Every *_local time is in this zone.",
+                    "maxLength": 64,
+                    "pattern": "^[A-Z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+){1,2}$",
+                    "type": "string"
+                  },
+                  "warnings": {
+                    "items": {
+                      "enum": ["non_exact_timepoint", "contact_unavailable", "train_horizon"],
+                      "type": "string"
+                    },
+                    "maxItems": 4,
+                    "type": "array",
+                    "uniqueItems": true
+                  }
+                },
+                "required": ["address", "direction", "options", "schema_version", "service_date", "source_credits", "status", "timezone"],
+                "type": "object"
+              },
+              "PublicErrorEnvelope": {
+                "additionalProperties": false,
+                "properties": {
+                  "candidates": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "display": {
+                          "maxLength": 200,
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": ["address", "station", "place"],
+                          "type": "string"
+                        }
+                      },
+                      "required": ["display", "id", "kind"],
+                      "type": "object"
+                    },
+                    "maxItems": 5,
+                    "type": "array"
+                  },
+                  "error": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": {
+                        "enum": ["PUBLIC_ADDRESS_AMBIGUOUS", "PUBLIC_CAPACITY_UNAVAILABLE", "PUBLIC_CONTACT_UNAVAILABLE", "PUBLIC_CURSOR_EXPIRED", "PUBLIC_CURSOR_INVALID", "PUBLIC_DATA_UNAVAILABLE", "PUBLIC_INVALID_ARGUMENT", "PUBLIC_NOT_FOUND", "PUBLIC_NO_SERVICE", "PUBLIC_OUT_OF_COVERAGE", "PUBLIC_PLACE_AMBIGUOUS", "PUBLIC_RATE_LIMITED", "PUBLIC_SCHEDULE_UNAVAILABLE", "PUBLIC_SEARCH_TOO_BROAD", "PUBLIC_STATION_AMBIGUOUS", "PUBLIC_STATION_NOT_FOUND", "PUBLIC_VERSION_UNSUPPORTED"],
+                        "type": "string"
+                      },
+                      "detail": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "expected": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "field": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reason": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": ["expected", "field", "reason"],
+                        "type": "object"
+                      },
+                      "message": {
+                        "enum": ["More than one address matches.", "Capacity is unavailable.", "Listing contact is unavailable.", "The page cursor has expired.", "The page cursor is not valid.", "Public data is unavailable.", "The request is not valid.", "No public record is available.", "No service is available for that request.", "That address is outside Commlo coverage.", "More than one place matches.", "The request rate is limited.", "Schedule data is unavailable.", "The search is too broad.", "More than one station matches.", "No station matches that name or ID exactly. Any close matches are listed.", "This contract version is not supported."],
+                        "type": "string"
+                      },
+                      "retry_after_seconds": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "retryable": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": ["code", "message", "retryable"],
+                    "type": "object"
+                  },
+                  "schema_version": {
+                    "const": 1
+                  }
+                },
+                "required": ["error", "schema_version"],
+                "type": "object"
+              },
+              "PublicListing": {
+                "additionalProperties": false,
+                "properties": {
+                  "address_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                    "type": "string"
+                  },
+                  "attribution": {
+                    "anyOf": [
+                      {
+                        "maxLength": 200,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "canonical_url": {
+                    "format": "uri",
+                    "pattern": "^https://",
+                    "type": "string"
+                  },
+                  "co_listing_contacts": {
+                    "items": {
+                      "$ref": "#/$defs/PublicListingContact"
+                    },
+                    "maxItems": 4,
+                    "type": "array"
+                  },
+                  "contact": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/PublicListingContact"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "effective_at": {
+                    "anyOf": [
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "effective_local": {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+                    "type": "string"
+                  },
+                  "observed_at": {
+                    "anyOf": [
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "observed_local": {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+                    "type": "string"
+                  },
+                  "projection_version": {
+                    "pattern": "^(?:0|[1-9][0-9]{0,18})$",
+                    "type": "string"
+                  },
+                  "representation": {
+                    "enum": ["current", "none"],
+                    "type": "string"
+                  },
+                  "schema_version": {
+                    "const": 1
+                  },
+                  "source": {
+                    "anyOf": [
+                      {
+                        "enum": ["agent_reported", "idx_own_listing", "mls_grid", "idx_observed"],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "status": {
+                    "enum": ["active", "pending", "sold", "off_market"],
+                    "type": "string"
+                  },
+                  "valid_until": {
+                    "anyOf": [
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "valid_until_local": {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+                    "type": "string"
+                  }
+                },
+                "required": ["address_id", "attribution", "co_listing_contacts", "contact", "effective_at", "observed_at", "projection_version", "representation", "schema_version", "source", "status", "valid_until"],
+                "type": "object"
+              },
+              "PublicListingContact": {
+                "additionalProperties": false,
+                "properties": {
+                  "brokerage_name": {
+                    "maxLength": 160,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "business_phone": {
+                    "anyOf": [
+                      {
+                        "maxLength": 32,
+                        "minLength": 7,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "business_website": {
+                    "anyOf": [
+                      {
+                        "format": "uri",
+                        "pattern": "^https://",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "directory_contact_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                    "type": "string"
+                  },
+                  "disclosure": {
+                    "const": "represents_seller"
+                  },
+                  "display_name": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "verification": {
+                    "enum": ["identity_verified", "provider_attributed"],
+                    "type": "string"
+                  },
+                  "verified_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "verified_local": {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+                    "type": "string"
+                  }
+                },
+                "required": ["brokerage_name", "business_phone", "business_website", "directory_contact_id", "disclosure", "display_name", "verification", "verified_at", "verified_local"],
+                "type": "object"
+              },
+              "PublicTrainOption": {
                 "additionalProperties": false,
                 "properties": {
                   "access_mode": {
@@ -1545,6 +2277,9 @@
                     "maximum": 86400,
                     "minimum": 0,
                     "type": "integer"
+                  },
+                  "cost": {
+                    "$ref": "#/$defs/PublicCommuteCost"
                   },
                   "departure_at": {
                     "format": "date-time",
@@ -1742,363 +2477,56 @@
                 "required": ["access_mode", "access_ms", "access_seconds", "arrival_at", "arrival_local", "arrival_s", "departure_at", "departure_local", "departure_s", "drive_ms", "drive_seconds", "express_class", "group", "other_arrivals", "route_id", "route_name", "station_id", "station_name", "terminal_id", "terminal_name", "total_minutes", "train_seconds", "trip_id"],
                 "type": "object"
               },
-              "PublicCommuteResult": {
+              "PublicWalkOption": {
                 "additionalProperties": false,
                 "properties": {
-                  "address": {
-                    "$ref": "#/$defs/PublicAddress"
-                  },
-                  "direction": {
-                    "enum": ["inbound", "outbound"],
+                  "group": {
+                    "enum": ["nearest", "other"],
                     "type": "string"
                   },
-                  "listing": {
-                    "$ref": "#/$defs/PublicListing"
+                  "kind": {
+                    "const": "walk",
+                    "description": "A walk-only option: the address is a short walk from the destination, with no train. It has no station, route or train time."
                   },
-                  "options": {
+                  "limitations": {
                     "items": {
-                      "$ref": "#/$defs/PublicCommuteOption"
-                    },
-                    "maxItems": 5,
-                    "type": "array"
-                  },
-                  "schema_version": {
-                    "const": 1
-                  },
-                  "service_date": {
-                    "format": "date",
-                    "type": "string"
-                  },
-                  "service_notices": {
-                    "items": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "code": {
-                          "enum": ["no_saturday_service", "no_sunday_service", "no_service_on_date"],
-                          "type": "string"
-                        },
-                        "group": {
-                          "const": "nearest"
-                        },
-                        "route_id": {
-                          "maxLength": 128,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "station_id": {
-                          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$",
-                          "type": "string"
-                        },
-                        "station_name": {
-                          "maxLength": 120,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "text": {
-                          "maxLength": 500,
-                          "minLength": 1,
-                          "type": "string"
-                        }
-                      },
-                      "required": ["code", "group", "route_id", "station_id", "station_name", "text"],
-                      "type": "object"
-                    },
-                    "maxItems": 8,
-                    "type": "array"
-                  },
-                  "source_credits": {
-                    "items": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "attribution": {
-                          "maxLength": 200,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "source_slug": {
-                          "pattern": "^[a-z][a-z0-9-]{0,63}$",
-                          "type": "string"
-                        }
-                      },
-                      "required": ["attribution", "source_slug"],
-                      "type": "object"
-                    },
-                    "maxItems": 14,
-                    "minItems": 1,
-                    "type": "array"
-                  },
-                  "status": {
-                    "enum": ["ready", "no_eligible_road_leg", "no_service_in_window", "summary_refreshing"],
-                    "type": "string"
-                  },
-                  "timezone": {
-                    "description": "IANA time zone of the address's region. Every *_local time is in this zone.",
-                    "maxLength": 64,
-                    "pattern": "^[A-Z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+){1,2}$",
-                    "type": "string"
-                  },
-                  "warnings": {
-                    "items": {
-                      "enum": ["non_exact_timepoint", "contact_unavailable", "train_horizon"],
+                      "enum": ["non_exact_timepoint", "downtown_intermediate", "train_over_24h", "contact_unavailable"],
                       "type": "string"
                     },
                     "maxItems": 4,
                     "type": "array",
                     "uniqueItems": true
-                  }
-                },
-                "required": ["address", "direction", "options", "schema_version", "service_date", "source_credits", "status", "timezone"],
-                "type": "object"
-              },
-              "PublicErrorEnvelope": {
-                "additionalProperties": false,
-                "properties": {
-                  "candidates": {
-                    "items": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "display": {
-                          "maxLength": 200,
-                          "type": "string"
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "kind": {
-                          "enum": ["address", "station", "place"],
-                          "type": "string"
-                        }
-                      },
-                      "required": ["display", "id", "kind"],
-                      "type": "object"
-                    },
-                    "maxItems": 5,
-                    "type": "array"
                   },
-                  "error": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "code": {
-                        "enum": ["PUBLIC_ADDRESS_AMBIGUOUS", "PUBLIC_CAPACITY_UNAVAILABLE", "PUBLIC_CONTACT_UNAVAILABLE", "PUBLIC_CURSOR_EXPIRED", "PUBLIC_CURSOR_INVALID", "PUBLIC_DATA_UNAVAILABLE", "PUBLIC_INVALID_ARGUMENT", "PUBLIC_NOT_FOUND", "PUBLIC_NO_SERVICE", "PUBLIC_OUT_OF_COVERAGE", "PUBLIC_PLACE_AMBIGUOUS", "PUBLIC_RATE_LIMITED", "PUBLIC_SCHEDULE_UNAVAILABLE", "PUBLIC_SEARCH_TOO_BROAD", "PUBLIC_STATION_AMBIGUOUS", "PUBLIC_STATION_NOT_FOUND", "PUBLIC_VERSION_UNSUPPORTED"],
-                        "type": "string"
-                      },
-                      "detail": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "expected": {
-                            "maxLength": 200,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "field": {
-                            "maxLength": 200,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "reason": {
-                            "maxLength": 200,
-                            "minLength": 1,
-                            "type": "string"
-                          }
-                        },
-                        "required": ["expected", "field", "reason"],
-                        "type": "object"
-                      },
-                      "message": {
-                        "enum": ["More than one address matches.", "Capacity is unavailable.", "Listing contact is unavailable.", "The page cursor has expired.", "The page cursor is not valid.", "Public data is unavailable.", "The request is not valid.", "No public record is available.", "No service is available for that request.", "That address is outside Commlo coverage.", "More than one place matches.", "The request rate is limited.", "Schedule data is unavailable.", "The search is too broad.", "More than one station matches.", "No Metra station matches that name or ID.", "This contract version is not supported."],
-                        "type": "string"
-                      },
-                      "retry_after_seconds": {
-                        "minimum": 1,
-                        "type": "integer"
-                      },
-                      "retryable": {
-                        "type": "boolean"
-                      }
-                    },
-                    "required": ["code", "message", "retryable"],
-                    "type": "object"
-                  },
-                  "schema_version": {
-                    "const": 1
-                  }
-                },
-                "required": ["error", "schema_version"],
-                "type": "object"
-              },
-              "PublicListing": {
-                "additionalProperties": false,
-                "properties": {
-                  "address_id": {
-                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "terminal_id": {
+                    "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$",
                     "type": "string"
                   },
-                  "attribution": {
-                    "anyOf": [
-                      {
-                        "maxLength": 200,
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "canonical_url": {
-                    "format": "uri",
-                    "pattern": "^https://",
-                    "type": "string"
-                  },
-                  "co_listing_contacts": {
-                    "items": {
-                      "$ref": "#/$defs/PublicListingContact"
-                    },
-                    "maxItems": 4,
-                    "type": "array"
-                  },
-                  "contact": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/$defs/PublicListingContact"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "effective_at": {
-                    "anyOf": [
-                      {
-                        "format": "date-time",
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "effective_local": {
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
-                    "type": "string"
-                  },
-                  "observed_at": {
-                    "anyOf": [
-                      {
-                        "format": "date-time",
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "observed_local": {
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
-                    "type": "string"
-                  },
-                  "projection_version": {
-                    "pattern": "^(?:0|[1-9][0-9]{0,18})$",
-                    "type": "string"
-                  },
-                  "representation": {
-                    "enum": ["current", "none"],
-                    "type": "string"
-                  },
-                  "schema_version": {
-                    "const": 1
-                  },
-                  "source": {
-                    "anyOf": [
-                      {
-                        "enum": ["agent_reported", "idx_own_listing", "mls_grid", "idx_observed"],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "status": {
-                    "enum": ["active", "pending", "sold", "off_market"],
-                    "type": "string"
-                  },
-                  "valid_until": {
-                    "anyOf": [
-                      {
-                        "format": "date-time",
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "valid_until_local": {
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
-                    "type": "string"
-                  }
-                },
-                "required": ["address_id", "attribution", "co_listing_contacts", "contact", "effective_at", "observed_at", "projection_version", "representation", "schema_version", "source", "status", "valid_until"],
-                "type": "object"
-              },
-              "PublicListingContact": {
-                "additionalProperties": false,
-                "properties": {
-                  "brokerage_name": {
-                    "maxLength": 160,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "business_phone": {
-                    "anyOf": [
-                      {
-                        "maxLength": 32,
-                        "minLength": 7,
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "business_website": {
-                    "anyOf": [
-                      {
-                        "format": "uri",
-                        "pattern": "^https://",
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "directory_contact_id": {
-                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-                    "type": "string"
-                  },
-                  "disclosure": {
-                    "const": "represents_seller"
-                  },
-                  "display_name": {
+                  "terminal_name": {
                     "maxLength": 120,
                     "minLength": 1,
                     "type": "string"
                   },
-                  "verification": {
-                    "enum": ["identity_verified", "provider_attributed"],
+                  "terminal_url": {
+                    "format": "uri",
+                    "pattern": "^https://",
                     "type": "string"
                   },
-                  "verified_at": {
-                    "format": "date-time",
-                    "type": "string"
+                  "total_minutes": {
+                    "description": "The walk, rounded up to whole minutes.",
+                    "minimum": 0,
+                    "type": "integer"
                   },
-                  "verified_local": {
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
-                    "type": "string"
+                  "walk_ms": {
+                    "maximum": 5400000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "walk_seconds": {
+                    "minimum": 0,
+                    "type": "number"
                   }
                 },
-                "required": ["brokerage_name", "business_phone", "business_website", "directory_contact_id", "disclosure", "display_name", "verification", "verified_at", "verified_local"],
+                "required": ["group", "kind", "terminal_id", "terminal_name", "total_minutes", "walk_ms", "walk_seconds"],
                 "type": "object"
               }
             },
@@ -2125,7 +2553,7 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:47c635f164585356880ec1a1247bf7ef0d5a46d857828d9158ab6880ecdc4a9f"
+          "digest": "sha256:ccd5a341f7066edf5cb9c5fabb923618a56b33c9375a7d52d470c1677c8c1286"
         },
         {
           "name": "report_issue",
@@ -2135,6 +2563,12 @@
             "additionalProperties": false,
             "description": "One report. Exactly one of address_id or address_text. At most one of window_id, arrive_by, or depart_after, as in the question asked.",
             "properties": {
+              "access": {
+                "default": "any",
+                "description": "The access option asked about, if any.",
+                "enum": ["any", "walk"],
+                "type": "string"
+              },
               "address_id": {
                 "description": "The address_id from the answer, when there was one.",
                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
@@ -2273,7 +2707,7 @@
                         "type": "object"
                       },
                       "message": {
-                        "enum": ["More than one address matches.", "Capacity is unavailable.", "Listing contact is unavailable.", "The page cursor has expired.", "The page cursor is not valid.", "Public data is unavailable.", "The request is not valid.", "No public record is available.", "No service is available for that request.", "That address is outside Commlo coverage.", "More than one place matches.", "The request rate is limited.", "Schedule data is unavailable.", "The search is too broad.", "More than one station matches.", "No Metra station matches that name or ID.", "This contract version is not supported."],
+                        "enum": ["More than one address matches.", "Capacity is unavailable.", "Listing contact is unavailable.", "The page cursor has expired.", "The page cursor is not valid.", "Public data is unavailable.", "The request is not valid.", "No public record is available.", "No service is available for that request.", "That address is outside Commlo coverage.", "More than one place matches.", "The request rate is limited.", "Schedule data is unavailable.", "The search is too broad.", "More than one station matches.", "No station matches that name or ID exactly. Any close matches are listed.", "This contract version is not supported."],
                         "type": "string"
                       },
                       "retry_after_seconds": {
@@ -2330,15 +2764,15 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:5f4e66bd8c385575e33302bca4cf3f6a7bc5492fded764be7461fe8d7496b47e"
+          "digest": "sha256:fb94f110b098a3bb9bc47a32fcb0ae420b2561346741209f36d8cd126d29cba8"
         },
         {
           "name": "station_info",
           "title": "Station info",
-          "description": "Facts about one Metra station in the Chicago area on one service date, by station ID or name: its routes and the downtown terminals it serves.",
+          "description": "Facts about one rail, subway or ferry station on one service date, by station ID or name: its lines and the downtown terminals it serves. Covers Metra stations in the Chicago area and the rail, subway and ferry stations of the New York and Washington DC areas.",
           "inputSchema": {
             "additionalProperties": false,
-            "description": "Exactly one of station_id or name. At most one of window_id, arrive_by, or depart_after: it limits terminal_services to the downtown terminals served at that time. Without one, terminal_services is the weekday peak (inbound_am, or outbound_pm when direction is outbound) or, on a Saturday or Sunday service_date, weekend_daytime. arrive_by and depart_after accept a clock time on the service date (H:MM, HH:MM, or HH:MM:SS, Chicago local time) or an RFC 3339 date-time with an offset.",
+            "description": "Exactly one of station_id or name. At most one of window_id, arrive_by, or depart_after: it limits terminal_services to the downtown terminals served at that time. Without one, terminal_services is the weekday peak (inbound_am, or outbound_pm when direction is outbound) or, on a Saturday or Sunday service_date, weekend_daytime. arrive_by and depart_after accept a clock time on the service date (H:MM, HH:MM, or HH:MM:SS, the station's local time) or an RFC 3339 date-time with an offset. region_id (chicago-il, ny-nj or washington-dc) limits a name to one area; without it a name found in several areas returns candidates.",
             "properties": {
               "arrive_by": {
                 "description": "A clock time on the service date (H:MM, HH:MM, or HH:MM:SS, local time in the region of the address or station) or an RFC 3339 date-time with an offset, for example 09:00, 2026-11-12T09:00:00-06:00, or 2026-11-12T15:00:00Z.",
@@ -2375,6 +2809,11 @@
               "name": {
                 "maxLength": 80,
                 "minLength": 1,
+                "type": "string"
+              },
+              "region_id": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
                 "type": "string"
               },
               "service_date": {
@@ -2454,7 +2893,7 @@
                         "type": "object"
                       },
                       "message": {
-                        "enum": ["More than one address matches.", "Capacity is unavailable.", "Listing contact is unavailable.", "The page cursor has expired.", "The page cursor is not valid.", "Public data is unavailable.", "The request is not valid.", "No public record is available.", "No service is available for that request.", "That address is outside Commlo coverage.", "More than one place matches.", "The request rate is limited.", "Schedule data is unavailable.", "The search is too broad.", "More than one station matches.", "No Metra station matches that name or ID.", "This contract version is not supported."],
+                        "enum": ["More than one address matches.", "Capacity is unavailable.", "Listing contact is unavailable.", "The page cursor has expired.", "The page cursor is not valid.", "Public data is unavailable.", "The request is not valid.", "No public record is available.", "No service is available for that request.", "That address is outside Commlo coverage.", "More than one place matches.", "The request rate is limited.", "Schedule data is unavailable.", "The search is too broad.", "More than one station matches.", "No station matches that name or ID exactly. Any close matches are listed.", "This contract version is not supported."],
                         "type": "string"
                       },
                       "retry_after_seconds": {
@@ -2507,6 +2946,11 @@
                     "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
                     "type": "string"
                   },
+                  "region_id": {
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                    "type": "string"
+                  },
                   "routes": {
                     "items": {
                       "additionalProperties": false,
@@ -2525,7 +2969,7 @@
                       "required": ["route_id", "route_name"],
                       "type": "object"
                     },
-                    "maxItems": 20,
+                    "maxItems": 40,
                     "minItems": 1,
                     "type": "array"
                   },
@@ -2610,10 +3054,10 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:94169fd1122c989337bfd45df93bcc7cfda0c88c4a930e4c82d96de2caeaea32"
+          "digest": "sha256:d0955e6d5921d37af420d144960590411816bd69cc11ec0a129b6c5bfdf64498"
         }
       ],
-      "digest": "sha256:3bc5a455998706c78f353527b04cd915c148cb481202f8d09467663b97833506"
+      "digest": "sha256:74e483e704dccb8eb1dc16379d03c07c72b106b8d277356001ceea4b3052a766"
     }
   }
 }

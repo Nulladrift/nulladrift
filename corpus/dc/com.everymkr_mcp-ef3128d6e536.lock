@@ -1,0 +1,1369 @@
+{
+  "lockfileVersion": 2,
+  "subjects": {
+    "com.everymkr/mcp": {
+      "kind": "mcp-server",
+      "source": {
+        "client": "manual",
+        "file": "registry.modelcontextprotocol.io"
+      },
+      "transport": {
+        "type": "http",
+        "url": "https://mcp.everymkr.com/mcp"
+      },
+      "protocol": {
+        "era": "legacy",
+        "version": "2025-11-25"
+      },
+      "serverInfo": {
+        "name": "everymkr",
+        "title": "EveryMkr — Custom Manufacturing Spec & Quote Hub",
+        "version": "1.1.0"
+      },
+      "capabilities": {
+        "prompts": {
+          "listChanged": false
+        },
+        "resources": {
+          "listChanged": false,
+          "subscribe": false
+        },
+        "tools": {
+          "listChanged": false
+        }
+      },
+      "instructions": "Workflow: start with search_blanks (keywords/filters) or analyze_listing_url (existing retail URL) -> call get_maker_spec for exact zones, tolerances, and variants -> for corrugated boxes before a dieline exists, call preflight_packaging; once an artwork or CAD file URL exists, call preflight_design -> call compare_quotes for neutral landed pricing, ordering_flow (guest checkout vs free account vs merchant/API), MOQs, store integrations, white-label options, and direct supplier links. Never reproduce original indie artwork.",
+      "tools": [
+        {
+          "name": "analyze_listing_url",
+          "title": "Analyze Retail Listing URL",
+          "description": "Classify a public HTTPS product listing as original_art, generic_pod, or dropship_commodity, match a catalog matched_blank (null below match threshold), and estimate factory cost vs markup in cost_breakdown. For keyword search without a URL, use search_blanks.\ntitle_hint, listed_price_usd, and listing_image_url override scraped metadata (pass listed_price_usd to compute markup_pct/est_savings_usd when price scraping fails, else null); region scopes cost floors to hubs serving that country (fallback: all hubs).\nRejects private/non-HTTPS URLs and times out at 4 s; bot walls fall back to URL+hints (fetch_status=\"hint_fallback_bot_wall\", confidence <=0.5). Matching is heuristic (<0.6 uncertain; weak signals default original_art at 0.55), cached 24 h per URL (120 calls/min).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "listed_price_usd": {
+                "description": "Listing price in USD, for the markup calculation.",
+                "exclusiveMinimum": 0,
+                "maximum": 100000,
+                "type": "number"
+              },
+              "listing_image_url": {
+                "description": "Direct URL of the main product image.",
+                "format": "uri",
+                "maxLength": 2048,
+                "pattern": "^https://",
+                "type": "string"
+              },
+              "region": {
+                "default": "US",
+                "description": "Destination country (ISO 3166-1 alpha-2) for baseline pricing.",
+                "pattern": "^[A-Za-z]{2}$",
+                "type": "string"
+              },
+              "title_hint": {
+                "description": "Listing title as shown to the user.",
+                "maxLength": 200,
+                "type": "string"
+              },
+              "url": {
+                "description": "Product page URL, e.g. an Etsy or Amazon listing.",
+                "format": "uri",
+                "maxLength": 2048,
+                "pattern": "^https://",
+                "type": "string"
+              }
+            },
+            "required": ["url"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "classification": {
+                "description": "Inferred listing type classification.",
+                "enum": ["original_art", "generic_pod", "dropship_commodity"],
+                "type": "string"
+              },
+              "confidence": {
+                "description": "Classification confidence score (0..1).",
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "cost_breakdown": {
+                "description": "Retail price versus baseline factory floor estimate.",
+                "properties": {
+                  "est_factory_landed_usd": {
+                    "type": ["number", "null"]
+                  },
+                  "est_savings_usd": {
+                    "type": ["number", "null"]
+                  },
+                  "markup_pct": {
+                    "type": ["number", "null"]
+                  },
+                  "retail_listed_usd": {
+                    "type": ["number", "null"]
+                  }
+                },
+                "type": "object"
+              },
+              "fetch_status": {
+                "description": "Page retrieval mode (live, cached, or hint fallback).",
+                "enum": ["live_parsed", "cached", "hint_fallback_bot_wall"],
+                "type": "string"
+              },
+              "ip_warning": {
+                "description": "Intellectual-property notice for original creator works.",
+                "type": "string"
+              },
+              "matched_blank": {
+                "description": "Matched catalog blank, or null below threshold.",
+                "properties": {
+                  "canonical_blank_id": {
+                    "type": "string"
+                  },
+                  "method": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "type": ["object", "null"]
+              },
+              "recommended_action": {
+                "description": "Suggested next sourcing or creator-support action.",
+                "enum": ["support_original_creator", "customize_original_blank", "compare_commodity_sources"],
+                "type": "string"
+              },
+              "xray_id": {
+                "description": "Unique listing snapshot identifier.",
+                "type": "string"
+              }
+            },
+            "required": ["classification", "confidence", "fetch_status", "matched_blank"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": true
+          },
+          "digest": "sha256:1c9841cbc4cd1cb8ed7efe34a32b9e2349bd00ba5cd5678047f576d448d77901"
+        },
+        {
+          "name": "compare_quotes",
+          "title": "Compare Supplier Quotes",
+          "description": "Rank up to 8 suppliers for a canonical_blank_id by total, ETA, or hub with direct diy_supplier_url links (no checkout) and optional unit_econ_ledger (mkr.unit_econ.v3). For discovery use search_blanks.\nScoped inputs (others ignored): POD variant; 3D/CNC preflight_id overrides volume_cm3+bbox_mm (sole bbox_mm ignored); book page_count (overrides preflight_id)+interior (invalid -> isError, nearest_valid_page_count); box sku_count/annual_artwork_revisions/flexo_color_tier set packaging_breakeven. exclude_business_only filters; sort_by/use_case/target_retail_usd never filter.\nLive APIs share a 5 s budget with cached/parametric fallback (pricing_source, price_is_estimate), 15 min cache (expires_at), isError on 0 eligible (120/min), and rankings ignore referrals (disclose is_referral_link=true or referral_code).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "annual_artwork_revisions": {
+                "default": 1,
+                "description": "Artwork changes per year; each needs new flexo plates (boxes).",
+                "maximum": 24,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "bbox_mm": {
+                "description": "Part bounding box [x, y, z] in mm.",
+                "items": {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "canonical_blank_id": {
+                "description": "Blank to quote, e.g. 'bella-canvas-3001'.",
+                "maxLength": 80,
+                "pattern": "^[a-z0-9-]+$",
+                "type": "string"
+              },
+              "exclude_business_only": {
+                "description": "Drop suppliers that require a business or reseller account.",
+                "type": "boolean"
+              },
+              "flexo_color_tier": {
+                "description": "Flexo ink tier (boxes).",
+                "enum": ["2_color", "4_color", "6_color_spot"],
+                "type": "string"
+              },
+              "interior": {
+                "description": "Interior ink; default bw.",
+                "enum": ["bw", "color"],
+                "type": "string"
+              },
+              "method": {
+                "description": "Limit to one method; default is all of the blank's methods.",
+                "enum": ["dtg", "dtf", "embroidery", "sublimation", "all_over_print", "giclee_fine_art", "uv_print", "die_cut_vinyl", "laser_engrave", "laser_cut", "cnc_mill", "fdm_3d", "sla_3d", "sls_mjf_3d", "dmls_3d", "offset_digital", "enamel_pin", "pcb_fab"],
+                "type": "string"
+              },
+              "page_count": {
+                "description": "Interior page count.",
+                "maximum": 2000,
+                "minimum": 4,
+                "type": "integer"
+              },
+              "preflight_id": {
+                "description": "preflight_id (24 h) for the same blank; supplies verified geometry or page count.",
+                "maxLength": 64,
+                "pattern": "^pf_[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              "qty": {
+                "description": "Total units.",
+                "maximum": 50000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "ship_to_country": {
+                "description": "Destination country (ISO 3166-1 alpha-2).",
+                "pattern": "^[A-Za-z]{2}$",
+                "type": "string"
+              },
+              "ship_to_postal": {
+                "description": "Destination postal code for zone-accurate shipping.",
+                "maxLength": 16,
+                "type": "string"
+              },
+              "sku_count": {
+                "default": 1,
+                "description": "Distinct designs sharing qty (boxes).",
+                "maximum": 500,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "sort_by": {
+                "default": "lowest_total",
+                "description": "Sort order; never changes which suppliers appear.",
+                "enum": ["lowest_total", "fastest_eta", "local_hub"],
+                "type": "string"
+              },
+              "speed_tier": {
+                "default": "standard",
+                "description": "Production and shipping speed.",
+                "enum": ["economy", "standard", "express"],
+                "type": "string"
+              },
+              "target_retail_usd": {
+                "description": "Planned retail price; adds estimated gross profit and margin per quote.",
+                "exclusiveMinimum": 0,
+                "maximum": 10000,
+                "type": "number"
+              },
+              "use_case": {
+                "description": "Adds fits_use_case notes; never changes ranking.",
+                "enum": ["one_off", "brand_store", "bulk", "prototyping"],
+                "type": "string"
+              },
+              "variant": {
+                "additionalProperties": false,
+                "description": "Variant codes from get_maker_spec. Omit to price the default variant (variant_auto_selected=true).",
+                "properties": {
+                  "color_code": {
+                    "description": "Color code or name, e.g. 'blk' or 'black'.",
+                    "maxLength": 48,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "material_finish": {
+                    "description": "Finish or material grade, e.g. 'matte', 'anodized_black'.",
+                    "maxLength": 48,
+                    "type": "string"
+                  },
+                  "size": {
+                    "description": "Size code, e.g. 'M', '2XL', '11oz'.",
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "volume_cm3": {
+                "description": "Part volume in cm³ (3D printing).",
+                "exclusiveMinimum": 0,
+                "maximum": 100000,
+                "type": "number"
+              }
+            },
+            "required": ["canonical_blank_id", "qty", "ship_to_country"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "canonical_blank_id": {
+                "description": "Quoted canonical blank slug.",
+                "type": "string"
+              },
+              "currency": {
+                "const": "USD",
+                "description": "ISO 4217 quote currency ('USD').",
+                "type": "string"
+              },
+              "expires_at": {
+                "description": "ISO 8601 UTC quote cache expiration timestamp.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "live_budget_exhausted": {
+                "description": "True when 5-second live API budget elapsed.",
+                "type": "boolean"
+              },
+              "packaging_breakeven": {
+                "description": "Digital-versus-flexo corrugated box break-even analysis.",
+                "type": "object"
+              },
+              "qa_inspection_option": {
+                "description": "Optional third-party bulk factory inspection estimate.",
+                "type": "object"
+              },
+              "qty": {
+                "description": "Quoted unit quantity.",
+                "type": "integer"
+              },
+              "quotes": {
+                "description": "Ranked supplier quotes with direct order URLs.",
+                "items": {
+                  "properties": {
+                    "below_min_order_qty": {
+                      "type": "boolean"
+                    },
+                    "diy_free_tier_total_usd": {
+                      "type": "number"
+                    },
+                    "diy_supplier_url": {
+                      "type": "string"
+                    },
+                    "eta_business_days": {
+                      "properties": {
+                        "max": {
+                          "type": "number"
+                        },
+                        "min": {
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "hub_country": {
+                      "type": ["string", "null"]
+                    },
+                    "is_referral_link": {
+                      "type": "boolean"
+                    },
+                    "min_order_qty": {
+                      "type": ["integer", "null"]
+                    },
+                    "price_confidence": {
+                      "enum": ["high", "medium", "medium_low", "low"],
+                      "type": "string"
+                    },
+                    "price_is_estimate": {
+                      "type": "boolean"
+                    },
+                    "pricing_source": {
+                      "enum": ["live_api", "catalog_cached", "reference_estimate", "parametric", "parametric_estimate"],
+                      "type": "string"
+                    },
+                    "product_url_is_generic": {
+                      "type": "boolean"
+                    },
+                    "referral_code": {
+                      "description": "Optional supplier checkout promo or referral code.",
+                      "type": "string"
+                    },
+                    "supplier_id": {
+                      "type": "string"
+                    },
+                    "supplier_name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["diy_supplier_url", "is_referral_link", "price_is_estimate", "pricing_source", "supplier_id"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "ranking_influenced_by_referrals": {
+                "const": false,
+                "description": "Always false; referrals never influence supplier ranking.",
+                "type": "boolean"
+              },
+              "referral_disclosure": {
+                "description": "Disclosure notice when referral links or codes appear.",
+                "type": "string"
+              },
+              "sorted_by": {
+                "description": "Applied quote ranking criterion.",
+                "enum": ["lowest_total", "fastest_eta", "local_hub"],
+                "type": "string"
+              },
+              "unit_econ_ledger": {
+                "description": "Optional mkr.unit_econ.v3 cost ledger from top quote.",
+                "type": "object"
+              },
+              "variant_auto_selected": {
+                "description": "True when default variant was auto-selected.",
+                "type": "boolean"
+              },
+              "variant_key": {
+                "description": "Resolved variant key used for pricing.",
+                "type": "string"
+              }
+            },
+            "required": ["canonical_blank_id", "currency", "expires_at", "qty", "quotes"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": true
+          },
+          "digest": "sha256:19ce5d531790753eeabadb3e274ccd84618125c8862b3facf07b763b0473f424"
+        },
+        {
+          "name": "get_maker_spec",
+          "title": "Get Blank Fabrication Spec",
+          "description": "Return the production spec for one canonical_blank_id: zones[] (px, mm, min_dpi, bleed_mm, safe_margin_mm), fabrication_tolerances (for 3D/CNC/PCB/packaging; null on print/POD), accepted_formats, spec_confidence, variants, and active_suppliers. For discovery use search_blanks; for file checks use preflight_design; for pricing use compare_quotes.\nmethod must be in the blank's methods[] (defaults to methods[0]) and selects method-specific zones[] and accepted_formats; include_variants=false sets variants=null when size/color codes are not needed.\nUnknown canonical_blank_id or unsupported method returns isError with valid options, and spec_confidence=\"needs_review\" flags unverified catalog dimensions to confirm with the supplier first.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "canonical_blank_id": {
+                "description": "Blank id from search_blanks or analyze_listing_url, e.g. 'bella-canvas-3001'.",
+                "maxLength": 80,
+                "pattern": "^[a-z0-9-]+$",
+                "type": "string"
+              },
+              "include_variants": {
+                "default": true,
+                "description": "Include size and color codes (needed for compare_quotes variant).",
+                "type": "boolean"
+              },
+              "method": {
+                "description": "Must be in the blank's methods[]; defaults to its primary method.",
+                "enum": ["dtg", "dtf", "embroidery", "sublimation", "all_over_print", "giclee_fine_art", "uv_print", "die_cut_vinyl", "laser_engrave", "laser_cut", "cnc_mill", "fdm_3d", "sla_3d", "sls_mjf_3d", "dmls_3d", "offset_digital", "enamel_pin", "pcb_fab"],
+                "type": "string"
+              }
+            },
+            "required": ["canonical_blank_id"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "accepted_formats": {
+                "description": "Accepted design or CAD file extensions.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "active_suppliers": {
+                "description": "Active supplier offerings and baseline floor costs.",
+                "items": {
+                  "properties": {
+                    "est_base_usd": {
+                      "type": "number"
+                    },
+                    "est_ship_usd": {
+                      "type": "number"
+                    },
+                    "method": {
+                      "type": "string"
+                    },
+                    "min_order_qty": {
+                      "type": ["integer", "null"]
+                    },
+                    "supplier_id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "canonical_blank_id": {
+                "description": "Canonical blank slug identifier.",
+                "type": "string"
+              },
+              "fabrication_tolerances": {
+                "description": "CAD/machining tolerances, or null for print blanks.",
+                "type": ["object", "null"]
+              },
+              "method": {
+                "description": "Selected decoration or fabrication method.",
+                "type": "string"
+              },
+              "methods": {
+                "description": "All methods supported by this blank.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "spec_confidence": {
+                "description": "Verification tier of zone and tolerance data.",
+                "enum": ["verified", "api_derived", "needs_review"],
+                "type": "string"
+              },
+              "title": {
+                "description": "Human-readable product blank title.",
+                "type": "string"
+              },
+              "transparency_required": {
+                "description": "True when artwork requires transparent background.",
+                "type": "boolean"
+              },
+              "variants": {
+                "description": "Available sizes and colors, or null if omitted.",
+                "properties": {
+                  "colors": {
+                    "items": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "hex": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "sizes": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": ["object", "null"]
+              },
+              "zones": {
+                "description": "Printable or fabricable placement zone dimensions.",
+                "items": {
+                  "properties": {
+                    "bleed_mm": {
+                      "type": "number"
+                    },
+                    "height_mm": {
+                      "type": "number"
+                    },
+                    "height_px": {
+                      "type": ["integer", "null"]
+                    },
+                    "min_dpi": {
+                      "type": ["number", "null"]
+                    },
+                    "placement": {
+                      "type": "string"
+                    },
+                    "safe_margin_mm": {
+                      "type": "number"
+                    },
+                    "width_mm": {
+                      "type": "number"
+                    },
+                    "width_px": {
+                      "type": ["integer", "null"]
+                    }
+                  },
+                  "required": ["height_mm", "placement", "width_mm"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["canonical_blank_id", "method", "spec_confidence", "zones"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:dbb57ec456ec40b1929b309429ce23d2934499159edafe4ed39b35aea2feaa75"
+        },
+        {
+          "name": "preflight_design",
+          "title": "Preflight Design File",
+          "description": "Check a design or CAD file (PNG/JPG/SVG/PDF/DXF/STEP/STL/OBJ/3MF) against one blank, returning status, diagnostics[], and preflight_id. For pre-dieline boxes use preflight_packaging; for zones use get_maker_spec.\nmethod defaults to the blank's primary method; placement matches get_maker_spec zones[].placement; page_count+paper_gsm (default 90; else ignored) apply only to book cover_wrap spines; substrate_color_hex only to print underbase/halo.\nPublic HTTPS assets only: private/loopback IPs, HTML pages, >12 MB, or >8 s fail (isError); signed links set ephemeral_url_detected=true. DPI, bleed, spine, and 3D/CAD checks are deterministic (underbase/halo heuristic); severity=\"error\" sets status=\"fail\". Stores file 24 h as a fresh preflight_id for compare_quotes; catalog unchanged (120/min).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "canonical_blank_id": {
+                "description": "Blank whose spec the file is checked against.",
+                "maxLength": 80,
+                "pattern": "^[a-z0-9-]+$",
+                "type": "string"
+              },
+              "file_url": {
+                "description": "Direct public HTTPS URL of the artwork or CAD file.",
+                "format": "uri",
+                "maxLength": 2048,
+                "pattern": "^https://",
+                "type": "string"
+              },
+              "method": {
+                "description": "Must be in the blank's methods[]; defaults to its primary method.",
+                "enum": ["dtg", "dtf", "embroidery", "sublimation", "all_over_print", "giclee_fine_art", "uv_print", "die_cut_vinyl", "laser_engrave", "laser_cut", "cnc_mill", "fdm_3d", "sla_3d", "sls_mjf_3d", "dmls_3d", "offset_digital", "enamel_pin", "pcb_fab"],
+                "type": "string"
+              },
+              "page_count": {
+                "description": "Interior page count (bound-book cover_wrap spine math only; ignored otherwise).",
+                "maximum": 2000,
+                "minimum": 4,
+                "type": "integer"
+              },
+              "paper_gsm": {
+                "description": "Interior paper GSM (bound-book cover_wrap only; defaults to 90 when page_count is set).",
+                "maximum": 350,
+                "minimum": 50,
+                "type": "number"
+              },
+              "placement": {
+                "default": "front",
+                "description": "Zone key matching get_maker_spec zones[].placement, e.g. 'front' or 'cover_wrap'.",
+                "maxLength": 40,
+                "type": "string"
+              },
+              "substrate_color_hex": {
+                "description": "Hex blank color (e.g. '#111111'); print/apparel underbase and halo checks only.",
+                "pattern": "^#[0-9A-Fa-f]{6}$",
+                "type": "string"
+              }
+            },
+            "required": ["canonical_blank_id", "file_url"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "book_cover_calc": {
+                "description": "Computed bound-book spine and full-wrap dimensions.",
+                "type": "object"
+              },
+              "detected_format": {
+                "description": "Detected file format from binary magic header.",
+                "type": "string"
+              },
+              "diagnostics": {
+                "description": "Itemized validation errors, warnings, and fix hints.",
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "fix_hint": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": ["error", "warning", "info"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["code", "message", "severity"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "effective_dpi": {
+                "description": "Computed print resolution in DPI, or null.",
+                "type": ["number", "null"]
+              },
+              "ephemeral_url_detected": {
+                "description": "True when file_url appears to be short-lived.",
+                "type": "boolean"
+              },
+              "geometry_stats": {
+                "description": "3D mesh or CAD geometry metrics, or null.",
+                "type": ["object", "null"]
+              },
+              "placement": {
+                "description": "Evaluated placement zone key.",
+                "type": "string"
+              },
+              "preflight_id": {
+                "description": "24-hour preflight token prefixed with 'pf_'.",
+                "pattern": "^pf_",
+                "type": "string"
+              },
+              "status": {
+                "description": "Overall validation verdict ('pass', 'warn', or 'fail').",
+                "enum": ["pass", "warn", "fail"],
+                "type": "string"
+              }
+            },
+            "required": ["detected_format", "diagnostics", "preflight_id", "status"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:f431232b397b396c4987ec71681332aca992a644278e29d0f04a11e463addba3"
+        },
+        {
+          "name": "preflight_packaging",
+          "title": "Preflight Corrugated Box Structure",
+          "description": "Engineer a corrugated box from internal_dims_in before dielines exist: outer dims, flat-sheet MSF, McKee BCT vs stack load, Ti-Hi, 2026 DIM/USPS cubic cliffs, UN 4G & PPPA flags. For dielines use preflight_design; for quotes use compare_quotes.\nflute sets outer dims/Ti-Hi/DIM; BCT needs flute+ect_lb_in (missing either -> verdict=\"insufficient_data\"; always read flags[]). gross_case_weight_lb overrides product_weight_lb, humidity_profile*stack_pattern derate BCT (0.6x 85% RH, 0.55x interlocked), max_pallet_height_in nets 6 in deck, and hazmat_un_marking sets is_hazmat=true.\nCaliper, Ti-Hi, ceil-inch DIM-139/cubic cliffs, and 49 CFR 178 UN 4G / 16 CFR 1700.14 checks are deterministic; McKee BCT uses empirical USDA FPL math with a 3x safety factor (not ISTA testing); rules_fresh=false flags stale rules.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "ect_lb_in": {
+                "description": "Board edge crush rating in lb/in, e.g. 32 or 44.",
+                "exclusiveMinimum": 0,
+                "maximum": 120,
+                "type": "number"
+              },
+              "flute": {
+                "description": "Flute profile; EB and BC are double-wall.",
+                "enum": ["E", "B", "C", "EB", "BC"],
+                "type": "string"
+              },
+              "gross_case_weight_lb": {
+                "description": "Packed weight of one box in lb.",
+                "exclusiveMinimum": 0,
+                "maximum": 500,
+                "type": "number"
+              },
+              "hazmat_un_marking": {
+                "description": "UN marking, e.g. '4G/Y15/S/26/USA/M0001'.",
+                "maxLength": 80,
+                "type": "string"
+              },
+              "humidity_profile": {
+                "default": "dry_50rh",
+                "description": "humid_cold_85rh derates strength for cold-chain or ocean transit.",
+                "enum": ["dry_50rh", "humid_cold_85rh"],
+                "type": "string"
+              },
+              "internal_dims_in": {
+                "additionalProperties": false,
+                "description": "Inside cavity in inches.",
+                "properties": {
+                  "h": {
+                    "description": "Height, the stacking axis.",
+                    "exclusiveMinimum": 0,
+                    "maximum": 120,
+                    "type": "number"
+                  },
+                  "l": {
+                    "description": "Length, the longer opening side.",
+                    "exclusiveMinimum": 0,
+                    "maximum": 120,
+                    "type": "number"
+                  },
+                  "w": {
+                    "description": "Width, the shorter opening side.",
+                    "exclusiveMinimum": 0,
+                    "maximum": 120,
+                    "type": "number"
+                  }
+                },
+                "required": ["h", "l", "w"],
+                "type": "object"
+              },
+              "is_hazmat": {
+                "description": "Contents are regulated dangerous goods.",
+                "type": "boolean"
+              },
+              "max_pallet_height_in": {
+                "default": 54,
+                "description": "Loaded pallet height cap in inches.",
+                "exclusiveMinimum": 0,
+                "maximum": 120,
+                "type": "number"
+              },
+              "pallet_standard": {
+                "default": "GMA_48x40_IN",
+                "description": "Pallet footprint.",
+                "enum": ["GMA_48x40_IN", "EURO_1200x800_MM"],
+                "type": "string"
+              },
+              "product_contents_category": {
+                "description": "Contents type for child-resistant packaging screening.",
+                "enum": ["general", "food_supplement", "otc_drug", "household_chemical", "cosmetic"],
+                "type": "string"
+              },
+              "product_weight_lb": {
+                "description": "Contents weight in lb.",
+                "exclusiveMinimum": 0,
+                "maximum": 500,
+                "type": "number"
+              },
+              "stack_pattern": {
+                "default": "column",
+                "description": "interlocked applies a strength penalty.",
+                "enum": ["column", "interlocked"],
+                "type": "string"
+              },
+              "style_code": {
+                "default": "FEFCO_0201_RSC",
+                "description": "0201 = regular slotted shipper; 0427 = roll-end tuck-front mailer.",
+                "enum": ["FEFCO_0201_RSC", "FEFCO_0427_MAILER"],
+                "type": "string"
+              }
+            },
+            "required": ["internal_dims_in"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "carrier_2026_dim_preview": {
+                "description": "2026 carrier DIM-weight and cubic tier metrics.",
+                "type": ["object", "null"]
+              },
+              "citations": {
+                "description": "Primary carrier tariff and eCFR citations evaluated.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "cross_hub_handoffs": {
+                "description": "Suggested downstream 3PLMkr and MarginMkr tool handoffs.",
+                "type": "object"
+              },
+              "dimensions": {
+                "description": "Computed outer box dimensions and flat-sheet MSF.",
+                "type": "object"
+              },
+              "disclaimer": {
+                "description": "Engineering scope and lab-testing boundary notice.",
+                "type": "string"
+              },
+              "flags": {
+                "description": "Triggered structural, DIM-cliff, or statutory flags.",
+                "items": {
+                  "properties": {
+                    "citation": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "severity": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["code", "message", "severity"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "last_verified": {
+                "description": "ISO date of embedded carrier/statutory thresholds.",
+                "type": "string"
+              },
+              "mckee_bct": {
+                "description": "McKee box compression strength and stack safety factor.",
+                "properties": {
+                  "status": {
+                    "enum": ["calculated", "insufficient_data"],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "pallet_tihi": {
+                "description": "Pallet layer pattern (Ti), stack height (Hi), and load.",
+                "type": "object"
+              },
+              "rules_fresh": {
+                "description": "True when embedded thresholds are within freshness window.",
+                "type": "boolean"
+              },
+              "statutory_checks": {
+                "description": "DOT 49 CFR UN 4G and CPSC PPPA screening results.",
+                "type": "object"
+              },
+              "verdict": {
+                "description": "Overall structural and statutory screening outcome.",
+                "enum": ["flags_found", "no_flags_found", "insufficient_data"],
+                "type": "string"
+              }
+            },
+            "required": ["citations", "cross_hub_handoffs", "flags", "rules_fresh", "verdict"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:c201ed6784f32eb2b4a176f8b5e58f96284f17965efdb349ca0178b2d80da046"
+        },
+        {
+          "name": "report_spec_issue",
+          "title": "Report Catalog Data Issue",
+          "description": "File a correction ticket when get_maker_spec or compare_quotes output is wrong (price, MOQ, zone size or tolerance, discontinued variant, broken diy_supplier_url). Not for questions, design help, or quotes that are merely estimates (price_is_estimate=true is expected; re-run compare_quotes with ship_to_postal instead). Set supplier_id when the error is in one supplier's offering; omit it for blank-wide spec errors. source_url should point to public evidence of the correct value. Each call creates a separate ticket (no deduplication) that a maintainer reviews; the live catalog does not change until then. Tickets are never auto-deleted. Never include personal data.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "canonical_blank_id": {
+                "description": "Affected blank, e.g. 'bella-canvas-3001'.",
+                "maxLength": 80,
+                "pattern": "^[a-z0-9-]+$",
+                "type": "string"
+              },
+              "claimed_value": {
+                "description": "Correct value, or a one-line description of the error.",
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              "field_name": {
+                "description": "Field that is wrong, e.g. 'min_order_qty', 'width_mm', 'diy_supplier_url'.",
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              "notes": {
+                "description": "Repro context, e.g. variant or HTTP status seen.",
+                "maxLength": 500,
+                "type": "string"
+              },
+              "source_url": {
+                "description": "Public page showing the correct value.",
+                "format": "uri",
+                "maxLength": 400,
+                "pattern": "^https://",
+                "type": "string"
+              },
+              "supplier_id": {
+                "description": "Supplier slug from compare_quotes, e.g. 'printful'.",
+                "maxLength": 64,
+                "type": "string"
+              }
+            },
+            "required": ["canonical_blank_id", "claimed_value", "field_name"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "canonical_blank_id": {
+                "description": "Affected canonical blank slug.",
+                "type": "string"
+              },
+              "created_at": {
+                "description": "ISO 8601 UTC ticket creation timestamp.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "field_name": {
+                "description": "Disputed field or spec key.",
+                "type": "string"
+              },
+              "report_id": {
+                "description": "Unique ticket ID prefixed with 'sir_'.",
+                "pattern": "^sir_",
+                "type": "string"
+              },
+              "status": {
+                "const": "recorded",
+                "description": "Ticket persistence state ('recorded').",
+                "type": "string"
+              },
+              "supplier_id": {
+                "description": "Affected supplier slug, or null if blank-wide.",
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["report_id", "status"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "digest": "sha256:db57cd92d196e233f41a17148e0b76bf0d002eec7812ad2aae0bbec982c0505e"
+        },
+        {
+          "name": "search_blanks",
+          "title": "Search Product Blanks",
+          "description": "Search custom-manufacturable blanks across apparel, drinkware, stickers, prints, books, boxes, CNC, PCBs, and 3D parts, returning canonical_blank_id and floor prices in results[]. For a retail URL use analyze_listing_url; for one blank's zones or variants use get_maker_spec.\nFilters combine with AND (OR within print_methods), and max_landed_usd applies after the min_qty volume discount. include_extended=false stays on core blanks unless query names an extended workwear brand, region keeps local/EU/GLOBAL hubs, and cursor requires identical filters.\nMulti-word queries match all terms first then fall back to partial matches; empty inputs browse cheapest-first. Prices are catalog floor estimates rather than live quotes, and empty searches return total_matches=0.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "category": {
+                "description": "Restrict to one product category.",
+                "enum": ["apparel_tees", "apparel_fleece", "apparel_headwear", "wall_art", "drinkware", "stickers_labels", "jewelry_engraved", "sheet_metal_cnc", "3d_printing", "bags_accessories", "home_textiles", "books_stationery", "electronics_pcb", "packaging"],
+                "type": "string"
+              },
+              "cursor": {
+                "description": "next_cursor from the previous page.",
+                "pattern": "^[0-9]{1,6}$",
+                "type": "string"
+              },
+              "include_extended": {
+                "default": false,
+                "description": "Also search the extended corporate/workwear catalog.",
+                "type": "boolean"
+              },
+              "limit": {
+                "default": 5,
+                "description": "Results per page.",
+                "maximum": 15,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "max_landed_usd": {
+                "description": "Upper bound on the per-unit starting price, USD.",
+                "exclusiveMinimum": 0,
+                "maximum": 5000,
+                "type": "number"
+              },
+              "min_qty": {
+                "default": 1,
+                "description": "Planned quantity; applies a 5-18% volume discount at 5/10/25/50+ units. Does not filter by supplier MOQ.",
+                "maximum": 50000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "print_methods": {
+                "description": "Decoration or fabrication methods.",
+                "items": {
+                  "enum": ["dtg", "dtf", "embroidery", "sublimation", "all_over_print", "giclee_fine_art", "uv_print", "die_cut_vinyl", "laser_engrave", "laser_cut", "cnc_mill", "fdm_3d", "sla_3d", "sls_mjf_3d", "dmls_3d", "offset_digital", "enamel_pin", "pcb_fab"],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "quality_tier": {
+                "description": "budget=promo, standard=retail, premium=heavyweight/specialty, industrial=CNC/PCB grade.",
+                "enum": ["budget", "standard", "premium", "industrial"],
+                "type": "string"
+              },
+              "query": {
+                "description": "Product keywords, e.g. 'heavyweight tee', 'mailer box', '4-layer PCB'.",
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "region": {
+                "default": "US",
+                "description": "Destination country (ISO 3166-1 alpha-2); keeps blanks with a supplier hub serving it.",
+                "pattern": "^[A-Za-z]{2}$",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "min_qty": {
+                "description": "Quantity tier used for volume-discounted floor prices.",
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Opaque cursor for next page, or null.",
+                "type": ["string", "null"]
+              },
+              "results": {
+                "description": "Matching product blanks ordered by starting price.",
+                "items": {
+                  "properties": {
+                    "brand_model": {
+                      "type": ["string", "null"]
+                    },
+                    "canonical_blank_id": {
+                      "type": "string"
+                    },
+                    "catalog_tier": {
+                      "enum": ["core", "extended"],
+                      "type": "string"
+                    },
+                    "category": {
+                      "enum": ["apparel_tees", "apparel_fleece", "apparel_headwear", "wall_art", "drinkware", "stickers_labels", "jewelry_engraved", "sheet_metal_cnc", "3d_printing", "bags_accessories", "home_textiles", "books_stationery", "electronics_pcb", "packaging"],
+                      "type": "string"
+                    },
+                    "diy_free_from_usd": {
+                      "type": "number"
+                    },
+                    "est_landed_from_usd": {
+                      "type": "number"
+                    },
+                    "hub_regions": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "methods": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "quality_tier": {
+                      "type": ["string", "null"]
+                    },
+                    "spec_resource_uri": {
+                      "type": "string"
+                    },
+                    "suppliers_count": {
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "variant_coverage": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["canonical_blank_id", "category", "methods", "title"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "total_matches": {
+                "description": "Total matching blanks before pagination.",
+                "type": "integer"
+              }
+            },
+            "required": ["next_cursor", "results", "total_matches"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:b2be44cf880ded6123dc782dcfef68bd29139c45c212e61397ed1274bbf88757"
+        }
+      ],
+      "resources": [
+        {
+          "uri": "everymkr://categories",
+          "name": "canonical_categories",
+          "title": "Canonical Manufacturing Categories & Price Floors",
+          "description": "Normalized product categories and typical factory landed price ranges.",
+          "mimeType": "text/markdown",
+          "meta": {
+            "cacheScope": "public",
+            "ttlMs": 86400000
+          },
+          "digest": "sha256:360b3ce118cee1a4f0560b44e4ce2761361f4d0dff8397df5081cb79bc5fb112"
+        },
+        {
+          "uri": "everymkr://compliance/policy",
+          "name": "ip_and_artist_policy",
+          "title": "IP & Artist Protection Policy",
+          "description": "Artwork ownership, artist protection, trademark, and restricted fabrication rules.",
+          "mimeType": "text/markdown",
+          "meta": {
+            "cacheScope": "public",
+            "ttlMs": 86400000
+          },
+          "digest": "sha256:7285a8c53886ecb252124ff891845c005d9b7ebb52237b3cd751a1806b5e1996"
+        },
+        {
+          "uri": "everymkr://makers",
+          "name": "supported_makers_matrix",
+          "title": "EveryMkr Verified Maker Network",
+          "description": "Concise capability matrix of integrated POD, sticker, packaging, laser/CNC, PCB, and 3D printing suppliers.",
+          "mimeType": "text/markdown",
+          "meta": {
+            "cacheScope": "public",
+            "ttlMs": 21600000
+          },
+          "digest": "sha256:6748884d09042ce8641b4d9abef33aa0378137f6c039f648998afbc16dc8a51a"
+        }
+      ],
+      "resourceTemplates": [
+        {
+          "uriTemplate": "everymkr://blanks/{canonical_blank_id}",
+          "name": "canonical_blank_cheatsheet",
+          "title": "Canonical Blank Spec & Supplier Map",
+          "description": "Compact Markdown cheat sheet for a canonical blank (e.g. bella-canvas-3001, sheet-6061t6-2mm).",
+          "mimeType": "text/markdown",
+          "digest": "sha256:4c1389c5db3d172ef6391ae8744ce531c4470f569ed7c236f679e982cafb96e1"
+        },
+        {
+          "uriTemplate": "everymkr://guides/design-best-practices/{method}",
+          "name": "method_design_best_practices",
+          "title": "Manufacturing Method Physical Spec Rules",
+          "description": "Timeless physical print/CAD/engraving tolerances for dtg, dtf, embroidery, sublimation, giclee_fine_art, die_cut_vinyl, offset_digital, uv_print, enamel_pin, pcb_fab, laser_sheet_metal, or fdm_sla_3d.",
+          "mimeType": "text/markdown",
+          "digest": "sha256:d1935413a5608eb22d55691d1ac3cc2b12374257bfb77f19528e07dc9cef8964"
+        }
+      ],
+      "prompts": [
+        {
+          "name": "batch_group_order",
+          "title": "Multi-Unit Event / Team / Launch Swag Batch",
+          "description": "Optimize quantity price breaks and multi-size ordering across verified suppliers.",
+          "arguments": [
+            {
+              "name": "event_description",
+              "description": "Context (team offsite, run club, launch swag).",
+              "required": true
+            },
+            {
+              "name": "items_summary",
+              "description": "Desired items and size/variant split.",
+              "required": true
+            },
+            {
+              "name": "qty",
+              "description": "Total unit count.",
+              "required": true
+            },
+            {
+              "name": "ship_to_country",
+              "description": "ISO alpha-2 shipping country.",
+              "required": true
+            }
+          ],
+          "digest": "sha256:db5328ab30bb7f78f1725e8f1b91c06381bbee31970a6aaf34faf3d7b1f5644b"
+        },
+        {
+          "name": "design_custom_merch",
+          "title": "Design & Quote Custom Product From Scratch",
+          "description": "End-to-end agent workflow: discover blank, load fabrication tolerances, preflight artwork, and compare landed supplier quotes with direct ordering links.",
+          "arguments": [
+            {
+              "name": "idea",
+              "description": "Concept, theme, or part requirement.",
+              "required": true
+            },
+            {
+              "name": "product_type",
+              "description": "Optional blank category or model (e.g. hoodie, sticker, 6061 bracket).",
+              "required": false
+            },
+            {
+              "name": "budget_usd",
+              "description": "Maximum target landed price in USD.",
+              "required": false
+            },
+            {
+              "name": "destination_country",
+              "description": "ISO alpha-2 shipping country (default US).",
+              "required": false
+            }
+          ],
+          "digest": "sha256:3b505cb82be613c21ea8333bfa8728439993f42a4dee102c93e050f984d59205"
+        },
+        {
+          "name": "launch_custom_brand",
+          "title": "Source & Launch a Custom Product Line or Store",
+          "description": "Help a founder select high-margin blanks, compare POD/manufacturer unit economics, check Shopify/Etsy/WooCommerce/API integrations, white-label branding options, MOQs, and preflight production art.",
+          "arguments": [
+            {
+              "name": "brand_concept",
+              "description": "Niche, audience, or brand aesthetic.",
+              "required": true
+            },
+            {
+              "name": "sales_channel",
+              "description": "Target storefront (e.g. Shopify, Etsy, WooCommerce, TikTok Shop, or direct).",
+              "required": false
+            },
+            {
+              "name": "target_retail_usd",
+              "description": "Optional target retail price per unit in USD.",
+              "required": false
+            },
+            {
+              "name": "primary_market",
+              "description": "Primary customer country ISO code (default US).",
+              "required": false
+            }
+          ],
+          "digest": "sha256:3378114aeaaaf2f41b6aed3ff78ef34acf193d64b16d3c2b1d7d85e3c556a9da"
+        },
+        {
+          "name": "xray_and_remix_listing",
+          "title": "Match Product Blank & Custom Remix",
+          "description": "Analyze a product listing URL; direct users to support genuine indie creators or build an original customized item on the underlying factory blank.",
+          "arguments": [
+            {
+              "name": "listing_url",
+              "description": "HTTPS product listing URL.",
+              "required": true
+            },
+            {
+              "name": "customization_twist",
+              "description": "User's original personalization or aesthetic direction.",
+              "required": false
+            }
+          ],
+          "digest": "sha256:3c03eb17acc88740f887cef9ada10367326f5930fd894f11e7043ed02a27be3b"
+        }
+      ],
+      "digest": "sha256:ff93736fe1f98479655f9b18d0eaad25ed99ab41c9f70faf381743ac0eb3b79d"
+    }
+  }
+}
