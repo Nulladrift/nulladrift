@@ -1435,7 +1435,11 @@ was not started until a person approves it) and how it is reached, as `mcp.lock`
 credentials left out (`transport`). An organization can accept one such server in one project on
 the control plane, which then passes it for as long as it is reached that way and fails for the
 same reason; `push` names each one the control plane accepts, with who accepted it and until when,
-in place of its "not read" line. Plugins go in lists of their own, which control
+in place of its "not read" line. A file that could not be read (a config file, a settings file read
+for plugins, a plugin's file of definitions) is sent by its path with `file: true`, so the control
+plane can tell it from a server and treat it as `check --allow-unreachable` does: a warning under
+the organization's switch for servers that cannot be reached, and an unfinished audit without it.
+A control plane that predates the field drops it. Plugins go in lists of their own, which control
 plane 0.8.0 or later records. An older control plane drops them unread and still gives its verdict
 on the servers, and `push` adds a note that the plugins were not recorded; a reading of plugins
 alone is refused there as empty, and `push` says why. Both lists are sent, empty when the project
@@ -1527,8 +1531,8 @@ package, so the version it compares against is one you can read.
 ## What else does this
 
 Tool-definition hashing is not novel and it is solved several times over. Measured against nine
-isolated changes across fourteen tools, as of 30 November 2026 (this one run again for 0.24.0 on
-8 December, and three others read again on 9 December): heldfast, MCPSense and `mcpdrift`
+isolated changes across fourteen tools, as of 30 November 2026 (this one run again for 0.26.0 on
+9 December, and three others read again the same day): heldfast, MCPSense and `mcpdrift`
 miss one each; `toolgate-pin` and nkwib's `mcplock` miss two; xuange-hu's `mcplock`, RugSnare and
 `mcp-warden` miss three; Vercel's AI SDK, which ships `fingerprintTools` on the default path,
 misses four; `mcpseal`, `legion-lock` and MCPTrust miss five; MCP Sentinel misses six. This tool

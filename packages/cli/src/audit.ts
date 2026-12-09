@@ -527,7 +527,7 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   }
   // A --config file we could not make sense of is not "no servers"; it is an unfinished audit.
   for (const problem of discovery.problems) {
-    unreachable.push({ server: problem.file, reason: boundReason(problem.reason), kind: "unreachable" });
+    unreachable.push({ server: problem.file, reason: boundReason(problem.reason), kind: "unreachable", file: true });
   }
   for (const refused of refusedNames) {
     unreachable.push({
@@ -549,7 +549,7 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
     setOwn(unaudited, held.key, held.transport ? { transport: held.transport } : {});
   }
   for (const problem of pluginServers?.problems ?? []) {
-    unreachable.push({ server: problem.server, reason: boundReason(problem.reason), kind: "unreachable" });
+    unreachable.push({ server: problem.server, reason: boundReason(problem.reason), kind: "unreachable", file: true });
   }
   for (const problem of pluginProfiles.problems) {
     unreachable.push({ server: problem.server, reason: boundReason(problem.reason), kind: "unreachable" });
@@ -569,7 +569,7 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   }
   // A settings file that exists and could not be read is not "no plugins"; it is an unfinished audit.
   for (const problem of plugins?.discovery.problems ?? []) {
-    unreachable.push({ server: problem.file, reason: boundReason(problem.reason), kind: "unreachable", subject: "plugin" });
+    unreachable.push({ server: problem.file, reason: boundReason(problem.reason), kind: "unreachable", subject: "plugin", file: true });
   }
 
   return {
