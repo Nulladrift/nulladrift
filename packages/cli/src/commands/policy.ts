@@ -147,12 +147,15 @@ the plugin's folder differs on every machine, so it is refused.
 `,
     copilot: `## GitHub Copilot (and VS Code with Copilot)
 
-Commit \`copilot/managed-settings.json\` to the default branch of your organization's
-\`.github-private\` repository, or deliver it by MDM. Copilot enforces it in the Copilot app, Copilot
-CLI and VS Code. GitHub's built-in servers, such as the GitHub MCP server, are always allowed.
+Commit \`copilot/managed-settings.json\` to the default branch of the \`.github-private\` repository
+your enterprise reads Copilot settings from, or deliver it by MDM. Copilot enforces it in the
+Copilot app, Copilot CLI and VS Code. GitHub's built-in servers, such as the GitHub MCP server, are
+always allowed, and servers a repository's custom agent profile defines aren't checked.
 
 It carries the same \`strictKnownMarketplaces\` and \`enabledPlugins\` as Claude Code's file, which
-Copilot reads too, except in the cloud agent's sandbox.
+Copilot reads too, except in the cloud agent's sandbox. VS Code applies the marketplace list when a
+plugin is installed, so one installed before keeps loading until \`enabledPlugins\` refuses it by
+name, and it never matches a marketplace kept in a subfolder of a repository (\`path\`).
 `,
     cursor: `## Cursor (Enterprise)
 
@@ -173,8 +176,14 @@ so each server must be named in the user's Codex config as it is in \`mcp.lock\`
 
 Plugins: \`[marketplaces]\` allows only the marketplaces approved plugins come from, and each approved
 plugin's servers are listed under its own \`[plugins."<plugin>".mcp_servers]\`, since Codex doesn't
-apply the top-level list to them. A marketplace kept in the repository can't be named, so Codex
-refuses its plugins.
+apply the top-level list to them. Codex checks a plugin's servers only once some plugin has such a
+table, so with no Codex plugin approved, a plugin that doesn't exist gets an empty one. A
+marketplace kept in the repository can't be named, so Codex refuses its plugins. Where a plugin in
+an allowed marketplace fetches its own files from isn't checked.
+
+Codex merges requirements from every layer table by table: servers, plugins and marketplace rules
+another layer allows are added to these, and the highest layer that sets
+\`restrict_to_allowed_sources\` decides it. The Codex IDE extension reads the same requirements.
 `,
   };
   return `# MCP policy generated from mcp.lock
