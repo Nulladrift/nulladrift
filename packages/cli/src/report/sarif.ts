@@ -117,6 +117,17 @@ const RULE_HELP: Partial<Record<ChangeKind, string>> = {
 };
 
 /**
+ * A result's `message.text`, with `[`, `]` and the backslash itself escaped by a backslash. SARIF reads
+ * `[text](target)` in a plain-text message as a link (3.11.6), so a server name or a description
+ * in one would have a viewer show a link the server wrote, under text the server chose. Escaped
+ * as SARIF provides (3.11.5), a viewer shows the brackets as text; nulladrift writes no link of
+ * its own in a message.
+ */
+export function sarifPlainText(text: string): string {
+  return text.replace(/[\\[\]]/g, "\\$&");
+}
+
+/**
  * A fingerprint over parts, each kept apart from the next whatever it contains. Violations and
  * steering findings were the parts joined with `/`, unhashed, so a server `a/b` with a tool `c`
  * and a server `a` with a tool `b/c` were one alert, and dismissing one dismissed the other.
@@ -413,6 +424,7 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
     ],
   };
 
+  for (const result of document.runs[0]!.results) result.message.text = sarifPlainText(result.message.text);
   // Escaped like --json: server text reaches this file, and the file reaches terminals and viewers.
   return `${escapeInvisibleJson(JSON.stringify(document, null, 2))}\n`;
 }

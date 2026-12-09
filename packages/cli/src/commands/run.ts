@@ -307,10 +307,31 @@ function emit(report: RunReport, suffix = ""): void {
 /**
  * One JSON line at the end of the log, never through a link: the last part of the path is opened
  * with O_NOFOLLOW, and a log it creates is the person's alone (0600), since it records commands.
+ *
+ * A file already there is written only when it is a regular file of this user's that nobody else
+ * can write. A log in a folder others can write to, such as `/tmp`, could be created first by
+ * another account, which then read every report appended to it; and a FIFO there held `open`
+ * until something read it, so `--enforce`, which writes the log before it starts the server,
+ * never started it. Opened without blocking, so a FIFO is refused at once whether or not anything
+ * reads it.
  */
-async function appendLog(path: string, line: string): Promise<void> {
-  const handle = await open(path, fsConstants.O_WRONLY | fsConstants.O_APPEND | fsConstants.O_CREAT | (fsConstants.O_NOFOLLOW ?? 0), 0o600);
+export async function appendLog(path: string, line: string): Promise<void> {
+  const flags = fsConstants.O_WRONLY | fsConstants.O_APPEND | fsConstants.O_CREAT | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
+  const handle = await open(path, flags, 0o600).catch((error: NodeJS.ErrnoException) => {
+    // A FIFO nobody reads: opening it to write without blocking fails with ENXIO.
+    throw error.code === "ENXIO" ? new Error(`${path} is not a regular file, so the log was not written there`) : error;
+  });
   try {
+    const info = await handle.stat();
+    const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
+    const problem = !info.isFile()
+      ? "is not a regular file"
+      : uid !== undefined && info.uid !== uid
+        ? "belongs to another user"
+        : process.platform !== "win32" && (info.mode & 0o022) !== 0
+          ? "can be written by other users"
+          : undefined;
+    if (problem !== undefined) throw new Error(`${path} ${problem}, so the log was not written there`);
     await handle.appendFile(line, "utf8");
   } finally {
     await handle.close();
@@ -365,7 +386,11 @@ export async function runRun(options: RunOptions): Promise<number> {
     .then(async (report) => {
       emit(report);
       // The command with literal credentials left out, as the lock would hold it.
-      if (options.log) await appendLog(options.log, `${JSON.stringify({ ...report, command: [redactCommand(command), ...redactArgs(args)] })}\n`);
+      if (options.log) {
+        await appendLog(options.log, `${JSON.stringify({ ...report, command: [redactCommand(command), ...redactArgs(args)] })}\n`).catch((error: unknown) =>
+          process.stderr.write(`nulladrift run: could not write the log: ${visibleControls((error as Error).message ?? String(error))}\n`),
+        );
+      }
     })
     .catch((error: unknown) => process.stderr.write(`nulladrift run: the comparison failed: ${visibleControls((error as Error).message ?? String(error))}\n`));
 

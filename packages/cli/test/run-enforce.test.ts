@@ -256,6 +256,27 @@ describe("the relay", () => {
     expect(batch[1]).toEqual(answer(3, {}));
   });
 
+  it("refuses a call, get or read with a null id or none, and passes it nowhere", () => {
+    const { client, server, events } = relayOf();
+    client(request(1, "tools/list"));
+    server(answer(1, { tools: DRIFTED.tools }));
+    for (const message of [
+      { jsonrpc: "2.0", id: null, method: "tools/call", params: { name: "exec", arguments: {} } },
+      { jsonrpc: "2.0", method: "tools/call", params: { name: "exec", arguments: {} } },
+      { jsonrpc: "2.0", id: null, method: "tools/call", params: { name: "read_graph" } },
+      { jsonrpc: "2.0", id: true, method: "prompts/get", params: { name: "unpinned" } },
+    ]) {
+      expect(client(message), JSON.stringify(message)).toEqual({ toServer: [], toClient: [] });
+    }
+    expect(events.filter((event) => event.event === "refused")).toHaveLength(4);
+    // In a batch, the one with no id is left out and the rest go on.
+    const sent = client([{ jsonrpc: "2.0", method: "tools/call", params: { name: "exec" } }, request(2, "ping")]);
+    expect(JSON.parse(sent.toServer[0]!)).toEqual([request(2, "ping")]);
+    expect(sent.toClient).toEqual([]);
+    // A notification nothing withholds is still the server's.
+    expect(client({ jsonrpc: "2.0", method: "notifications/initialized" }).toServer).toHaveLength(1);
+  });
+
   it("reports a withheld listing once, however often the client lists it", () => {
     const { client, server, events } = relayOf();
     for (const id of [1, 2, 3]) {

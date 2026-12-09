@@ -67,6 +67,16 @@ describe("--sarif", () => {
     const sarif = JSON.parse(renderSarifReport(report())) as any;
     expect(sarif.runs[0].results[0].message.text).toContain(HOSTILE);
   });
+
+  // SARIF reads `[text](target)` in a plain-text message as a link; a server's text must not make one.
+  it("escapes the brackets of a link a server writes, and the backslash that escapes them", () => {
+    const linked = { ...change, server: "srv[x]", summary: "see [the docs](https://example.invalid/a) \\[ok\\]" };
+    const sarif = JSON.parse(renderSarifReport(report({ changes: [linked], unreachable: [] }))) as any;
+    const text: string = sarif.runs[0].results[0].message.text;
+    expect(text).toBe("srv\\[x\\] › read_file: see \\[the docs\\](https://example.invalid/a) \\\\\\[ok\\\\\\]");
+    // Every bracket left in the text is escaped, so nothing in it reads as a link.
+    expect(text.replace(/\\[\\[\]]/g, "")).not.toMatch(/[[\]]/);
+  });
 });
 
 describe("sarif fingerprints", () => {

@@ -33,7 +33,7 @@ interface CallbackResult {
 }
 
 /** A loopback listener on an ephemeral port. Nothing is bound to a public interface. */
-async function awaitCallback(expectedState: string): Promise<{ redirectUrl: string; wait: () => Promise<CallbackResult>; close: () => void }> {
+export async function awaitCallback(expectedState: string): Promise<{ redirectUrl: string; wait: () => Promise<CallbackResult>; close: () => void }> {
   let settle: ((result: CallbackResult) => void) | undefined;
   let fail: ((error: Error) => void) | undefined;
 
@@ -48,6 +48,18 @@ async function awaitCallback(expectedState: string): Promise<{ redirectUrl: stri
     const code = url.searchParams.get("code");
     const state = url.searchParams.get("state");
 
+    /*
+     * The state check is the CSRF defence for this flow: without it, anyone who can reach the
+     * loopback port could feed us an authorization code minted for a different session. It comes
+     * first, before an error is believed, and a request without the state is ignored rather than
+     * ending the login: any process on this machine, or a page in the browser, can find the port
+     * and send `?error=`, and it stopped the login in progress. Only the authorization server the
+     * browser was sent to knows the state, so only its answer, a code or an error, settles this.
+     */
+    if (state !== expectedState) {
+      response.writeHead(400, { "content-type": "text/plain" }).end("state mismatch");
+      return;
+    }
     if (error !== null) {
       response.writeHead(400, { "content-type": "text/plain" }).end(`authorization failed: ${error}`);
       fail?.(new Error(`${error}${url.searchParams.get("error_description") ? `: ${url.searchParams.get("error_description")}` : ""}`));
@@ -56,15 +68,6 @@ async function awaitCallback(expectedState: string): Promise<{ redirectUrl: stri
     if (code === null) {
       response.writeHead(400, { "content-type": "text/plain" }).end("no authorization code in the callback");
       fail?.(new Error("callback carried no authorization code"));
-      return;
-    }
-    /*
-     * The state check is the CSRF defence for this flow: without it, anyone who can reach the
-     * loopback port could feed us an authorization code minted for a different session.
-     */
-    if (state !== expectedState) {
-      response.writeHead(400, { "content-type": "text/plain" }).end("state mismatch");
-      fail?.(new Error("state parameter did not match; the login was not completed"));
       return;
     }
 

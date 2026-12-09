@@ -79,6 +79,17 @@ describe("text from a server cannot author the comment", () => {
     expect(body).toContain("a \\| b \\| c");
   });
 
+  /*
+   * A table row reads `\|` as a pipe in the cell, and gives a backslash before it no meaning of its
+   * own: `x\\|y` in a cell's code span renders as `x\|y`, in the cell (checked against GitHub's
+   * renderer). Escaping the backslash too would show it doubled, so it is left as it is.
+   */
+  it("keeps a backslash before a pipe in the code span, in its cell", () => {
+    const body = renderMarkdownReport(report({ changes: [change({ server: "x\\|y", member: "z" })] }));
+
+    expect(body).toContain("| `x\\\\|y/z` |");
+  });
+
   it("fences a backtick, so it cannot end the code span and start its own Markdown", () => {
     const body = renderMarkdownReport(report({ changes: [change({ server: "x`y" })] }));
 
