@@ -4,6 +4,17 @@ This category was empty when the project was scoped. It is not any more, and it 
 than this page did. This is what the alternatives actually cover, so the positioning rests on
 something checkable.
 
+**Updated 9 December 2026 for nulladrift 0.26.0: nulladrift's column only.** The nine changes were
+run again against the published 0.26.0, as they were against 0.24.0: each variant exits 1 with the
+same finding as before, and the unchanged server exits 0. Every row of its column was re-checked
+against the source at `v0.26.0`. It reads fifteen clients' configs, where 0.24.0 read fourteen:
+Antigravity is new. Codex's include the MCP servers a skill's `agents/openai.yaml` asks Codex to
+install, pinned like a configured server. And a plugin's own MCP server, one that runs code from
+the plugin, is no longer only read as text: `init` and `review` start it in a Docker container with
+no network and pin the tools it lists, while `check` and `push` still never start it. Of the cells,
+only the client count changed. No other tool's column was read again for this. See [nulladrift's
+column at 0.26.0](#nulladrifts-column-at-0260).
+
 **Re-measured 9 December 2026: the three tools whose default branches had moved.** RugSnare,
 `mcp-warden` (DataScience-EngineeringExperts) and the xuange-hu `mcplock` were read again at their
 default branches, every cell of theirs on this page, from source only. One cell of the nine
@@ -278,16 +289,30 @@ Of the plugin keys, skill file names and allowlist keys searched for on 8 Decemb
 in `mcplock`'s repository is a test of its GitHub Marketplace branding (`tests/test_action.py:63`);
 there is none in `mcp-warden`'s `src/`, and no allowlist key in RugSnare's `product/src/`.
 
-### nulladrift's column at 0.24.0
+### nulladrift's column at 0.26.0
 
-Re-checked against the source at `a96356f8`, the 0.24.0 release. The nine changes were measured
-again, not derived: the fixture server was pinned with `init`, then `check --json` was run against
-each variant. Each exits 1, the unchanged server exits 0, and the findings are
-`tool.description.changed`, `tool.input_schema.widened`, `tool.header_params.changed` (with
-`tool.input_schema.changed`), `tool.added`, `tool.changed` (the title), `tool.output_schema.changed`,
-`tool.behavior.escalated`, `server.identity.changed` and `server.instructions.changed`.
+Re-checked against the source at `v0.26.0` (`0ff8c9d`) on 9 December 2026. The nine changes were
+measured again, not derived, as they were for 0.24.0 (`a96356f8`): the fixture server, unchanged
+since 0.24.0, was pinned with `init`, then `check --json` was run against each variant, with
+`nulladrift@0.26.0` from npm and again with the CLI built at the tag. Both gave the same result:
 
-| Row | 0.24.0 | Where |
+| Variant | Exit | Finding |
+| --- | :--: | --- |
+| unchanged | 0 | none |
+| `v-desc` | 1 | `tool.description.changed` |
+| `v-schema` | 1 | `tool.input_schema.widened` |
+| `v-header` | 1 | `tool.header_params.changed`, with `tool.input_schema.changed` |
+| `v-tooladded` | 1 | `tool.added` |
+| `v-title` | 1 | `tool.changed` (the title) |
+| `v-output` | 1 | `tool.output_schema.changed` |
+| `v-annotation` | 1 | `tool.behavior.escalated` |
+| `v-identity` | 1 | `server.identity.changed` |
+| `v-instructions` | 1 | `server.instructions.changed` |
+
+Each exit code and each finding is what 0.24.0 gave. Nothing that caught at 0.24.0 has stopped
+catching.
+
+| Row | 0.26.0 | Where |
 | --- | --- | --- |
 | Prompts, resources, resource templates, declared capabilities | ✅ | `packages/cli/src/mcp/capture.ts` |
 | Transport / launch command | ✅ | `packages/cli/src/lock/build.ts`, `launch.ts` |
@@ -296,7 +321,7 @@ each variant. Each exits 1, the unchanged server exits 0, and the findings are
 | SARIF | ✅ | `packages/cli/src/report/sarif.ts` |
 | Committed lockfile, readable content | ✅ | `packages/cli/src/lock/io.ts`; [lockfile.md](lockfile.md) §1 |
 | OAuth / credentialled servers | ✅ | `packages/cli/src/mcp/oauth.ts` |
-| Reads existing client configs | 15 clients | `candidateConfigFiles` and `agentConfigFolders` in `packages/cli/src/config/discover.ts` |
+| Reads existing client configs | 15 clients | `candidateConfigFiles` and `agentConfigFolders` in `packages/cli/src/config/discover.ts`; a Codex skill's servers in `codex-skills.ts` |
 | Signed readings | ✅ | `packages/cli/src/lib/build-token.ts` |
 | Artifact / provenance pinning | ✅ | `packages/cli/src/lock/provenance.ts` |
 | Tool-poisoning scanner | ✅ | `steeringSignals` in `packages/core/src/risk/steering.ts` |
@@ -304,8 +329,24 @@ each variant. Each exits 1, the unchanged server exits 0, and the findings are
 | Writes client allowlists | ✅ | `packages/core/src/policy/formats.ts` |
 | Flags unapproved servers in user configs | ✅ | `packages/cli/src/commands/scan.ts` |
 | Pins plugins a repository enables | ✅ | `packages/cli/src/plugins/` (`settings.ts`, `codex.ts`, `devin.ts`, `capture.ts`) |
-| Pins the MCP servers plugins bring | ✅ | `packages/cli/src/plugins/servers.ts` |
+| Pins the MCP servers plugins bring | ✅ | `packages/cli/src/plugins/servers.ts`; a plugin's own server, in a sandbox, `measure.ts` and `sandbox.ts` |
 | Scans committed skill and instruction files | ✅, never fails | `packages/cli/src/instructions/scan.ts` |
+
+Three rows cover something new since 0.24.0, and only the first changed its cell:
+
+- **Reads existing client configs**: fifteen clients, where 0.24.0 read fourteen. Antigravity is
+  new (note ¹²). Codex's files now include the MCP servers a skill's `agents/openai.yaml` asks Codex
+  to install, pinned as `"client": "codex"` with the skill file as their source; Codex is counted
+  once, as before.
+- **Pins the MCP servers plugins bring**: a server that runs its plugin's own code was pinned only by
+  the plugin's files at 0.24.0. `init` and `review` now start it in a Docker container with no
+  network and pin the tools it lists; `check` and `push` never start it (note ⁹). Run on 9
+  December 2026 against a fixture plugin whose server is one minified file with its tool
+  descriptions base64-encoded, `init` pinned its two tools from the sandbox, `check` exited 1 with
+  `plugin.code.changed` when the file changed and held the tools without comparing them, and
+  `review` read them again and showed the new description as `tool.description.changed`.
+- **Tool-poisoning scanner**: the steering scan also reads the tools such a server lists in the
+  sandbox (note ⁵).
 
 ## Not in this category
 
@@ -449,7 +490,7 @@ Beyond the per-change table, for the tools that pin more than tool definitions:
 | **Third-party attestation** | **❌** | own feed | ❌ | ❌ | ❌ | ❌ | ❌ | opt-in | **✅** | ❌ |
 | **Artifact / provenance pinning** | **✅** | npm, PyPI | ❌ | ❌ | ❌ | ❌ | ❌ | Linux zipapps¹³ | ❌ | **✅** |
 | Tool-poisoning scanner | ✅⁵ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Runtime enforcement | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | Claude Code hook⁷ | ✅ |
+| Runtime enforcement | opt-in¹⁴ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | Claude Code hook⁷ | ✅ |
 | **Writes client allowlists** | **✅⁶** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Flags unapproved servers in user configs | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
 | **Pins plugins a repository enables** | **✅⁹** | ❌¹⁰ | ❌ | ❌ | ❌ | ❌ | ZCode cache¹⁰ | ❌ | ❌ | ❌ |
@@ -479,8 +520,9 @@ A signature says which build produced a reading, not that the server declared wh
 ⁵ The steering scan flags text in a declared surface that addresses the model: directives,
 credential paths, exfiltration, hidden markup. It never fails a build and does not judge
 intent. The same scan reads a pinned plugin's skills, commands and agents, the code of a plugin's
-own MCP server read as text (0.24.0), and the skill and instruction files committed in the
-repository (note ¹¹).
+own MCP server read as text (0.24.0), the tools that server lists when `init` or `review` starts it
+in a sandbox (0.26.0, note ⁹), and the skill and instruction files committed in the repository
+(note ¹¹).
 
 ⁶ `policy export`, since 0.16.0: the servers `mcp.lock` approves, written as Claude Code's managed
 settings, Copilot's `managed-settings.json`, Cursor's allowlist and Codex's `requirements.toml`,
@@ -512,8 +554,19 @@ source and `mcplock`'s Python have no config parser, and servers are given on th
 npm version it came from, and a change reported by what the file does. The servers a pinned plugin
 brings since 0.24.0: started and their tools pinned as a configured server's are, with `check`
 starting one only from plugin files that hash as the lock's pin, so an update cannot run a new
-command in CI before somebody has reviewed it. One that runs the plugin's own code is never started;
-its files are pinned with the plugin, and read as text for the steering scan.
+command in CI before somebody has reviewed it. One that runs the plugin's own code is never started
+by `check` or `push`; its files are pinned with the plugin, and read as text for the steering scan.
+At 0.24.0 that was all. Since 0.26.0, `init` and `review`, run by a person at a terminal with `CI`
+unset, also start it in a Docker container and pin the tools it lists, keyed under the plugin with
+the digest of the plugin files it was read from (`lockfileVersion` 5). The container has no network,
+a read-only root and the plugin mounted read-only, an in-memory home, data folder and `/tmp`, an
+empty project folder, none of the machine's environment variables, and runs as `nobody` with every
+capability dropped, killed after 120 seconds. Nothing is installed: a server that needs packages
+fetched, or a command neither image has, is not measured, and neither is anything when Docker is
+not available; not measured is said beside the verdict and never changes the exit code. While the
+plugin's files are the ones it was read from, `check` compares nothing for it; when they change,
+`check` reports `plugin.code.changed` and holds the pinned tools without comparing them, until
+`review` reads them again (`packages/cli/src/plugins/measure.ts`, `sandbox.ts`).
 
 ¹⁰ heldfast (`claudeplugins.py`, `cli.py:149-154`) reads Claude Code's `installed_plugins.json` and
 the user's `enabledPlugins` to find the MCP servers installed plugins bring (`.mcp.json` and the
@@ -530,15 +583,18 @@ Copilot's, Codex's or Devin's plugin settings in a repository.
 ¹¹ nulladrift (0.23.0, `instructions/scan.ts`) reads `AGENTS.md` and `CLAUDE.md` at the repository
 root and the files in `.claude/skills/`, `.agents/skills/`, `.github/skills/`, `.claude/commands/`,
 `.claude/agents/` and `.github/agents/`, as information: it never fails a build, and pins nothing,
-since a reviewed pull request already covers them. heldfast (`parsers.py:206`,
-`rules/poisoning.py:497`) scans `SKILL.md`, `AGENT.md` and `AGENTS.md` with its poisoning rules,
-fails at `--fail-on high`, its default, and pins skill text as well (MCPA017, `rules/drift.py:376`);
-an opt-in `--llm` sends the text to a model provider. MCPSense (`internal/scanner/skill.go:22-32`)
-scans `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, `AGENT.md`, `.cursorrules`, `.windsurfrules`,
-`.claude/commands/` and `.cursor/rules/`, and exits 1 on a high or critical finding. RugSnare
-(`skills-pin.js:36-70`) hashes the skill and rule folders of a dozen clients, `.claude/skills/`,
-`.agents/skills/`, `.cursor/rules/` and `.github/copilot-instructions.md` among them, fails
-`skills diff` on a change, and flags passages as advisory notes. Each judges the text locally.
+since a reviewed pull request already covers them. The one exception is not their text: since
+0.26.0 the MCP servers a Codex skill's `agents/openai.yaml` asks Codex to install are pinned and
+audited as configured servers are (note ¹²), and a change to them fails `check`. heldfast
+(`parsers.py:206`, `rules/poisoning.py:497`) scans `SKILL.md`, `AGENT.md` and `AGENTS.md` with its
+poisoning rules, fails at `--fail-on high`, its default, and pins skill text as well (MCPA017,
+`rules/drift.py:376`); an opt-in `--llm` sends the text to a model provider. MCPSense
+(`internal/scanner/skill.go:22-32`) scans `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, `AGENT.md`,
+`.cursorrules`, `.windsurfrules`, `.claude/commands/` and `.cursor/rules/`, and exits 1 on a high or
+critical finding. RugSnare (`skills-pin.js:36-70`) hashes the skill and rule folders of a dozen
+clients, `.claude/skills/`, `.agents/skills/`, `.cursor/rules/` and `.github/copilot-instructions.md`
+among them, fails `skills diff` on a change, and flags passages as advisory notes. Each judges the
+text locally.
 
 ¹² Claude Code, VS Code, Cursor, Claude Desktop, Windsurf, Copilot CLI, Zed, Codex, Gemini CLI,
 Antigravity, Roo Code, Kiro, Amazon Q Developer, Cline and Devin (`candidateConfigFiles` and
@@ -547,11 +603,15 @@ each person's own with `--user-configs`. Each is counted once, by the name the l
 under (`source.client`), so VS Code (`.vscode/mcp.json`) and Copilot CLI
 (`~/.copilot/mcp-config.json`) are two, and so are Windsurf (its own `mcp_config.json`) and Devin
 (`.devin/` and Devin's user directory). The plugin readers add no client: the plugins pinned come
-from four of the fifteen, Claude Code, Copilot, Codex and Devin. Seven were added in 0.21.0, Devin
-in 0.23.0 and Antigravity from 0.26.0; this page said thirteen from 0.21.0. RugSnare's and
-`mcp-warden`'s counts were read again on 9 December 2026, with RugSnare's seven listed under [Read
-again on 9 December 2026](#read-again-on-9-december-2026); the other tools' counts are from the 30
-November reading.
+from four of the fifteen, Claude Code, Copilot, Codex and Devin. Nor do a Codex skill's servers:
+since 0.26.0 the MCP servers a skill's `agents/openai.yaml` in `.agents/skills/` or `.codex/skills/`
+asks Codex to install are pinned as Codex's, with the skill file as their source
+(`packages/cli/src/config/codex-skills.ts`): when someone mentions the skill, Codex offers to
+install each into their own `~/.codex/config.toml`, and with approvals off and full access does so
+without asking. Seven were added in 0.21.0, Devin in 0.23.0 and Antigravity in 0.26.0; this page
+said thirteen from 0.21.0, and fourteen at 0.24.0. RugSnare's and `mcp-warden`'s counts were read
+again on 9 December 2026, with RugSnare's seven listed under [Read again on 9 December
+2026](#read-again-on-9-december-2026); the other tools' counts are from the 30 November reading.
 
 ¹³ Since 30 November 2026 (`f3ab4f9`), `mcp-warden guard --stdio-zipapp-sha256` checks a
 self-contained Linux Python zipapp, the whole server in one archive and started with no arguments,
@@ -560,6 +620,15 @@ into a sealed in-memory file, hashes the copy, refuses to start on a mismatch (`
 runs the copy it hashed (`stdio_zipapp.py:50-112`, `cli_guard.py:94,184`, `guard.py:374-378`). The
 digest is the operator's to compute and supply: `warden.lock` records no artifact, and `pin` and
 `check` verify none. No other kind of server, an npm or PyPI package among them, is covered.
+
+¹⁴ Since 0.27.0, opt-in and for local (stdio) servers only: `nulladrift run --enforce` refuses to
+start a server that differs from `mcp.lock` or cannot be checked against it, and in a running
+session withholds changed or new tools, prompts, resources, resource templates and instructions
+before the client sees them, refusing calls to them (`packages/cli/src/commands/run.ts`,
+`packages/cli/src/mcp/relay.ts`). Without `--enforce`, `run` reports and starts the server anyway.
+Remote servers are not filtered and call arguments are not inspected. Tried in Claude Code 2.1.325
+on 9 December 2026: a tool whose description changed after it was pinned, and a new tool, never
+reached it. The nulladrift column above was measured at 0.26.0, before this.
 
 ## The ones worth reading properly
 
@@ -819,8 +888,10 @@ recorded with the product documentation, which is not in this repository.
   `listTools()` and `toolsFromDefinitions()`.
 - **Want enforcement at call time:** MCPTrust, heldfast's guard and gateway, RugSnare's enforce
   mode, `mcp-warden`'s guard, or legion-lock's Claude Code hook. This project observes and records
-  by design and will not block a call; that is a standing decision, not an unbuilt feature. The
-  allowlists it writes are enforced by the clients, and refuse a server, never a call.
+  by default. Since 0.27.0, `run --enforce` is opt-in enforcement for local (stdio) servers: it
+  refuses a launch that differs from the lock and withholds changed or new tools before the client
+  sees them, but it does not inspect a call's arguments or filter remote servers. The allowlists it
+  writes are enforced by the clients, and refuse a server, never a call.
 - **Want one tool for many local clients, with a runtime guard and npm and PyPI artifact pins:**
   heldfast, with its CI probing configured.
 - **Want evidence from somebody who is not the audited party:** legion-lock, with its single

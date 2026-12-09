@@ -25,6 +25,8 @@ import {
   type PolicyInput,
   type PolicyNote,
   type Wrapper,
+  enforcedAsPlain,
+  wrappedCommand,
   wrapperProblem,
   wrapPolicyInput,
 } from "@nulladrift/core";
@@ -103,15 +105,26 @@ pins as \`npx -y @modelcontextprotocol/server-memory@2.2.2\`, the config entry i
 \`\`\`json
 "memory": {
   "command": ${JSON.stringify(wrapper.command[0])},
-  "args": ${JSON.stringify([...wrapper.command.slice(1), "run", "--server", "memory", "--lock", wrapper.lock, "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"])}
+  "args": ${JSON.stringify(wrappedCommand(wrapper, "memory", ["npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]).slice(1))}
 }
 \`\`\`
 
-The wrapper starts the server at once with the client's own stdin and stdout, so nothing of the
+${
+  wrapper.enforce === true
+    ? `The wrapper runs as \`run --enforce\`. Before the server starts, it compares the command, the
+artifact behind it and any code-loading variables (\`NODE_OPTIONS\`, \`LD_PRELOAD\`) with
+\`${wrapper.lock}\`, and refuses to start a server that differs, or that it cannot check. It then
+relays the server's stdin and stdout, and withholds every tool, prompt, resource and resource
+template the lock does not approve, and instructions that differ from the lock's, writing what it
+withheld to stderr, which the client keeps in its MCP logs. A remote server keeps its URL, and
+nothing filters what it lists. Deploy the lock to \`${wrapper.lock}\` on every machine, beside the
+policy.`
+    : `The wrapper starts the server at once with the client's own stdin and stdout, so nothing of the
 protocol passes through it. While the server runs, it compares the command, the artifact behind it
 and any code-loading variables (\`NODE_OPTIONS\`, \`LD_PRELOAD\`) with \`${wrapper.lock}\`, and
 writes what differs to stderr, which the client keeps in its MCP logs. It never refuses a server;
-the policy does that. Deploy the lock to \`${wrapper.lock}\` on every machine, beside the policy.
+the policy does that. Deploy the lock to \`${wrapper.lock}\` on every machine, beside the policy.`
+}
 
 `;
 
@@ -191,12 +204,20 @@ another layer allows are added to these, and the highest layer that sets
 Policy digest: \`${digest}\`
 
 Each file below makes a client refuse every MCP server that \`mcp.lock\` does not approve, and
-Claude Code's, Copilot's and Codex's also every plugin marketplace. The client enforces it;
+Claude Code's, Copilot's and Codex's also every plugin marketplace. ${
+    wrapper?.enforce === true
+      ? `The client enforces it, and
+\`nulladrift run --enforce\` (below) refuses a stdio server that differs from the lock and withholds the
+tools it lists that the lock does not approve. A policy names servers by how they start or where
+they are reached, so for a remote server, which nothing filters, \`nulladrift check\` in CI is what
+catches a tool changed under the same name.`
+      : `The client enforces it;
 Nulladrift is not involved at runtime. A policy names servers by how they start or where they are
 reached. It cannot see a tool's definition, so a server that changes a tool under the same name
-still starts. \`nulladrift check\` in CI is what catches that.
+still starts. \`nulladrift check\` in CI is what catches that.`
+  }
 
-Check a deployed copy against the lock with \`nulladrift policy check --client <client> --deployed <file>\`${wrapper ? " --wrap --wrap-lock " + wrapper.lock : ""}.
+Check a deployed copy against the lock with \`nulladrift policy check --client <client> --deployed <file>\`${wrapper ? ` --wrap --wrap-lock ${wrapper.lock}${wrapper.enforce === true ? " --enforce" : ""}` : ""}.
 
 ${wrapper ? WRAPPED(wrapper) : ""}${clients.map((client) => sections[client]).join("\n")}`;
 };
@@ -292,6 +313,13 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
   }
 
   const floats = [...floating, ...input.floating];
+  /*
+   * Under --enforce, a server the lock agreed to leave unaudited is allowed, and `run --enforce`
+   * refuses it at launch: the lock pins nothing it lists. Said here, so the person deploying hears
+   * it before a developer does.
+   */
+  const refusedAtLaunch =
+    options.wrap?.enforce === true ? input.allow.filter((entry) => entry.command !== undefined && !isMcpServer(own(lock.subjects, entry.name))).map((entry) => entry.name) : [];
   const failing = options.strict && (input.skipped.length > 0 || output.notes.some((note) => note.partial !== true) || floats.length > 0);
   if (options.json) {
     const report = {
@@ -303,6 +331,7 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
       skipped: input.skipped,
       notes: output.notes,
       floating: floats,
+      ...(options.wrap?.enforce === true ? { refusedAtLaunch } : {}),
     };
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     return failing ? EXIT_DRIFT : EXIT_CLEAN;
@@ -330,6 +359,10 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
       process.stdout.write(`  ${bold(visibleControls(note.subject))}: ${visibleControls(note.asked)}, which can change with nothing in this repository changing; ${visibleControls(fix)}\n`);
     }
   }
+  if (refusedAtLaunch.length > 0) {
+    process.stdout.write(`\n${yellow("Allowed, and refused at launch by run --enforce, since the lock agreed to leave them unaudited and pins nothing they list:")}\n`);
+    for (const name of refusedAtLaunch) process.stdout.write(`  ${bold(visibleControls(name))}: audit it with \`nulladrift review\` where it can be reached, or export without --enforce\n`);
+  }
   process.stdout.write(`\n${dim(`Where each file goes: ${relative(options.projectRoot, join(outDir, "README.md")) || join(outDir, "README.md")}`)}\n`);
   if (failing) process.stdout.write(`${red("--strict: some approved servers or plugins are not named exactly, or float.")}\n`);
   return failing ? EXIT_DRIFT : EXIT_CLEAN;
@@ -341,7 +374,7 @@ function compared(client: PolicyClient, path: string): boolean {
 }
 
 /** Codex's `requirements.toml`, both copies read as TOML and compared in core. */
-function compareCodex(expectedContent: string, deployedContent: string): PolicyDrift {
+function compareCodex(expectedContent: string, deployedContent: string, read: (deployed: unknown) => unknown = (deployed) => deployed): PolicyDrift {
   let deployed: unknown;
   try {
     deployed = parseToml(withoutBom(deployedContent));
@@ -350,7 +383,19 @@ function compareCodex(expectedContent: string, deployedContent: string): PolicyD
     const first = ((error as Error).message ?? "").split("\n")[0]!.replace(/^Invalid TOML document: /, "");
     return { allowsUnapproved: [], missesApproved: [], missingDenials: [], problems: [`the deployed file is not valid TOML (${first}), and Codex does not load requirements it cannot parse`] };
   }
-  return compareCodexRequirements(parseToml(expectedContent), deployed);
+  return compareCodexRequirements(parseToml(expectedContent), read(deployed));
+}
+
+/** A JSON policy passed through `read`, or as it was when it is not JSON, for `comparePolicy` to refuse in its own words. */
+function readJson(content: string, read: (parsed: unknown) => unknown): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return content;
+  }
+  const after = read(parsed);
+  return after === parsed ? content : JSON.stringify(after);
 }
 
 function printDrift(drift: PolicyDrift): void {
@@ -385,10 +430,14 @@ async function runCheck(options: PolicyOptions): Promise<ExitCode> {
     }
   }
   let expectedContent: string;
+  // With --enforce, the same policy without it, to say so when that is the only difference.
+  let expectedPlain: string | undefined;
   if (options.apiUrl === undefined) {
     const lock = await readLockfile(options.lockPath);
     const input = policyInputFromLock(lock);
-    expectedContent = generatePolicies(options.wrap === undefined ? input : wrapPolicyInput(input, options.wrap), [client]).files.find((file) => compared(client, file.path))!.content;
+    const generate = (wrapper: Wrapper | undefined) => generatePolicies(wrapper === undefined ? input : wrapPolicyInput(input, wrapper), [client]).files.find((file) => compared(client, file.path))!.content;
+    expectedContent = generate(options.wrap);
+    if (options.wrap?.enforce === true) expectedPlain = generate({ ...options.wrap, enforce: false });
   } else {
     const fetched = await fromControlPlane(client, options.apiUrl, options);
     if ("problem" in fetched) {
@@ -404,7 +453,17 @@ async function runCheck(options: PolicyOptions): Promise<ExitCode> {
     process.stderr.write(`${red(`cannot read ${options.deployed}: ${(error as NodeJS.ErrnoException).code ?? String(error)}`)}\n`);
     return EXIT_INCOMPLETE;
   }
-  const drift = client === "codex" ? compareCodex(expectedContent, deployed) : comparePolicy(client, expectedContent, deployed);
+  /*
+   * Without --enforce, a deployed entry that starts the wrapper as `run --enforce` is the same entry
+   * with the check added, so it is read without it. With --enforce, the comparison is exact.
+   */
+  const wrap = options.wrap;
+  const read = wrap !== undefined && wrap.enforce !== true ? (parsed: unknown) => enforcedAsPlain(client, parsed, wrap) : (parsed: unknown) => parsed;
+  const compare = (expected: string) => (client === "codex" ? compareCodex(expected, deployed, read) : comparePolicy(client, expected, readJson(deployed, read)));
+  const drift = compare(expectedContent);
+  if (wrap?.enforce === true && hasDrift(drift) && expectedPlain !== undefined && !hasDrift(compare(expectedPlain))) {
+    drift.problems.push("it starts the servers through nulladrift run without --enforce, so nothing refuses a server that differs from the lock or withholds what it lists");
+  }
   const differs = hasDrift(drift);
   if (options.json) {
     process.stdout.write(`${JSON.stringify({ client, matches: !differs, ...drift }, null, 2)}\n`);
