@@ -10,6 +10,42 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+### Added
+
+- **`init` and `review` start a plugin's own MCP server in a Docker sandbox and pin its tools.** A
+  server whose definition runs a file in its plugin (`node ${CLAUDE_PLUGIN_ROOT}/dist/index.js`) was
+  pinned only by the plugin's files, so a tool description changed inside a minified bundle was
+  `plugin.code.changed` for the bundle, and the text scan of its code saw it only when it was written
+  plainly. Now `init` and `review`, run by a person at a terminal with `CI` unset, start such a
+  server in a container and read its tools: a changed description is `tool.description.changed`,
+  shown with its old and new text, and the steering scan reads it. The container has no network
+  (`--network none`), a read-only root, the plugin in a Docker volume mounted read-only, an
+  in-memory home, `/tmp`, data folder and empty project folder, no bind mount and none of the
+  machine's environment variables (only those the client would export, and the definition's own
+  `env` with any other `${VAR}` empty), runs as `nobody` with every capability dropped and
+  `no-new-privileges`, with 256 processes, 512 MB and one CPU, and is killed inside after 120
+  seconds. The plugin is written into the volume as a tar on standard input, from bytes read again
+  and checked against the hashes about to be pinned; a file that reads differently, a path the pin
+  does not hold, a submodule or a link out of the plugin starts nothing. Two images, pinned by the
+  digest of their multi-platform index: Node 24 on Debian slim (for `node`, `bash`, `sh` and a file
+  the plugin holds) and Bun 1.4 on Debian slim (for `bun`). Nothing is installed, so a server that
+  needs packages fetched, a command neither image has (`python`, `uvx`), an install-time setting
+  (`${user_config.KEY}`) or an `envFile` is not measured, with the reason. Every container and
+  volume is labelled `nulladrift.sandbox` and removed when the run ends, or by the next run if a
+  killed one left it. The measured server is an `mcp-server` subject keyed under its plugin, with a
+  new `sandbox.files`, the digest of the plugin's files it was read from; a lock holding one is
+  written as `lockfileVersion` 5, which 0.24 and 0.25 refuse with "Upgrade nulladrift", and `init`
+  and `review` say so the first time. `check` never starts plugin code: while the plugin's files
+  are the ones the tools were read from, it compares nothing for them, and when they change it
+  reports `plugin.code.changed` as before and holds the tools without comparing them. `review`
+  measures the server again from the new files, and drops the old tools, saying so, when it accepts
+  new files it could not measure. A server that is not measured (no Docker, `CI` set, a timeout, an
+  exit) is said beside the verdict and never changes the exit code; a listing that lists no tools is
+  said as such, not as an audit. `check --json` adds `sandbox` to each entry of `pluginCodeServers`
+  (`state`: `measured`, `pinned`, `held` or `not-measured`, with `reason` and `tools`).
+  `--no-sandbox` turns it off. `policy export` leaves a measured server out of every allowlist. The
+  text scan of the plugin's code still runs.
+
 ### Changed
 
 - **An agreement in `mcp.lock` to leave one server unaudited is enough on its own.** `check` used to
