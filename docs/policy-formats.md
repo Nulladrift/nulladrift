@@ -250,7 +250,7 @@ Codex's source at commit `04710249`, read 8 December 2026):
 | Claude Desktop | Allowlists extensions, not MCP servers by command |
 | Zed, Continue | No central MCP control found |
 | Roo Code, Kiro, Amazon Q Developer, Cline | Their MCP configs are read (from 0.21.0), but no policy is written for them, and this page has not recorded whether each has a central MCP allowlist |
-| Antigravity | Its MCP configs are read (from 0.26.0), but no policy is written for it. Its enterprise admin controls have an MCP allowlist (`mcp_allowlist`, named in Antigravity CLI's changelog), whose format was not checked |
+| Antigravity | Its MCP configs are read (from 0.26.0), but no policy is written for it. Its MCP allowlist is a Gemini Enterprise setting in the Google Cloud console, not a file to deploy, and what an entry matches is not documented. Plugins can be turned off, not allowlisted. See [Antigravity](#antigravity) |
 
 ## Devin plugins
 
@@ -277,3 +277,71 @@ Read on 9 December 2026:
   (<https://docs.devin.ai/cli/reference/configuration/config-file.md>,
   <https://docs.devin.ai/cli/reference/configuration/global-vs-local.md>), and a third lists
   `mcpServers` as well (<https://docs.devin.ai/cli/extensibility/configuration.md>).
+
+## Antigravity
+
+Not covered: no file `policy export` could write restricts Antigravity's MCP servers. Read on
+9 December 2026, from Google's documentation and Antigravity's changelogs; Antigravity CLI's source
+is not public.
+
+- **Where the allowlist lives:** in the Google Cloud console, under Gemini Enterprise's AI
+  developer tools settings: an **MCP servers** setting, and **Allowed server configuration**, where
+  "Administrators define the allowlist as a JSON object with configurations for local and remote
+  MCP servers"
+  (<https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools-settings>, last updated
+  8 December 2026). It reaches developers signed in with a Gemini Enterprise account; a personal
+  Google Account has "No organization admin controls"
+  (<https://antigravity.google/docs/workspace/>).
+  `mcp_allowlist` (Antigravity CLI's changelog, 1.5.24) and `mcpAllowlist` (its ACP server's,
+  1.0.0) are names from changelogs; no page documents a key by either name.
+- **The file an administrator deploys has no MCP key.** `admin_settings.json`, delivered by MDM to
+  `/Library/Application Support/Antigravity/` (macOS), `/etc/antigravity/` (Linux) or
+  `%ProgramData%\Antigravity\` (Windows), is documented with `gateway`, `caCertPath`, `models` and
+  `pluginControls`
+  (<https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/deploy-enterprise-gateway>,
+  last updated 8 December 2026, and the settings page above). The Antigravity app's 2.33.0 release
+  (17 November 2026) says the file can also "lock sign-in and project settings, enforce permission
+  ceilings, disable remote control, and restrict plugins or marketplace access"
+  (<https://antigravity.google/docs/changelog/>). An MCP allowlist is not among them. Google sends
+  the deployments the console's policies don't reach (Agent Platform pay-as-you-go, Enterprise
+  Gateway mode, other device-managed ones) to this file for plugin controls, and documents no MCP
+  allowlist for them.
+- **An entry:** `{ "mcpServers": { "local_servers": [...], "remote_servers": [...] } }`. A local
+  entry has an `id`, and optionally a `command` and `args`: "If specified, this overrides the
+  user's local configuration." A remote entry has an `id` and a `url`, "Required for custom remote
+  servers and optional for pre-configured remote servers".
+- **Not documented:**
+  - what an entry matches a server by. `command`, `args` and `url` are described as replacing the
+    developer's own configuration, not as values compared with it. Google's codelab gives its `id`s
+    the names the developer's `mcp_config.json` uses, and a server added under another name
+    "displays an `Unauthorized / Blocked by Admin Policy` state"
+    (<https://codelabs.developers.google.com/google-workspace-mcp-antigravity-ge>, updated
+    27 November 2026), but no page says whether a name, a command or a URL decides, or whether an
+    entry can be a pattern;
+  - what an unset or empty list allows. The settings page gives the **MCP servers** setting's
+    default as "Disabled" and the allowlist's as "Not configured", and doesn't say what either
+    allows;
+  - whether a plugin's servers are checked against the list;
+  - which versions enforce it.
+- **Where it applies:** the console's controls apply "across the Antigravity App, Antigravity CLI
+  (agy), and Antigravity IDE extensions" (<https://antigravity.google/docs/enterprise/>). In IDEs
+  that reach Antigravity through the Agent Client Protocol, such as Android Studio and JetBrains
+  IDEs, "administrator controls operate on a best-effort basis because the IDEs can inject their own
+  MCP tools that aren't subject to enforcement" (settings page).
+- **It has failed open before.** Antigravity CLI 1.1.11 fixed admin controls being skipped at
+  startup, which "allowed every server for the next five minutes"; 1.5.24 fixed the allowlist
+  "ignoring remote servers configured with `serverUrl` or `server_url` and failing open instead of
+  failing closed when allowlist JSON is malformed" (`CHANGELOG.md`,
+  google-antigravity/antigravity-cli at `d1e3e30a`).
+- **Plugins: no allowlist.** Two switches, **Enable agent plugins** and **Enable the plugin
+  marketplace** in the console, or `pluginControls.pluginsDisabled` and
+  `pluginControls.marketplaceDisabled` in `admin_settings.json`, enforced from Antigravity app
+  2.36.0 and CLI 1.5.16 (settings page). Neither names a plugin or a marketplace. Turning plugins
+  off stops them "including their MCP servers, skills, and hooks", and built-in plugins keep
+  running.
+  - For a developer signed in with Gemini Enterprise, the console's policy is authoritative and the
+    file's `pluginControls` is ignored. A console policy Antigravity can't fetch leaves plugins and
+    the marketplace off.
+  - An `admin_settings.json` that can't be read or parsed stops sign-in. Standalone `agy plugin`
+    subcommands don't read the file, so with only `marketplaceDisabled` set they can still install
+    from the marketplace.

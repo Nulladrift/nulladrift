@@ -10,7 +10,17 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- **`docs/policy-formats.md` says why `policy export` writes nothing for Antigravity, read on
+  9 December 2026.** Antigravity's MCP allowlist is the Allowed server configuration in Gemini
+  Enterprise's AI developer tools settings, kept in the Google Cloud console, not a file to deploy:
+  the `admin_settings.json` an administrator deploys by MDM documents no MCP key. Google documents
+  an entry's fields, an `id` with an optional `command`, `args` or `url` that overrides the
+  developer's own, but not what an entry is matched by or what an unset list allows. Antigravity
+  CLI's changelog records two ways the list failed open, both fixed. Antigravity has no plugin
+  allowlist either, only switches that turn plugins or the marketplace off. The page lists each,
+  with its source.
 
 ## [0.26.0] - 2026-12-09
 
