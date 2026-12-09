@@ -39,13 +39,18 @@ together, and you are credited unless you ask otherwise.
   escape from that, or a way for a package's code to run while it has the network, is in scope, as is any way a hostile server's responses
   can reach a shell, a file path, or the audit process itself.
 - **A plugin running, or reaching where it should not.** A plugin's files are fetched and hashed,
-  never run: a git source is read from a scratch repository with no checkout, so no hook, filter or
-  submodule runs, and a `command` source is never run. A plugin's download, and the address of a
+  never run on the machine: a git source is read from a scratch repository with no checkout, so no
+  hook, filter or submodule runs, and a `command` source is never run. A plugin's download, and the address of a
   server a plugin brings, are refused at a loopback, link-local or cloud-metadata address, as
   written or as resolved; a git source, whose name git resolves itself, as written and by a
   metadata service's name. `check` starts a plugin's server only when the lock pins it and the
   plugin files that define it hash as the lock's pin, and never one that runs the plugin's own
-  code. A way around any of these is in scope.
+  code. `init` and `review` start a server that runs the plugin's own code only in a Docker
+  container, only with a person at a terminal and `CI` unset: no network, a read-only root, the
+  plugin read-only in a volume written from bytes checked against the pin, no bind mount, none of
+  the machine's environment, no privileges, and a time limit inside the container. A way around any
+  of these is in scope: plugin code that runs outside that container, reaches the network or the
+  machine's files or variables from it, outlives it, or is started by `check` or with `CI` set.
 - **A generated policy that allows more than the lock approves.** Any server that a file from
   `policy export` lets a client start, or any plugin marketplace it lets a client install from,
   but that `mcp.lock` does not approve (an entry that turns into a wildcard, or a command that

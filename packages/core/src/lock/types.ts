@@ -41,15 +41,29 @@ export const LOCKFILE_VERSION_WITH_PLUGINS = 3;
  */
 export const LOCKFILE_VERSION_WITH_PLUGIN_SERVERS = 4;
 
+/**
+ * Version 5: the lock holds the tools of an MCP server whose code is in its plugin, read by
+ * starting it in a sandbox (`sandbox` on the server).
+ *
+ * Written only then. CLI 0.24 reads such a server as one a plugin brings that it would start, finds
+ * a definition that runs the plugin's own code, which it never starts, and reports the pin as
+ * `server.removed`; `review --accept-all` would then delete it. Rather than rely on that, writing 5
+ * makes those builds refuse the lock with the message they print for a version they do not read.
+ * A lock without such a server stays at 4, 3 or 2, byte for byte as before.
+ */
+export const LOCKFILE_VERSION_WITH_SANDBOX = 5;
+
 /** Every version this build reads. A version 1 file is upgraded on read, which is not the same thing. */
-export const READABLE_LOCKFILE_VERSIONS = [LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGINS, LOCKFILE_VERSION_WITH_PLUGIN_SERVERS] as const;
+export const READABLE_LOCKFILE_VERSIONS = [LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGINS, LOCKFILE_VERSION_WITH_PLUGIN_SERVERS, LOCKFILE_VERSION_WITH_SANDBOX] as const;
 
 /**
- * The version a lock with these subjects and agreements is written as: 4 when it holds a server a
- * plugin brings, 3 when it pins a plugin, 2 otherwise.
+ * The version a lock with these subjects and agreements is written as: 5 when it holds a server
+ * measured in a sandbox, 4 when it holds a server a plugin brings, 3 when it pins a plugin, 2
+ * otherwise.
  */
-export function lockfileVersionFor(subjects: Readonly<Record<string, { kind: string; source?: unknown }>>, unaudited?: Readonly<Record<string, unknown>>): number {
+export function lockfileVersionFor(subjects: Readonly<Record<string, { kind: string; source?: unknown; sandbox?: unknown }>>, unaudited?: Readonly<Record<string, unknown>>): number {
   const values = Object.values(subjects);
+  if (values.some((subject) => subject.kind === "mcp-server" && subject.sandbox !== undefined)) return LOCKFILE_VERSION_WITH_SANDBOX;
   const pluginServer =
     values.some((subject) => subject.kind === "mcp-server" && pluginOfSource(subject.source) !== undefined) || Object.keys(unaudited ?? {}).some((key) => isPluginServerKey(key));
   if (pluginServer) return LOCKFILE_VERSION_WITH_PLUGIN_SERVERS;
@@ -327,6 +341,19 @@ export interface LockedLaunch {
 }
 
 /**
+ * How a server whose code is in its plugin was measured: from which of its plugin's files.
+ *
+ * Its tools are a function of files the plugin's pin already holds, so they are compared only when
+ * they are measured again, which `init` and `review` do and `check` never does. While the plugin's
+ * files are the ones measured, the pinned tools stand for them; once they are not, a change to the
+ * plugin is reported as one, and the tools are measured again or dropped when it is accepted.
+ */
+export interface LockedSandbox {
+  /** The digest of the plugin's file map the server was started from: the plugin subject's `digest` then. */
+  files: string;
+}
+
+/**
  * A surface that was not read in full: a listing that did not end, or that changed while it was
  * being read. Every reason is a fact the protocol stated, never a guess from a tool's name.
  */
@@ -455,6 +482,13 @@ export interface LockedMcpServer extends LockedSubjectBase {
    * the digest, like provenance: it says how much of the surface was seen, not what the surface is.
    */
   coverage?: LockedCoverage;
+  /**
+   * Present on a server whose code is in its plugin, when its surface was read by starting it in a
+   * sandbox (no network, the plugin read-only, nothing from the machine) rather than from where it
+   * runs. Outside the digest, like `coverage`: it says how the surface was read. A lock holding one
+   * is version 5.
+   */
+  sandbox?: LockedSandbox;
   protocol: LockedProtocol;
   serverInfo?: LockedServerInfo;
   capabilities?: JsonObject;
