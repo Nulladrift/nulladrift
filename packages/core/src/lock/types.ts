@@ -464,7 +464,7 @@ export interface LockedSubjectBase {
   digest: string;
 }
 
-/** An MCP server's declared capability surface. The first subject kind, and so far the only one. */
+/** An MCP server's declared capability surface. The first subject kind; `plugin` is the second. */
 export interface LockedMcpServer extends LockedSubjectBase {
   kind: "mcp-server";
   transport: LockedTransport;

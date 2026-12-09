@@ -54,21 +54,22 @@ ${bold("Options")}
   --cwd <path>           project root to scan for client configs (default: current directory)
   --config <path>        audit this config file too; repeatable
   --timeout <ms>         per-server timeout (default: ${DEFAULT_TIMEOUT_MS})
-  --allow-unreachable    a server that cannot be reached warns instead of failing
+  --allow-unreachable    a server or plugin that could not be audited warns instead of failing
   --allow-partial        a server whose tool list could not be read in full warns instead of failing
   --no-provenance        do not look up what each stdio server runs (air-gapped runs)
   --user-configs         also pin servers from your own configs (~/.claude.json, Claude Desktop, ...)
   --no-sandbox           init, review: start no plugin's own server in a Docker sandbox to read its tools
-  --json                 machine-readable output (check)
-  --sarif                SARIF 2.1.0 output (check)
+  --json                 machine-readable output (check, scan, policy)
+  --sarif                SARIF 2.1.0 output (check, scan)
   --junit                JUnit XML output, for any CI's test results view (check)
   --code-quality         GitLab Code Quality output, for the merge request widget (check)
   --sarif-steering       also emit steering passages as SARIF notes (off: an alert is a gate)
   --accept-all           accept every change without prompting (review)
   --force                re-pin over an existing lockfile, discarding it (init)
-  --api <url>            control plane to push to (push; or NULLADRIFT_API_URL)
-  --token <token>        collector token (push; or NULLADRIFT_TOKEN)
-  --project <name>       project to report under (push; else from CI, then the git remote, then the folder)
+  --api <url>            control plane to push to (push; or NULLADRIFT_API_URL), or to compare with (policy check)
+  --token <token>        collector token (push), or read token (policy check --api); or NULLADRIFT_TOKEN
+  --project <name>       project to report under (push; else from CI, then the git remote, then the folder);
+                         policy check --api: compare with that project's approvals only
   --ref <branch>         branch or tag to record (push, issue; else from CI, then the checked-out branch)
   --commit <sha>         commit to record (push; else from CI, then HEAD)
   --watch                mark this as a scheduled reading rather than one a build asked for (push)
@@ -91,9 +92,12 @@ ${bold("Options")}
 ${bold("Exit codes")}
   0  everything matches the lock
   1  drift detected
-  2  the audit could not be completed (server unreachable, or config/lockfile unreadable)
+  2  the audit could not be completed: a server or plugin was not audited and mcp.lock does not
+     agree to leave it unaudited, a plugin's server was not started, or config/lockfile unreadable
      If both happen at once the code is 2: an incomplete audit cannot claim the drift it
      found is the only drift there is.
+  run exits with the server's code. With --enforce, a server it refuses exits 1 when it differs
+  from mcp.lock and 2 when it could not be checked.
 `;
 
 async function main(): Promise<ExitCode> {

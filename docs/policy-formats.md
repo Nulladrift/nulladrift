@@ -10,7 +10,10 @@ documented".
 
 A policy names servers by how they start (command and arguments) or where they are reached (URL).
 No client compares a tool's definition, so a server that changes a tool under the same name still
-starts. `nulladrift check` in CI is what catches that.
+starts. `nulladrift check` in CI is what catches that. On a developer's machine, a stdio server
+started through `nulladrift run --enforce`, which `policy export --wrap --enforce` requires, is
+refused when it differs from `mcp.lock`, and a tool it changes is withheld from the client; a
+remote server is not filtered (see the README).
 
 ## Rules that apply to every format
 

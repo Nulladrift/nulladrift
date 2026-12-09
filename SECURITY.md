@@ -115,7 +115,8 @@ together, and you are credited unless you ask otherwise.
   vulnerability in this tool; one left running inside a server's own process group is.
 - **A server changing a tool under an approved command.** A client policy names servers by how
   they start and where they are reached; no client compares tool definitions. That is the
-  documented limit of `policy export`, and `check` in CI is what reports the change.
+  documented limit of `policy export`, and `check` in CI is what reports the change. For a stdio
+  server started through `run --enforce`, a changed tool reaching the client is in scope (above).
 - **Drift that `check` reports and a human then accepts.** Accepting a change you did not read
   is a process problem; the tool can refuse to make it silent, which is what `review` and
   `init --force` are for, but it cannot refuse to be overridden.
