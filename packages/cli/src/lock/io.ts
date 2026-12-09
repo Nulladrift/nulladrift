@@ -21,7 +21,7 @@ export const DEFAULT_LOCK_FILENAME = "mcp.lock";
 const KEY_ORDER = {
   root: ["lockfileVersion", "generatedBy", "policy", "subjects", "unaudited"],
   policy: ["ignoreMetaPrefixes", "allowUnreachable", "allowPartial", "deniedCapabilities"],
-  server: ["kind", "source", "transport", "protocol", "serverInfo", "capabilities", "instructions", "tools", "resources", "resourceTemplates", "prompts", "digest"],
+  server: ["kind", "source", "transport", "sandbox", "protocol", "serverInfo", "capabilities", "instructions", "tools", "resources", "resourceTemplates", "prompts", "digest"],
   // What the plugin is and where it came from, then its files; `files` itself is sorted by path.
   plugin: ["kind", "source", "marketplace", "origin", "version", "files", "digest"],
   marketplace: ["source", "commit"],
@@ -114,9 +114,10 @@ function printNode(value: unknown, kind: NodeKind | undefined, depth: number): s
 
 /**
  * The lock as it is written. `lockfileVersion` comes from what the lock holds, not from the caller:
- * 4 when it holds a server a plugin brings, 3 when it pins a plugin and 2 otherwise (see
- * `LOCKFILE_VERSION_WITH_PLUGINS` and `LOCKFILE_VERSION_WITH_PLUGIN_SERVERS`), so no path that writes
- * a lock can write either under a version an older CLI would try to read.
+ * 5 when it holds a server measured in a sandbox, 4 when it holds a server a plugin brings, 3 when it
+ * pins a plugin and 2 otherwise (see `LOCKFILE_VERSION_WITH_PLUGINS`,
+ * `LOCKFILE_VERSION_WITH_PLUGIN_SERVERS` and `LOCKFILE_VERSION_WITH_SANDBOX`), so no path that writes
+ * a lock can write any of them under a version an older CLI would try to read.
  */
 export function serializeLockfile(lock: Lockfile): string {
   const root: Record<string, unknown> = {
@@ -255,7 +256,8 @@ export function parseLockfile(text: string, path: string, understands: readonly 
     /*
      * The message an older build prints for a lock that pins plugins, which is why a lock that pins
      * one is written as version 3: CLIs up to 0.20.1 say exactly this, and an upgrade is the answer.
-     * CLIs 0.21.0 to 0.23.0 say it of version 4, a lock holding a server a plugin brings.
+     * CLIs 0.21.0 to 0.23.0 say it of version 4, a lock holding a server a plugin brings, and 0.24
+     * and 0.25 of version 5, a lock holding a server measured in a sandbox.
      */
     const listed = understands.length > 1 ? `${understands.slice(0, -1).join(", ")} and ${understands[understands.length - 1]}` : understands.join("");
     throw new LockfileError(`${path} is lockfileVersion ${version}; this build understands ${listed}. Upgrade nulladrift rather than letting it guess.`);
@@ -397,9 +399,9 @@ export async function writeLockfile(path: string, lock: Lockfile): Promise<void>
 }
 
 /** A release `init` and `review` can say a lock needs, oldest first. */
-export type ReaderRelease = "0.21.0" | "0.22.0" | "0.23.0" | "0.24.0";
+export type ReaderRelease = "0.21.0" | "0.22.0" | "0.23.0" | "0.24.0" | "0.26.0";
 
-const RELEASE_RANK: Readonly<Record<ReaderRelease, number>> = { "0.21.0": 1, "0.22.0": 2, "0.23.0": 3, "0.24.0": 4 };
+const RELEASE_RANK: Readonly<Record<ReaderRelease, number>> = { "0.21.0": 1, "0.22.0": 2, "0.23.0": 3, "0.24.0": 4, "0.26.0": 5 };
 const rankOf = (release: ReaderRelease | undefined): number => (release === undefined ? 0 : RELEASE_RANK[release]);
 
 /**
@@ -427,9 +429,13 @@ function codexInRepository(key: string, subject: Record<string, unknown>): boole
 /**
  * The first release whose `check` reads every subject in a lock, or nothing when any reader of
  * version 2 does. A server a plugin brings, pinned or agreed to be left unaudited, needs 0.24.0,
- * which is the first to read version 4.
+ * which is the first to read version 4; one measured in a sandbox needs 0.26.0, the first to read
+ * version 5.
  */
 export function minimumReader(subjects: Readonly<Record<string, unknown>>, unaudited?: Readonly<Record<string, unknown>>): ReaderRelease | undefined {
+  for (const subject of Object.values(subjects)) {
+    if (isPlainObject(subject) && subject["kind"] === "mcp-server" && subject["sandbox"] !== undefined) return "0.26.0";
+  }
   if (Object.keys(unaudited ?? {}).some((key) => isPluginServerKey(key))) return "0.24.0";
   for (const subject of Object.values(subjects)) {
     if (isPlainObject(subject) && subject["kind"] === "mcp-server" && isPlainObject(subject["source"]) && typeof subject["source"]["plugin"] === "string") return "0.24.0";
@@ -456,6 +462,8 @@ export function readerNotice(version: ReaderRelease): string {
       return "This lock pins a Codex plugin kept in the repository's own marketplace, and needs nulladrift 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins, so its check reports them as removed. Raise the version your CI runs as well.";
     case "0.24.0":
       return "This lock pins MCP servers that plugins bring, so it is lockfileVersion 4 and needs nulladrift 0.24.0 or later: earlier releases refuse it and say to upgrade. Raise the version your CI runs as well.";
+    case "0.26.0":
+      return "This lock pins the tools of MCP servers whose code is in their plugin, measured in a sandbox, so it is lockfileVersion 5 and needs nulladrift 0.26.0 or later: earlier releases refuse it and say to upgrade. Raise the version your CI runs as well.";
   }
 }
 

@@ -57,6 +57,7 @@ ${bold("Options")}
   --allow-partial        a server whose tool list could not be read in full warns instead of failing
   --no-provenance        do not look up what each stdio server runs (air-gapped runs)
   --user-configs         also pin servers from your own configs (~/.claude.json, Claude Desktop, ...)
+  --no-sandbox           init, review: start no plugin's own server in a Docker sandbox to read its tools
   --json                 machine-readable output (check)
   --sarif                SARIF 2.1.0 output (check)
   --junit                JUnit XML output, for any CI's test results view (check)
@@ -117,6 +118,7 @@ async function main(): Promise<ExitCode> {
       "allow-partial": { type: "boolean", default: false },
       "no-provenance": { type: "boolean", default: false },
       "user-configs": { type: "boolean", default: false },
+      "no-sandbox": { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       sarif: { type: "boolean", default: false },
       junit: { type: "boolean", default: false },
@@ -180,6 +182,7 @@ async function main(): Promise<ExitCode> {
     comment: values.comment,
     provenance: values["no-provenance"] !== true,
     userConfigs: values["user-configs"] === true,
+    noSandbox: values["no-sandbox"] === true,
   };
 
   switch (command) {

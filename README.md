@@ -681,9 +681,9 @@ npx nulladrift policy export --client claude-code --strict
 | Client | File | Deploy it to |
 |---|---|---|
 | Claude Code | `claude-code/managed-settings.d/50-nulladrift.json` | the `managed-settings.d/` directory beside `managed-settings.json` |
-| GitHub Copilot, VS Code | `copilot/managed-settings.json` | the organization's `.github-private` repository, or MDM |
+| GitHub Copilot, VS Code | `copilot/managed-settings.json` | the `.github-private` repository your enterprise reads Copilot settings from, or MDM |
 | Cursor (Enterprise) | `cursor/dashboard-allowlist.txt`, `cursor/permissions.json` | the dashboard's MCP Allowlist, or `~/.cursor/permissions.json` by MDM |
-| Codex | `codex/requirements.toml` | merged into your `requirements.toml` |
+| Codex (CLI, app, IDE extension) | `codex/requirements.toml` | merged into your `requirements.toml` |
 
 The client enforces the policy; nothing of Nulladrift runs alongside your agents.
 
@@ -696,15 +696,25 @@ marketplaces plugins may come from, so each approved plugin adds its marketplace
 as the repository declares it: `strictKnownMarketplaces` for Claude Code and Copilot, and
 `[marketplaces]` rules for Codex. With no plugin approved, the list is empty and every marketplace
 is refused, the official ones included. Approving one plugin lets a developer install any other
-from the same marketplace by hand; its MCP servers are still refused unless approved. No file ever
+from the same marketplace by hand; its MCP servers are still refused unless approved. Where a
+plugin's own files come from isn't checked either: Claude Code's list doesn't restrict entries
+inside an allowed marketplace, and Codex fetches a plugin's own repository or npm package without
+checking it against its rules. VS Code applies the list when a plugin is installed, so one
+installed before keeps loading until `enabledPlugins` refuses it by name. No file ever
 force-enables a plugin. Claude Code's file also sets `disableCommandPluginSources`, which refuses a
-plugin whose marketplace entry is a command that runs every session and can't be pinned. Devin's
-plugin policy lives in its web app, so Devin plugins are named as left out.
+plugin whose marketplace entry is a command that runs every session and can't be pinned.
+
+Devin plugins are named as left out. Devin's plugin policy is a manifest kept in its web app, not
+a file to deploy, and Devin documents that a manifest it can't fetch isn't enforced for that
+session. [`docs/policy-formats.md`](docs/policy-formats.md#devin-plugins) lists what Devin doesn't
+document.
 
 **The servers a plugin brings** are allowed with their plugin, by command or URL, as any server is:
 Claude Code and Copilot check every server a plugin adds against the managed allowlist. Codex lists
-them under the plugin's own `[plugins."<plugin>".mcp_servers]`. A client's allowlist can't say which
-plugin a server came with, so the same command or URL configured by hand is allowed too.
+them under the plugin's own `[plugins."<plugin>".mcp_servers]`, and checks a plugin's servers only
+once some plugin has such a table, so with no Codex plugin approved the file gives one to a plugin
+that doesn't exist. A client's allowlist can't say which plugin a server came with, so the same
+command or URL configured by hand is allowed too.
 
 **What gets left out of a policy:**
 - A server whose command holds a credential the lock redacted, or a variable, can't be named
@@ -1129,8 +1139,10 @@ scan of their descriptions.
 - **Started: a remote server, or a stdio server that names nothing in the plugin** (`npx`, `uvx`,
   `docker`, a binary on `PATH`). One that names `${CLAUDE_PLUGIN_ROOT}`, `${PLUGIN_ROOT}`,
   `${CLAUDE_PLUGIN_DATA}`, `${PLUGIN_DATA}`, a relative `cwd` or a file in the plugin runs the
-  plugin's own code, which its files already pin. It is never started (that would mean writing the
-  plugin to disk and running it in CI), and is said as information, never as an unfinished audit.
+  plugin's own code, which its files already pin. `check` never starts it (that would mean running
+  the plugin's code in CI), and it is said as information, never as an unfinished audit. `init` and
+  `review` can start it in a sandbox to read its tools: see
+  [A plugin's own servers, in a sandbox](#a-plugins-own-servers-in-a-sandbox).
 - **Its code is read as text instead.** The files such a definition runs, and the plugin files
   those plainly load (a quoted relative path such as `"./tools.json"` or `"$here/server.mjs"`, one
   level deep), get the steering scan a plugin's skills get, from the bytes already fetched for the
@@ -1177,7 +1189,8 @@ scan of their descriptions.
 - **Sent by `push` in lists of their own, and started there only as a person approved its plugin**
   in the control plane (see [the hosted control plane](#the-hosted-control-plane)). **`policy export`
   writes it, with its plugin,** into the client allowlists (see
-  [Enforce approvals on developer machines](#enforce-approvals-on-developer-machines)).
+  [Enforce approvals on developer machines](#enforce-approvals-on-developer-machines)), except one
+  whose tools were read in a sandbox, whose command runs a file of its plugin.
 
 **Which release a lock needs.** The lock's version is decided by what it holds when it is written,
 and a release that does not know a version refuses it with "Upgrade nulladrift rather than letting
@@ -1188,6 +1201,7 @@ it guess", rather than passing while ignoring what it pins:
 | 2 | MCP servers only | any release that reads version 2 |
 | 3 | a plugin | 0.21.0 or later; 0.22.0 for a Devin or Codex plugin; 0.23.0 for a Codex plugin kept in the repository's own marketplace |
 | 4 | a server a plugin brings | 0.24.0 or later |
+| 5 | a server whose tools were read in a sandbox | 0.26.0 or later |
 
 `init` and `review` say which the first time they write a lock that needs a newer release ("This
 lock pins plugins and needs nulladrift 0.21.0 or later. Raise the version your CI runs as well.").
@@ -1195,7 +1209,9 @@ The releases in between fail closed, for the wrong reason: 0.21.0
 reads a version 3 lock but not Devin's or Codex's files, and 0.22.0 does not pin a Codex plugin
 kept in the repository, so each reports such a plugin as `plugin.removed`. CLIs 0.21.0 to 0.23.0
 would read a plugin's server as one a config defines and report it removed, which is why that is
-version 4. A lock that needs nothing newer is written as before, byte for byte.
+version 4; 0.24 and 0.25 would find a server measured in a sandbox never started, and report it
+removed, which is why that is version 5. A lock that needs nothing newer is written as before, byte
+for byte.
 
 **Elsewhere.** `push` sends plugins, which control plane 0.8.0 or later records, and the servers
 they bring, which 0.10.0 or later records (see [the hosted control plane](#the-hosted-control-plane)). `policy export` writes
@@ -1206,6 +1222,57 @@ plugin's own files, which hold no tool to compare or classify.
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:
 [examples/mcp.lock](examples/mcp.lock).
+
+### A plugin's own servers, in a sandbox
+
+A server that runs a file in its plugin (`node ${CLAUDE_PLUGIN_ROOT}/dist/index.js`) is pinned by
+the plugin's files. That pins its code, not the tool descriptions the code hands the model: when a
+1 MB minified bundle changes, the change is `plugin.code.changed` for the bundle, and the text scan
+above sees a description only if it is written plainly in the file, not if it is built at run time,
+encoded or compressed. So `init` and `review` start such a server in a Docker container, read its
+tools, and pin them like any server's. A changed description is then `tool.description.changed`,
+shown with its old and new text, and the steering scan reads it. The text scan still runs too.
+
+- **What runs.** Only a server whose code is all in its plugin, started by `node`, `bash`, `sh` or a
+  file the plugin holds (on a Node 24 image, Debian slim) or by `bun` (on a Bun 1.4 image, Debian
+  slim). Both images are pinned by the digest of their multi-platform index, so amd64 and arm64 run
+  the same image. Nothing is installed. A server that needs packages fetched first, or a command
+  neither image has (`python`, `uvx`, `java`), is not measured, and the reason is said; so is one
+  whose definition needs an install-time setting (`${user_config.KEY}`) or names an `envFile`.
+- **Where.** In a container on this machine's Docker, from exactly the files about to be pinned.
+  Each file is read again from what was fetched and checked against the hash about to be written; a
+  file that reads differently, a path the pin does not hold, a submodule or a link out of the plugin
+  starts nothing. The files go, as a tar on standard input, into a Docker volume, written by a
+  container with no network; nothing of the plugin is written to this machine's disk.
+- **What is isolated.** `--network none`. A read-only root filesystem. The plugin in that volume,
+  mounted read-only at `/plugin`. An in-memory home, `/tmp`, data folder (`${CLAUDE_PLUGIN_DATA}`)
+  and an empty `/project` (`${CLAUDE_PROJECT_DIR}`; the project itself is not mounted). No bind
+  mount of anything on this machine, and none of its environment variables: the server gets the
+  variables its client would export (`CLAUDE_PLUGIN_ROOT` and the like) and its definition's own
+  `env`, where any `${VAR}` other than the client's is empty. User `nobody`, every capability
+  dropped, `no-new-privileges`. 256 processes, 512 MB and one CPU. Killed inside the container
+  after 120 seconds, whatever happens to `nulladrift`, and no log kept by the Docker daemon. Every
+  container and volume is labelled `nulladrift.sandbox` and removed when the run ends; one that a
+  killed run left is removed by the next.
+- **What it measures is the server offline**: no network, no account, no IDE and no project. A
+  server that is a local proxy for a remote one often lists nothing there; that is said as "listed
+  no tools", not as an audit of what it offers.
+- **Never in CI.** It runs only when a person runs `init` or `review` at a terminal with `CI`
+  unset, and `--no-sandbox` turns it off. `check` never starts plugin code. While the plugin's files
+  are the ones the tools were read from, the pinned tools stand for them and nothing is compared.
+  When the files change, `check` reports `plugin.code.changed` as before, and holds the pinned
+  tools without comparing them. `review` measures the server again from the new files; if it
+  cannot, and the new files are accepted, it drops the old tools and says so, rather than keep them
+  beside files they were not read from.
+- **Without Docker** (none installed, the daemon not running, or a Docker that runs Windows
+  containers), the server is "not measured in a sandbox: Docker is not available", beside the
+  verdict. A server that is not measured, for any reason, never changes the exit code: its code is
+  still pinned by the plugin's files.
+- **In the lock**, it is an `mcp-server` subject under its plugin's key
+  (`plugin:linear@acme-tools › linear`), with `"sandbox": { "files": "sha256:…" }`, the digest of
+  the plugin's files its tools were read from. A lock holding one is `lockfileVersion` 5.
+  `policy export` leaves it out of every allowlist, since its command runs a file whose folder
+  differs on every machine.
 
 ## Exit codes
 
@@ -1254,14 +1321,16 @@ scanning, or any AppSec tool that reads SARIF, with no integration to write.
 - **Not a hosted scanner.** The audit runs where your servers are: stdio servers are local
   processes with your environment, and credentials for gated servers never leave your machine.
   The CLI alone needs no account, and reaches nothing but the servers it audits, the package
-  registries behind them (`--no-provenance` skips those) and the sources of the plugins your
-  settings enable. That stays true.
+  registries behind them (`--no-provenance` skips those), the sources of the plugins your
+  settings enable and, through Docker, Docker Hub for the two images its sandbox runs in. That
+  stays true.
 - **Not a dependency scanner.** `npm audit` and OSV already cover the servers' own
   dependency trees. The capability layer is the part they do not cover.
 - **Not a guarantee of behaviour.** It pins what a server *declares* and, for a stdio server,
   which artifact runs. It does not analyse the code: a release that changes what a tool does
   shows up as a different artifact, not as a description of the change. (The code of a plugin's
-  own server is read only as text, for passages addressed to the model.) Postmark is the standing
+  own server is read as text, for passages addressed to the model, and run only in a sandbox, to
+  list its tools.) Postmark is the standing
   reminder that declaration and behaviour are different things.
 
 ## The hosted control plane

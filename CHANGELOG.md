@@ -33,6 +33,40 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   agent file that will not parse is reported as a problem, and a folder of more than 1,000 entries
   is reported rather than read in part.
 
+- **`init` and `review` start a plugin's own MCP server in a Docker sandbox and pin its tools.** A
+  server whose definition runs a file in its plugin (`node ${CLAUDE_PLUGIN_ROOT}/dist/index.js`) was
+  pinned only by the plugin's files, so a tool description changed inside a minified bundle was
+  `plugin.code.changed` for the bundle, and the text scan of its code saw it only when it was written
+  plainly. Now `init` and `review`, run by a person at a terminal with `CI` unset, start such a
+  server in a container and read its tools: a changed description is `tool.description.changed`,
+  shown with its old and new text, and the steering scan reads it. The container has no network
+  (`--network none`), a read-only root, the plugin in a Docker volume mounted read-only, an
+  in-memory home, `/tmp`, data folder and empty project folder, no bind mount and none of the
+  machine's environment variables (only those the client would export, and the definition's own
+  `env` with any other `${VAR}` empty), runs as `nobody` with every capability dropped and
+  `no-new-privileges`, with 256 processes, 512 MB and one CPU, and is killed inside after 120
+  seconds. The plugin is written into the volume as a tar on standard input, from bytes read again
+  and checked against the hashes about to be pinned; a file that reads differently, a path the pin
+  does not hold, a submodule or a link out of the plugin starts nothing. Two images, pinned by the
+  digest of their multi-platform index: Node 24 on Debian slim (for `node`, `bash`, `sh` and a file
+  the plugin holds) and Bun 1.4 on Debian slim (for `bun`). Nothing is installed, so a server that
+  needs packages fetched, a command neither image has (`python`, `uvx`), an install-time setting
+  (`${user_config.KEY}`) or an `envFile` is not measured, with the reason. Every container and
+  volume is labelled `nulladrift.sandbox` and removed when the run ends, or by the next run if a
+  killed one left it. The measured server is an `mcp-server` subject keyed under its plugin, with a
+  new `sandbox.files`, the digest of the plugin's files it was read from; a lock holding one is
+  written as `lockfileVersion` 5, which 0.24 and 0.25 refuse with "Upgrade nulladrift", and `init`
+  and `review` say so the first time. `check` never starts plugin code: while the plugin's files
+  are the ones the tools were read from, it compares nothing for them, and when they change it
+  reports `plugin.code.changed` as before and holds the tools without comparing them. `review`
+  measures the server again from the new files, and drops the old tools, saying so, when it accepts
+  new files it could not measure. A server that is not measured (no Docker, `CI` set, a timeout, an
+  exit) is said beside the verdict and never changes the exit code; a listing that lists no tools is
+  said as such, not as an audit. `check --json` adds `sandbox` to each entry of `pluginCodeServers`
+  (`state`: `measured`, `pinned`, `held` or `not-measured`, with `reason` and `tools`).
+  `--no-sandbox` turns it off. `policy export` leaves a measured server out of every allowlist. The
+  text scan of the plugin's code still runs.
+
 ### Changed
 
 - **The README says what the vendors say about Roo Code and Amazon Q Developer.** Roo Code's
@@ -40,6 +74,44 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   the VS Code Marketplace; Amazon Q Developer's CLI is now Kiro CLI, and AWS ends support for the
   Amazon Q Developer IDE plugins on 30 April 2027. Their files are still read, since copies of
   both may still run.
+
+- **`docs/policy-formats.md` settles most of the client behaviours it had left open, read on 9
+  December 2026.** Codex keeps an empty `mcp_servers = {}` through the merge of its requirements
+  layers, which merge table by table, so servers another layer allows add to this file's; it
+  doesn't check a plugin's own `url`, `git-subdir` or `npm` source inside an allowed marketplace;
+  and its IDE extension reads the same requirements. VS Code compares a marketplace's `ref` exactly,
+  never matches an entry that names a `path`, reads `strictKnownMarketplaces` from Copilot's managed
+  settings only (its `ChatStrictMarketplaces` policy was removed), and applies it to installs, not
+  to plugins already installed. Still not documented, and claimed nowhere: whether Claude Code
+  substitutes `${CLAUDE_PLUGIN_ROOT}` before its allowlist check or matches a `serverName` entry to
+  a plugin's server, whether Copilot CLI compares `ref`, and which plugin keys a GitHub organization
+  can set. The README and the generated README say where Copilot's file goes as GitHub documents
+  it: the `.github-private` repository the enterprise reads Copilot settings from, not any
+  organization's.
+- **A Devin plugin's note says why no file covers it.** Devin's plugin policy is a manifest kept in
+  Devin's web app, not a file to deploy, and Devin documents that a manifest it can't fetch is not
+  enforced for that session. Whether Devin's MCP allowlist covers a plugin's servers, and what a
+  `sha` in an `optionalPlugins` entry allows, are not documented, and Devin's pages still disagree
+  on whether `.devin/config.json` may hold plugin lists, so Devin plugins stay left out of every
+  policy. `docs/policy-formats.md` lists each, with its source.
+
+### Fixed
+
+- **Codex's `requirements.toml` refuses the servers of every plugin it doesn't list, also with no
+  Codex plugin approved.** Codex checks a plugin's servers only against the plugin tables,
+  `[plugins."<plugin>".mcp_servers]`, and only once one of them exists; the top-level list never
+  applies to them. A lock that approved servers but no Codex plugin was exported with no plugin
+  table, so a plugin the marketplace rules don't cover, a bundled one or one installed from the
+  workspace, started every server it brings. Whenever no approved plugin has a table, the file now
+  gives one to a plugin that doesn't exist, `nulladrift-refuses-unlisted-plugin-servers@nulladrift`,
+  with an empty `mcp_servers`, which turns the filter on for every plugin. It also keeps the filter
+  on when another requirements layer adds servers to the empty top-level list written when nothing
+  is approved, since Codex merges its layers table by table. Read in Codex's source at
+  `rust-v0.175.0`. `policy check --client codex` reports a file deployed without it ("no plugin
+  lists `mcp_servers`"), so a Codex file exported by 0.25.0 or earlier with no Codex plugin approved
+  needs exporting again. The control plane's download changes the same way once it takes this
+  version of `@nulladrift/core`.
+
 
 ## [0.25.0] - 2026-12-09
 

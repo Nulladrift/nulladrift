@@ -201,6 +201,14 @@ function codexMarketplaceRule(entry: MarketplaceEntry): Array<[string, string]> 
 export const CODEX_REFUSE_UNLISTED = { name: "nulladrift-refuses-unlisted-servers", url: "https://refuses-unlisted-servers.nulladrift.invalid/" } as const;
 
 /**
+ * A plugin no marketplace lists, given an empty `mcp_servers` table when no approved plugin has a
+ * table of its own. Codex filters a plugin's servers only once some plugin's table has
+ * `mcp_servers`; without one, every plugin that loads (a bundled one, or one installed from the
+ * workspace, which the marketplace rules do not cover) starts every server it brings.
+ */
+export const CODEX_REFUSE_UNLISTED_PLUGIN = "nulladrift-refuses-unlisted-plugin-servers@nulladrift";
+
+/**
  * Codex: a fragment for `requirements.toml`.
  *
  * Configured servers go under `[mcp_servers]`. Codex enables one only when both its name and how it
@@ -212,9 +220,17 @@ export const CODEX_REFUSE_UNLISTED = { name: "nulladrift-refuses-unlisted-server
  * Plugins are allowed by marketplace (`[marketplaces]`), and the servers a plugin brings by the
  * plugin's own table, `[plugins."<name>@<marketplace>".mcp_servers]`: Codex does not apply the
  * top-level list to them. Once any plugin's table has `mcp_servers`, Codex disables every server of
- * a plugin not listed, so an approved plugin with no server to name gets an empty one. An empty
+ * a plugin not listed, so an approved plugin with no server to name gets an empty one, and with no
+ * Codex plugin approved one plugin that does not exist gets one (`CODEX_REFUSE_UNLISTED_PLUGIN`).
+ * Without that, a plugin the marketplace rules do not cover, a bundled one or one installed from
+ * the workspace, starts every server it brings whenever the top-level list is not empty. An empty
  * top-level table disables plugin servers too (`apply_plugin_mcp_server_requirements`), so when only
  * plugin servers are approved, the top level lists one server that matches nothing instead.
+ *
+ * Codex merges requirements layers table by table (`requirements_layers/stack.rs`): another layer's
+ * servers, plugins and marketplace rules are added to these, and its scalar values, such as
+ * `restrict_to_allowed_sources`, replace them when that layer ranks higher. An empty table is kept as
+ * written. Read at Codex `rust-v0.175.0` (`e238de1b`) on 9 December 2026.
  */
 function codex(input: PolicyInput, notes: PolicyNote[]): PolicyFile {
   const header = ["# MCP servers and plugin marketplaces approved in Nulladrift. Merge into requirements.toml; anything not listed here is disabled.", ""];
@@ -265,6 +281,7 @@ function codex(input: PolicyInput, notes: PolicyNote[]): PolicyFile {
     pluginServers += servers.size;
     pluginTables.push(...(lines.length > 0 ? lines : [`[plugins.${tomlString(plugin.id)}]`, "mcp_servers = {}", ""]));
   }
+  if (pluginTables.length === 0) pluginTables.push(`[plugins.${tomlString(CODEX_REFUSE_UNLISTED_PLUGIN)}]`, "mcp_servers = {}", "");
 
   const marketplaceTables = ["[marketplaces]", "restrict_to_allowed_sources = true", ""];
   const rules = new Map<string, Array<[string, string]>>();
