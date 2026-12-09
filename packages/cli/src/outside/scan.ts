@@ -24,7 +24,7 @@
  */
 import { readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { parseJsonc, withoutBom } from "../config/jsonc";
+import { jsonReason, parseJsonc, withoutBom } from "../config/jsonc";
 import { readRegularFile } from "../lock/files";
 import { own } from "../lib/own";
 
@@ -261,7 +261,7 @@ export function zedExtensions(file: string, text: string, notRead: OutsideSource
   try {
     value = parseJsonc(withoutBom(text));
   } catch (error) {
-    notRead.push({ file, reason: `is not valid JSON: ${(error as Error).message}` });
+    notRead.push({ file, reason: `is not valid JSON: ${jsonReason(error, withoutBom(text))}` });
     return [];
   }
   const customizations = isObject(value) ? own(value, "customizations") : undefined;
@@ -278,7 +278,7 @@ export function skillsLockCount(text: string): number | { problem: string } {
     // The skills CLI reads it with `JSON.parse`: no comments.
     value = JSON.parse(withoutBom(text));
   } catch (error) {
-    return { problem: `is not valid JSON: ${(error as Error).message}` };
+    return { problem: `is not valid JSON: ${jsonReason(error, withoutBom(text))}` };
   }
   const skills = isObject(value) ? own(value, "skills") : undefined;
   if (!isObject(skills)) return { problem: "has no skills map, so it is not a lockfile the skills CLI wrote" };

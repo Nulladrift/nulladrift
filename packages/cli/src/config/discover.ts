@@ -7,7 +7,7 @@
  * clients themselves apply.
  */
 import type { Dirent } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { homedir, platform } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ClientKind } from "../lock/types";
@@ -16,7 +16,9 @@ import { parse as parseToml } from "smol-toml";
 import type { MapKey, ParsedConfig, UnsupportedServerError } from "./parsers";
 import { carryWritten, CLIENT_DIALECT, CLIENT_MAP_KEY, detectMapKey, parseClaudeJson, parseServerMap } from "./parsers";
 import type { ExpandContext } from "./expand";
-import { parseJsonc, parseJsonWithComments, withoutBom } from "./jsonc";
+import { jsonReason, parseJsonc, parseJsonWithComments, withoutBom } from "./jsonc";
+import { MAX_CONFIG_BYTES, readProjectFile, readRegularFile } from "../lock/files";
+import { caseLocator, severalReason, type Located } from "../lib/case-paths";
 import { codexSkillMetadataFiles, installedKey, readSkillMetadata, skillServerKey, skillServers } from "./codex-skills";
 import { setOwn } from "../lib/own";
 import { parseDocument } from "yaml";
@@ -209,11 +211,19 @@ export const MAX_AGENT_FOLDER_ENTRIES = 1_000;
  */
 export async function agentConfigFiles(
   projectRoot: string,
+  locate: (root: string, relativePath: string) => Promise<Located> = caseLocator(),
 ): Promise<{ files: ConfigFile[]; searched: Array<{ path: string; scope: "project" | "user" }>; problems: Array<{ file: string; reason: string; scope: "project" | "user" }> }> {
   const files: ConfigFile[] = [];
   const searched: Array<{ path: string; scope: "project" | "user" }> = [];
   const problems: Array<{ file: string; reason: string; scope: "project" | "user" }> = [];
-  for (const { client, folder, extensions, scope } of agentConfigFolders(projectRoot)) {
+  for (const { client, folder: written, extensions, scope } of agentConfigFolders(projectRoot)) {
+    // A project's folder as a client on macOS or Windows opens it, whatever its case (`lib/case-paths.ts`).
+    const found = scope === "project" ? await locate(projectRoot, relative(projectRoot, written).split(sep).join("/")) : undefined;
+    if (found?.found === "several") {
+      problems.push({ file: portablePath(written, projectRoot), reason: severalReason(found.paths, projectRoot), scope });
+      continue;
+    }
+    const folder = found?.found === "one" ? found.path : written;
     const patterns = extensions.map((extension) => ({ path: join(folder, `*${extension}`), scope }));
     let entries: Dirent[];
     try {
@@ -316,7 +326,7 @@ const TOML_CLIENTS = new Set<ClientKind>(["codex"]);
  * A TOML parser's complaint, without the lines of the file it quotes: a config file holds
  * credentials, and the reason is printed in CI logs.
  */
-function tomlReason(error: unknown): string {
+export function tomlReason(error: unknown): string {
   const { message, line, column } = error as { message?: string; line?: number; column?: number };
   const first = (message ?? String(error)).split("\n")[0]!.replace(/^Invalid TOML document: /, "");
   return line === undefined ? first : `${first} (line ${line}, column ${column ?? 0})`;
@@ -343,16 +353,18 @@ export function markdownAgent(body: string): { ok: true; value: unknown } | { ok
   return { ok: true, value: doc.toJS({ maxAliasCount: 100 }) as unknown };
 }
 
-async function readConfigIfPresent(path: string, client: ClientKind): Promise<ReadResult> {
-  let text: string;
-  try {
-    text = await readFile(path, "utf8");
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ENOTDIR") return { present: false };
-    if (code === "EACCES") return { present: true, ok: false, reason: "permission denied" };
-    throw error;
-  }
+/** Larger than a person's own config file: `~/.claude.json` keeps a history for every project and grows with it. */
+const MAX_USER_CONFIG_BYTES = 64 * 1024 * 1024;
+
+/**
+ * A config file, read only if it is a regular file within a size bound, so that a FIFO, a device or
+ * a file of any size committed in its place is a problem rather than a wait or a crash. With
+ * `projectRoot`, a path in the repository is not read through a symbolic link that leads out of it.
+ */
+async function readConfigIfPresent(path: string, client: ClientKind, bounds: { projectRoot?: string; max: number }): Promise<ReadResult> {
+  const read = bounds.projectRoot !== undefined ? await readProjectFile(path, bounds.projectRoot, bounds.max) : await readRegularFile(path, bounds.max);
+  if (typeof read !== "string") return read.problem === "does not exist" ? { present: false } : { present: true, ok: false, reason: read.problem };
+  const text = read;
   /*
    * A byte order mark is not JSON, and an editor on Windows may save one. It is taken off for every
    * client, those whose own reader would refuse it included (Gemini CLI, Roo Code, Cline): a server
@@ -377,12 +389,13 @@ async function readConfigIfPresent(path: string, client: ClientKind): Promise<Re
   try {
     return { present: true, ok: true, value: JSON.parse(body) as unknown };
   } catch (strict) {
-    let reason = (strict as Error).message;
+    // By line and column, never quoting the file: `jsonReason`.
+    let reason = jsonReason(strict, body);
     if (COMMENT_CLIENTS.has(client)) {
       try {
         return { present: true, ok: true, value: parseJsonWithComments(body) };
       } catch (lenient) {
-        reason = (lenient as Error).message;
+        reason = jsonReason(lenient, body);
       }
     }
     if (JSONC_CLIENTS.has(client) || client === "generic") {
@@ -390,7 +403,7 @@ async function readConfigIfPresent(path: string, client: ClientKind): Promise<Re
         const value = parseJsonc(body);
         if (client !== "generic" || detectMapKey(value) === "servers") return { present: true, ok: true, value };
       } catch (lenient) {
-        if (client !== "generic") reason = (lenient as Error).message;
+        if (client !== "generic") reason = jsonReason(lenient, body);
       }
     }
     /*
@@ -452,8 +465,30 @@ export async function discoverServers(
    * them as removed. A gitignored file in the project (Devin's `.devin/mcp_config.local.json`)
    * is one person's too, and is read on the same terms.
    */
-  const named = candidateConfigFiles(projectRoot);
-  const agents = await agentConfigFiles(projectRoot);
+  const locate = caseLocator();
+  const inScope = ({ scope }: { scope: "project" | "user" }): boolean => options.userConfigs === true || scope === "project";
+  const agents = await agentConfigFiles(projectRoot, locate);
+  const problems: Discovery["problems"] = agents.problems.filter(inScope).map(({ file, reason }) => ({ file, reason }));
+
+  /*
+   * A file in the repository, under the name it has there, ignoring case as a client on macOS or
+   * Windows does (`lib/case-paths.ts`); one that two names claim is a problem and neither is read.
+   */
+  const inRepository = (file: ConfigFile) => file.scope === "project" || file.scope === "local";
+  const named: ConfigFile[] = [];
+  for (const file of candidateConfigFiles(projectRoot)) {
+    if (!inRepository(file)) {
+      named.push(file);
+      continue;
+    }
+    const found = await locate(projectRoot, relative(projectRoot, file.path).split(sep).join("/"));
+    if (found.found === "several") {
+      if (options.userConfigs === true || !isPersonal(file)) problems.push({ file: portablePath(file.path, projectRoot), reason: severalReason(found.paths, projectRoot) });
+      continue;
+    }
+    named.push(found.found === "one" ? { ...file, path: found.path } : file);
+  }
+
   // The project's agent files after its config files, and a person's after theirs.
   const candidates = [...named.filter((file) => !isPersonal(file)), ...agents.files.filter((file) => !isPersonal(file)), ...named.filter(isPersonal), ...agents.files.filter(isPersonal)];
   const userFiles = candidates.filter(isPersonal);
@@ -461,14 +496,21 @@ export async function discoverServers(
     ...extraFiles.map((path): ConfigFile => ({ client: "generic", path: resolve(projectRoot, path) })),
     ...candidates.filter((file) => options.userConfigs === true || !isPersonal(file)),
   ];
-  const inScope = ({ scope }: { scope: "project" | "user" }): boolean => options.userConfigs === true || scope === "project";
+  /*
+   * A file the repository commits is held to the bound the plugin readers hold settings files to.
+   * A person's own, and a file named with --config, which may be one, to a larger one. None but a
+   * person's own is read through a link out of the repository.
+   */
+  const boundsFor = (file: ConfigFile) => ({
+    ...(file.client === "generic" || inRepository(file) ? { projectRoot } : {}),
+    max: inRepository(file) ? MAX_CONFIG_BYTES : MAX_USER_CONFIG_BYTES,
+  });
 
   const byName = new Map<string, { server: ConfiguredServer; from: string }>();
   const skipped: UnsupportedServerError[] = [];
   const filesRead: string[] = [];
   const shadowed: Discovery["shadowed"] = [];
   const conflicting = new Map<string, Array<{ file: string; server: ConfiguredServer }>>();
-  const problems: Discovery["problems"] = agents.problems.filter(inScope).map(({ file, reason }) => ({ file, reason }));
 
   // A file named with --config was asked for by name. The candidate list is a guess and may
   // legitimately be absent; an explicit path that is not there is a mistake, and reporting
@@ -502,7 +544,7 @@ export async function discoverServers(
   };
 
   for (const file of files) {
-    const read = await readConfigIfPresent(file.path, file.client);
+    const read = await readConfigIfPresent(file.path, file.client, boundsFor(file));
     if (!read.present) {
       if (requested.has(file.path)) {
         problems.push({ file: portablePath(file.path, projectRoot), reason: "no such file; it was named with --config" });
@@ -582,7 +624,7 @@ export async function discoverServers(
     userConfigsSkipped:
       options.userConfigs === true
         ? []
-        : (await Promise.all(userFiles.map(async (file) => ((await readConfigIfPresent(file.path, file.client)).present ? portablePath(file.path, projectRoot) : undefined)))).filter(
+        : (await Promise.all(userFiles.map(async (file) => ((await readConfigIfPresent(file.path, file.client, boundsFor(file))).present ? portablePath(file.path, projectRoot) : undefined)))).filter(
             (path): path is string => path !== undefined,
           ),
     shadowed,

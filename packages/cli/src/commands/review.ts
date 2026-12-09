@@ -136,7 +136,7 @@ function describe(change: Change): string {
 }
 
 export async function runReview(options: ReviewOptions): Promise<ExitCode> {
-  const committed = await readLockfile(options.lockPath);
+  const committed = await readLockfile(options.lockPath, { projectRoot: options.projectRoot });
   const result = await captureAll({
     projectRoot: options.projectRoot,
     configFiles: options.configFiles,

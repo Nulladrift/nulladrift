@@ -45,6 +45,44 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   runtime enforcement, and that the rest stays as measured at 0.26.0. The README is what npm shows,
   so the next release is the one that corrects it there.
 
+### Security
+
+- **An npm plugin is pinned only from a tarball that npm and Claude Code read the same way.** A
+  tarball with an entry the two could take differently (an unusual header field, name or kind of
+  entry) is now not pinned, and the reason names the entry. Links in a tarball are among them, as
+  Claude Code refuses them and npm leaves them out. An entry named more than once is read by the
+  name the clients install it under, or not pinned where they would not agree. Tarballs as
+  `npm pack` and `pnpm pack` write them read as before.
+- **The same files in different bytes are a change.** When a plugin's npm tarball `integrity`, or
+  its archive's `sha256`, is not the one pinned while every file hashes the same, `check` reports
+  `plugin.source.changed` (high). A release that changes a file is reported by that file, as before.
+  An npm entry that names a dist-tag, or no version, follows the tag, so each release under it is a
+  change at the next `check`; the README says so now.
+- **A file in the repository is found whatever its case.** A client on macOS or Windows opens
+  `.Cursor/mcp.json` when it looks for `.cursor/mcp.json`, so config files, plugin settings,
+  Devin's and Codex's files, agent and skill folders, and a Codex plugin's local path are now each
+  found ignoring case, and named as committed, on every filesystem. Two names for one file that
+  differ only in case are a problem (exit 2), since which one a checkout on macOS or Windows keeps
+  is not the repository's to say.
+- **Config files and `mcp.lock` are read only as regular files, within a size bound, and not
+  through a symbolic link that leads out of the project.** Such a link is reported (a config file)
+  or refused (the lock) rather than followed; a FIFO or device in their place is reported rather
+  than waited on; a config file in the project is held to 1 MB, as settings files already were. A
+  file named with `--config` or `--lock` is read where it is. A JSON parse error now gives a line
+  and column and no longer quotes the file.
+- **Reading an image's digest goes through the address guard.** The registry and token requests
+  are HTTPS only, are refused at a loopback, link-local or metadata address as written or as
+  resolved, follow at most five redirects held to the same rules, and send a registry token only to
+  the origin it was given for. An image on a registry at a loopback address is no longer looked up.
+- **A plugin's git fetch does not follow a redirect.** A remote that answers with one is not
+  fetched, and the reason says to give the address it redirects to.
+- **A download has an overall time limit**, not only a limit on silence: a marketplace, tarball or
+  archive still arriving when its time is up is stopped.
+- **More addresses are refused** for a plugin's downloads and servers: an IPv6 address that carries
+  an IPv4 one (IPv4-compatible, SIIT, NAT64 and 6to4 forms) is judged as the IPv4 address it
+  carries, and Google Cloud's IPv6 metadata range (`fd20:ce::/64`), `168.63.129.16` and
+  `192.0.0.192` are refused.
+
 ## [0.27.0] - 2026-12-09
 
 ### Added
