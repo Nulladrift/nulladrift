@@ -92,17 +92,17 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
   on every `init` and `review`, producing merge conflicts and training reviewers to skim
   past the diff. Git already records when the lock changed and who changed it, more
   reliably than we can.
-- **`source`**, for digest purposes. The entry records which config file a server came from
-  so a reviewer can find it, but moving a server from `.vscode/mcp.json` to `.mcp.json` is
-  not a capability change and does not break the digest. `source.client` names the client by its
-  own name, one of those the JSON Schema lists: `zed`, `codex`, `gemini-cli`, `roo-code`, `kiro`,
+- **`source`**, for digest purposes. The entry records which config file a server came from so a
+  reviewer can find it, but moving a server from `.vscode/mcp.json` to `.mcp.json` is not a
+  capability change and does not break the digest. `source.client` names the client by its own
+  name, one of those the JSON Schema lists: `zed`, `codex`, `gemini-cli`, `roo-code`, `kiro`,
   `amazon-q`, `cline`, `devin` and `antigravity` as well as the six clients CLI 0.20.1 knows,
-  `generic` and `manual`. A reader takes any name there, and reads one it does not know as `generic`, so a lock
-  a later version writes stays readable. That is what CLI 0.21.0 and later do; 0.20.1, and the
-  GitHub Action pinned to it, refuse a lock that names one of the eight. CLIs 0.21.0 to 0.23.0
-  wrote a server from those eight clients as `generic`, with `file` saying whose config it came
-  from; a lock they wrote keeps `generic` for such a server until it is pinned again, which is
-  not drift, since `source` is outside the digest.
+  `generic` and `manual`. A reader takes any name there, and reads one it does not know as
+  `generic`, so a lock a later version writes stays readable. That is what CLI 0.21.0 and later do;
+  0.20.1, and the GitHub Action pinned to it, refuse a lock that names any of them. CLIs 0.21.0 to
+  0.23.0 wrote a server from the first eight, `zed` to `devin`, as `generic`, with `file` saying
+  whose config it came from; a lock they wrote keeps `generic` for such a server until it is pinned
+  again, which is not drift, since `source` is outside the digest.
 - **Skill and instruction files committed in the repository.** `AGENTS.md`, `CLAUDE.md`, and the
   project's `.claude/skills/`, `.agents/skills/`, `.github/skills/`, `.claude/commands/`,
   `.claude/agents/` and `.github/agents/` change only through a pull request, which is reviewed,
