@@ -4,6 +4,17 @@ This category was empty when the project was scoped. It is not any more, and it 
 than this page did. This is what the alternatives actually cover, so the positioning rests on
 something checkable.
 
+**Re-measured 9 December 2026: the three tools whose default branches had moved.** RugSnare,
+`mcp-warden` (DataScience-EngineeringExperts) and the xuange-hu `mcplock` were read again at their
+default branches, every cell of theirs on this page, from source only. One cell of the nine
+changes was wrong: the xuange-hu `mcplock` misses `x-mcp-header`, and did at the commit read on 6
+November, because it rebuilds every input schema from a fixed list of keys before it compares one.
+It misses three of the nine, not two, and its default gate fails a build on none of them. Two cells
+of the second table changed: that `mcplock` sends static headers to a credentialled server, which
+this page had missed, and `mcp-warden`'s guard now checks one kind of server artifact, a Linux
+Python zipapp, against a digest it is given. RugSnare's cells are unchanged. See [Read again on 9
+December 2026](#read-again-on-9-december-2026).
+
 **Updated 8 December 2026 for nulladrift 0.24.0, with three new rows read across every tool on
 this page.** Since 0.19.0, the last version this page checked, nulladrift pins the plugins a
 repository's settings enable from outside it, starts and pins the MCP servers those plugins bring,
@@ -83,30 +94,33 @@ keep marking it as derived.
 | `toolgate-pin` | `0.1.0` | `canon.py` |
 | `mcpseal` | `0.1.4` | `cli-core/dist/hash.js` |
 | `mcpdrift` (`calasdan-sketch`) | `71eb787`, 2026-10-21 | `canon.py`, `client.py` |
-| `mcplock` (`xuange-hu`) | `f272cde`, 2026-11-02 | `snapshot.py`, `diff.py`, `capture.py` |
+| `mcplock` (`xuange-hu`) | `2d3459b`, 2026-12-06 (0.1.0; read on 6 November at `f272cde`) | `snapshot.py`, `diff.py`, `capture.py`, `client.py`, `cli.py` |
 | `mcplock` (`nkwib`) | `34fb821`, 2026-10-11 | `hash.ts`, `canonicalize.ts` |
 | `legion-lock` | `e594eb6`, 2026-10-12 | `legion_lock.py` |
 | `MCPTrust` | `048aff0`, 2025-12-23 | `models/lockfile*.go`, `locker/hasher_v3.go` |
 | heldfast (`rufat325/heldfast`, formerly `rufat325/mcp-pin`) | `bfb70eb`, 2026-10-17 (heldfast 0.2.3; the fingerprint code is identical in PyPI `mcp-pin` 0.1.8) | `probe.py`, `digest.py`, `model.py`, `lockfile.py`, `rules/drift.py` |
 | MCPSense (`fayzkk889/MCPSense`) | `897b5dd`, 2026-11-15 (the v0.5.1 code) | `models/mcp.go`, `drift/drift.go`, `drift/metadata.go`, `scanner/live.go`, `scanner/modern.go` |
-| RugSnare (`Paraphern/rugsnare`) | `344e5cf`, 2026-11-30 (1.7.0) | `hash.js`, `pins.js`, `rpc.js`, `rpc-http.js` |
-| `mcp-warden` (`DataScience-EngineeringExperts`) | `0f3b0b9`, 2026-11-27 (capture and drift code identical to 2.3.0) | `capture.py`, `models.py`, `lockfile.py`, `drift.py`, `drift_tool_metadata.py` |
+| RugSnare (`Paraphern/rugsnare`) | `693f034`, 2026-12-08 (1.7.2; read on 30 November at `344e5cf`, 1.7.0) | `hash.js`, `pins.js`, `rpc.js`, `rpc-http.js`, `prompts.js`, `cli.js` |
+| `mcp-warden` (`DataScience-EngineeringExperts`) | `c2490a9`, 2026-12-01 (2.3.0; capture, lock and drift code identical to `0f3b0b9`, read on 30 November) | `capture.py`, `models.py`, `lockfile.py`, `hashing.py`, `drift.py`, `drift_tool_metadata.py` |
 | MCP Sentinel (`Wannavf/mcp-sentinel`) | `b0ae5d6`, 2026-05-08 (npm `@wannavf/mcp-sentinel` 1.0.0; the unscoped `mcp-sentinel` is another project) | `core/transport.ts`, `core/hasher.ts`, `diff/engine.ts`, `diff/rules.ts`, `cli/check.ts` |
 
-The first eight were read on 6 November 2026 and the last five on 30 November 2026. Nothing was
-executed. No dependency of any cloned repository was installed.
+The first eight were read on 6 November 2026 and the last five on 30 November 2026. Three of them,
+the xuange-hu `mcplock`, RugSnare and `mcp-warden`, were read again on 9 December 2026 at the
+commits now in the table: see [Read again on 9 December 2026](#read-again-on-9-december-2026).
+Nothing was executed. No dependency of any cloned repository was installed.
 
 The two client-policy rows of the second table, and the three corrections they turned up, were read
 on 1 December 2026, at each tool's default branch: heldfast `bfb70eb`, MCPSense `897b5dd`,
 `mcpdrift` `7b9ae65`, `mcplock` (xuange-hu) `051b499`, `mcplock` (nkwib) `34fb821`, RugSnare
 `fabedf5`, `mcp-warden` `d1647de`, `legion-lock` `e594eb6`, MCPTrust `048aff0`. Where that differs
 from the commit in the table above, the recorded commit was read too, and the answer is the same at
-both.
+both. RugSnare's, `mcp-warden`'s and the xuange-hu `mcplock`'s cells in those two rows were read
+again on 9 December 2026, with the same answers.
 
-The competitors' nine-change columns were not measured again on 8 December 2026, and describe the
-commits above. Three default branches have moved since: RugSnare's, `mcp-warden`'s, and the
-xuange-hu `mcplock`'s, whose new commits change its drift comparison. Their nine-change cells are
-those of the recorded commits until they are read again.
+The competitors' nine-change columns were not measured again on 8 December 2026. Three default
+branches had moved since their recorded commits, RugSnare's, `mcp-warden`'s and the xuange-hu
+`mcplock`'s, and those three were read again on 9 December 2026. The other columns describe the
+commits above.
 
 ### The rows added on 8 December 2026
 
@@ -162,6 +176,107 @@ and the code that opens files was read to confirm what each tool takes as input.
 | `mcpguards/mcp-lock` | `5817ecc`, 2026-04-16 | `mcpServers` in client configs (`src/config/config-parser.ts:31-39`) |
 | `ftaakash/MCP-Lock` | `2ea0346`, 2026-11-18 | An MCP config (`lockfile/generate.py:1`) |
 | npm `mcp-warden` (`vikrantwiz02`) | `71c336f`, 2026-05-08 | One config's `mcpServers` (`src/cli/index.ts:83-85`) |
+
+### Read again on 9 December 2026
+
+RugSnare, `mcp-warden` and the xuange-hu `mcplock` were read again on 9 December 2026 at the heads
+of their default branches: RugSnare `693f034` (1.7.2, 2026-12-08), `mcp-warden` `c2490a9` (2.3.0,
+2026-12-01) and `mcplock` `2d3459b` (0.1.0, 2026-12-06), the commits the rows added on 8 December
+were read at. Every cell of theirs on this page was derived again from that source, the nine
+changes included, and none was carried over from an earlier reading. Nothing was executed and no
+dependency was installed. `mcp-warden` connects through the MCP Python SDK's `ClientSession`, so for
+its protocol revision the SDK's source was read too, at both ends of the range `mcp-warden` allows
+(`mcp>=1.27.2,<3`, `pyproject.toml:25`): `v1.27.2`, and `v2.2.0`, the version its
+`requirements-dev.lock` pins.
+
+| Tool | Row | Was | Now | Source |
+| --- | --- | :--: | :--: | --- |
+| `mcplock` (xuange-hu) | `x-mcp-header` | ✅ | ❌ | `snapshot.py:310-360`, unchanged since `f272cde` |
+| `mcplock` (xuange-hu) | Missed, of nine | 2 | 3 | The cell above |
+| `mcplock` (xuange-hu) | OAuth / credentialled servers | ❌ | static headers | `cli.py:79-85`, `client.py:328-343`, both there at `f272cde` |
+| `mcp-warden` | Artifact / provenance pinning | ❌ | Linux zipapps¹³ | `stdio_zipapp.py`, new in `f3ab4f9` (30 November) |
+
+No other cell of the three changed.
+
+**The xuange-hu `mcplock`.** Its commits since `f272cde` change `diff.py`: it now compares nested
+objects and array items as it compares top-level arguments, reports an enum introduced or removed,
+treats a list of types as a set, and grades the nested-schema changes it cannot classify further as
+`RISKY` (`diff.py:524-627`); `capture.py` now fails rather than pins when a list call errors. None
+of that changes a cell. Reading it again found a cell that was wrong from the start.
+`Tool.from_server` passes every input schema through `_normalize_schema` (`snapshot.py:75`,
+`310-360`), which builds a new schema from `type`, `properties`, `required`, `enum`, `const`,
+`items`, `additionalProperties`, `anyOf`, `oneOf`, `allOf` and `default`, and drops every other key,
+a parameter's own `description` and `x-mcp-header` among them. The `v-header` variant adds
+`x-mcp-header` to a parameter, so the normalized schema, its digest and the diff all come out
+unchanged. `snapshot.py` is identical at `f272cde`. Its default gate, `verify --fail-on breaking`
+(`cli.py:139-144`, and its Action's `fail-on` default, `action.yml:26-29`), fails a build on none of
+the nine: the description, output-schema and annotation changes are `RISKY`, the new tool is `NEW`,
+and the title and the new optional argument are `SAFE`. That was so at `f272cde` too. `--header`
+(`cli.py:79-85`) sends a fixed header with every request to a `--url` server (`client.py:328-343`),
+which is what the second table calls static headers for heldfast and RugSnare.
+
+**RugSnare.** From 1.7.0 to 1.7.2 `compareTools` became one pass over a tool's description,
+schema, annotations and output schema that reports every one of them that changed, where 1.7.0
+reported one; the pin now keeps the output schema itself, so a change names the paths that moved
+(`pins.js:316`, `797-809`, `811-865`). `hash.js` is unchanged, the top-level `title` is still
+compared nowhere (the `title` in `effectiveAnnotations` is `annotations.title`, `pins.js:356`), and
+the handshake result is still checked for an error and dropped (`rpc.js:87-88`,
+`rpc-http.js:159-170`). `diff` exits 1 on every verdict but unchanged, a description-only change
+included (`cli.js:298-308`, `675`, `735`). Its new `impact` command compares two saved `tools/list`
+results with example calls offline and pins nothing (`impact.js`), so it changes no cell. Its seven
+clients are Claude Code, Cursor, Windsurf, VS Code, Zed and Cline, from the files
+`discovery.js:14-24` names, and ZCode, from its plugin cache (`discovery.js:30-61`). The same list
+names Continue's `config.yaml`, which it finds and does not parse ("needs YAML parser",
+`discovery.js:80-84`), so no server is read from it.
+
+**`mcp-warden`.** `capture.py`, `models.py`, `lockfile.py`, `hashing.py`, `drift.py` and
+`drift_tool_metadata.py` are unchanged since `0f3b0b9`; the six commits since add to its guard and
+its local evidence. `_capture_session` calls the SDK's `ClientSession.initialize()`
+(`capture.py:154`), which in `v2.2.0` offers `2025-11-25`, the newest revision the `initialize`
+handshake reaches, and refuses any other answer (`src/mcp/client/session.py:651-664`,
+`src/mcp-types/mcp_types/version.py:33-53`); in `v1.27.2` the newest is also `2025-11-25`
+(`src/mcp/types.py:27`). The SDK's `server/discover` probe is in its higher-level `Client`, which
+`mcp-warden` does not use. The one cell that changed is the artifact row: see note ¹³.
+
+Where each of their cells comes from, at the commits above:
+
+| Row | `mcplock` (xuange-hu) `2d3459b` | RugSnare `693f034` | `mcp-warden` `c2490a9` |
+| --- | --- | --- | --- |
+| Description | ✅ `diff.py:276-289` | ✅ `hash.js:45-55`, `pins.js:821` | ✅ `lockfile.py:119`, `drift.py:155-166` |
+| Input schema | ✅ `diff.py:359-374` | ✅ `hash.js:49`, `pins.js:820` | ✅ `hashing.py:122-134`, `drift.py:56-109` |
+| `x-mcp-header` | ❌ dropped, `snapshot.py:310-360` | ✅ the raw schema is hashed, `hash.js:49`; graded `NOTATION`, `pins.js:689-723` | ✅ the raw schema is hashed, `hashing.py:122-134`; `schema-cosmetic-modified`, `drift.py:87-96` |
+| Tool added | ✅ `diff.py:258-268` | ✅ `pins.js:818` | ✅ `drift.py:118` |
+| Title | ✅ `snapshot.py:73`, `diff.py:290-300` | ❌ not hashed, `hash.js:45-55` | ❌ not kept, `capture.py:283-291` |
+| Output schema | ✅ `diff.py:314-326` | ✅ `hash.js:107-110`, `pins.js:824`, `835-845` | ✅ `lockfile.py:123`, `drift_tool_metadata.py:22-36` |
+| Annotation dropped | ✅ `snapshot.py:77`, `diff.py:301-311` | ✅ `pins.js:347-361`, `822` | ✅ `lockfile.py:122`, `drift_tool_metadata.py:20-21` |
+| `serverInfo.version` | ❌ kept, `capture.py:28-34`; compared nowhere, `diff.py:169-199` | ❌ handshake dropped, `rpc.js:87-88`, `rpc-http.js:159-170` | ❌ only `protocolVersion` kept, `capture.py:156-161` |
+| `instructions` | ❌ never read, `capture.py:25-36` | ❌ as above | ❌ as above |
+| Prompts | ✅ `capture.py:40-44`, `diff.py:630-708` | ✅ `prompts.js:22-28`, `cli.js:669` | ✅ `capture.py:314-333`, `drift.py:189-205` |
+| Resources | ✅ `capture.py:46-52`, `diff.py:711-766` | ✅ `prompts.js:31-38`, `cli.js:670` | ✅ `capture.py:295-311`, `drift.py:169-187` |
+| Resource templates | ✅ `capture.py:53-58`, `diff.py:154-161` | ❌ never listed, `rpc.js:95-125` | ❌ never listed, `capture.py:152-163` |
+| Declared capabilities | ✅ `capture.py:35`, `diff.py:202-240` | ❌ `rpc.js:87-88` | ❌ read to decide which lists must answer, not kept, `capture.py:211-224` |
+| Transport / launch command | ❌ recorded, `cli.py:276-279`; not compared, `diff.py:144-166` | partly: package, version, entry script and URL, `pins.js:137-190`, compared only when every tool is unchanged, `cli.js:653-657` | ✅ `lockfile.py:54-65`, `drift.py:227-237` |
+| Protocol revision `2026-07-28` | ❌ `initialize` at `2025-06-18`, `client.py:31-33`, `74-86` | ❌ `initialize` at `2025-06-18`, `rpc.js:87` | ❌ `initialize` at `2025-11-25`, through the SDK |
+| Severity classification | ✅ `diff.py:35-45` | ✅ `pins.js:689-723`, `849-850` | ✅ critical to low, `drift.py:25-45` |
+| SARIF | ✅ `sarif.py:14` | ✅ `sarif.js:32-60` | ✅ `emitters.py:19-20` |
+| Committed lockfile | ✅ `mcplock.json`, `cli.py:32`, `309-310` | ✅ `.rugsnare/pins.json`, kept out of the ignore it writes, `cli.js:806-820` | ✅ `warden.lock`, `lockfile.py:308-338` |
+| Readable content, not only digests | ✅ `snapshot.py:80-90`, `210-225` | ✅ `pins.js:304-317` | ❌ digests and schema skeletons, `models.py:127-153`; raw text "MUST NOT be stored", `docs/SPEC.md:155` |
+| OAuth / credentialled servers | static headers, `cli.py:79-85`, `client.py:328-343` | static headers, `auth.js:9-16`, `65-73` | ❌ `streamable_http_client(url)`, no headers, `capture.py:404-410` |
+| Reads existing client configs | ❌⁸ the server is given on the command line, `cli.py:65-71` | 7 clients, above | 6 clients, `doctor_paths.py:32-52`, `81-84` |
+| Signed readings | ❌ no signing code | local key, `receipts.js:13`, `26-40` | opt-in, `pin --sign`, `cli_sign.py:1-15` |
+| Third-party attestation | ❌ | ❌ `onchain.js` checks RugSnare's own releases | opt-in, `check --against-community`, `corpus_verify.py:1-20` |
+| Artifact / provenance pinning | ❌ | ❌ the identity names a package and version, `pins.js:137-176`, and hashes no artifact | Linux zipapps¹³ |
+| Tool-poisoning scanner | ✅ `risk.py:221-229` | ✅ `cli.js:385-403` | ❌ capabilities, secrets and the launch command, `checks.py:1-11`; `injection_catalog.py` inspects tool results |
+| Runtime enforcement | ❌ | ✅ `proxy.js:102-140`; observe by default, `alerts.js:14` | ✅ `guard`, `guard_list_gate.py:1-13` |
+| Writes client allowlists | ❌ | ❌ (note ⁶) | ❌ (note ⁶) |
+| Flags unapproved servers in user configs | ❌ reads no config | ❌ `doctor` counts config servers and lists unapproved pins, and compares neither, `cli.js:1534-1558` | ✅ `WRD-DOCTOR-NO-LOCK`, `doctor.py:158` |
+| Pins plugins a repository enables | ❌ | ZCode cache¹⁰ | ❌ |
+| Pins the MCP servers plugins bring | ❌ | ZCode¹⁰ | ❌ |
+| Scans committed skill and instruction files | ❌ `risk.py` reads tool text | pins and flags¹¹ | ❌ |
+
+Of the plugin keys, skill file names and allowlist keys searched for on 8 December, the only match
+in `mcplock`'s repository is a test of its GitHub Marketplace branding (`tests/test_action.py:63`);
+there is none in `mcp-warden`'s `src/`, and no allowlist key in RugSnare's `product/src/`.
 
 ### nulladrift's column at 0.24.0
 
@@ -277,9 +392,9 @@ the rest. Fewest misses first.
 | heldfast | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | 1 |
 | MCPSense | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌¹ | ✅ | 1 |
 | `mcpdrift` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | 1 |
-| `mcplock` (xuange-hu) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | 2 |
 | `mcplock` (nkwib) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | 2 |
 | `toolgate-pin` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | 2 |
+| `mcplock` (xuange-hu) | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | 3 |
 | RugSnare | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | 3 |
 | `mcp-warden` (DataScience-EngineeringExperts) | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | 3 |
 | AI SDK | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | 4 |
@@ -297,6 +412,14 @@ findings while it does.
 which is also its Action's default) fails a build on none of them. It writes output schemas and
 annotations into the lock, then recomputes the live hash with both blanked (`diff/engine.ts`:
 `outputSchema: null, annotations: {}`), so changes to them are never compared.
+
+`mcplock` (xuange-hu) rebuilds each input schema from a fixed list of JSON Schema keys before it
+hashes or compares it (`snapshot.py:310-360`), so `x-mcp-header`, like any key outside the list,
+never reaches the comparison. This page credited it with that change from 6 November to 9
+December; the code was the same throughout. Its default gate, `verify --fail-on breaking`, which is
+also its Action's default, fails a build on none of the nine: it grades the description,
+output-schema and annotation changes `RISKY`, the new tool `NEW`, and the title and the new optional
+argument `SAFE`.
 
 `mcplock` (xuange-hu) and MCPTrust both compare `serverInfo.name` and neither compares
 `serverInfo.version`: `_diff_protocol` ends at `server_name_changed`, and `builder_v3.go` reads
@@ -320,11 +443,11 @@ Beyond the per-change table, for the tools that pin more than tool definitions:
 | SARIF | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ |
 | Committed lockfile | ✅ | ✅ | optional | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Readable content, not only digests | ✅ | previews | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| OAuth / credentialled servers | ✅ | static headers | ❌ | ❌ | ❌ | ❌ | static headers | ❌ | ❌ | ✅ |
+| OAuth / credentialled servers | ✅ | static headers | ❌ | ❌ | static headers | ❌ | static headers | ❌ | ❌ | ✅ |
 | Reads existing client configs | 14 clients¹² | 15 clients | project JSON | limited | ❌⁸ | `.mcp.json` | 7 clients | 6 clients | ❌ | ❌⁸ |
 | **Signed readings** | **✅⁴** | ❌ | ❌ | ❌ | ❌ | ❌ | local key | opt-in | **✅** | **✅** |
 | **Third-party attestation** | **❌** | own feed | ❌ | ❌ | ❌ | ❌ | ❌ | opt-in | **✅** | ❌ |
-| **Artifact / provenance pinning** | **✅** | npm, PyPI | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | **✅** |
+| **Artifact / provenance pinning** | **✅** | npm, PyPI | ❌ | ❌ | ❌ | ❌ | ❌ | Linux zipapps¹³ | ❌ | **✅** |
 | Tool-poisoning scanner | ✅⁵ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
 | Runtime enforcement | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | Claude Code hook⁷ | ✅ |
 | **Writes client allowlists** | **✅⁶** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
@@ -335,7 +458,9 @@ Beyond the per-change table, for the tools that pin more than tool definitions:
 
 The last three rows were read on 8 December 2026, at the commits in [The rows added on 8 December
 2026](#the-rows-added-on-8-december-2026), and so was note ⁶'s statement about allowlist keys. The
-other rows are as read on 30 November and 1 December.
+other rows are as read on 30 November and 1 December, except the xuange-hu `mcplock`'s, RugSnare's
+and `mcp-warden`'s columns, which were read again in full on 9 December 2026 ([Read again on 9
+December 2026](#read-again-on-9-december-2026)).
 
 ³ heldfast's probe sends `server/discover` and `initialize` together and keeps whichever answers;
 its gateway's backends speak `initialize` only, so the gateway cannot front a modern-only server.
@@ -423,7 +548,17 @@ VS Code (`.vscode/mcp.json`) and Copilot CLI (`~/.copilot/mcp-config.json`) are 
 Windsurf (its own `mcp_config.json`) and Devin (`.devin/` and Devin's user directory). The plugin
 readers add no client: the plugins pinned come from four of the fourteen, Claude Code, Copilot,
 Codex and Devin. Seven were added in 0.21.0 and Devin in 0.23.0; this page said thirteen from
-0.21.0. The other tools' counts are from the 30 November reading.
+0.21.0. RugSnare's and `mcp-warden`'s counts were read again on 9 December 2026, with RugSnare's
+seven listed under [Read again on 9 December 2026](#read-again-on-9-december-2026); the other
+tools' counts are from the 30 November reading.
+
+¹³ Since 30 November 2026 (`f3ab4f9`), `mcp-warden guard --stdio-zipapp-sha256` checks a
+self-contained Linux Python zipapp, the whole server in one archive and started with no arguments,
+against a `sha256:` digest given on the command line, each time it starts it: it copies the archive
+into a sealed in-memory file, hashes the copy, refuses to start on a mismatch (`ZIPAPP-DRIFT`) and
+runs the copy it hashed (`stdio_zipapp.py:50-112`, `cli_guard.py:94,184`, `guard.py:374-378`). The
+digest is the operator's to compute and supply: `warden.lock` records no artifact, and `pin` and
+`check` verify none. No other kind of server, an npm or PyPI package among them, is covered.
 
 ## The ones worth reading properly
 
@@ -484,7 +619,9 @@ title, `serverInfo.version` and `instructions`, and both connect with `initializ
 
 RugSnare hashes `{name, description, inputSchema, icons}`, compares annotations with the spec's
 defaults resolved (`destructiveHint` absent reads as `true`), compares output schemas, and grades
-schema changes by direction. Its pins can be signed with a locally generated Ed25519 key, and its
+schema changes by direction. Since 1.7.2 the pin keeps the output schema itself, so a change names
+the paths that moved, and an `impact` command checks example calls against two saved tool lists
+offline. Its pins can be signed with a locally generated Ed25519 key, and its
 proxy can strip changed tools from `tools/list` in enforce mode (observe is the default). Its
 "218 silent contract changes" headline is a sum of version-to-version diffs across nine npm
 servers, in `audits/npm-top-mcp-drift-2026-10.md`.
@@ -493,7 +630,11 @@ servers, in `audits/npm-top-mcp-drift-2026-10.md`.
 hashed whole, and classifies input-schema changes structurally. Any drift fails the check. Its
 lock can be signed with Sigstore keyless signing over the overall digest (opt-in), and it can
 check a lock against Sigstore-signed attestations from other parties (also opt-in). Most of the
-lock is digests: the specification says raw descriptions and schemas must not be stored.
+lock is digests: the specification says raw descriptions and schemas must not be stored. Its guard
+can check one kind of server artifact, a self-contained Linux Python zipapp, against a digest it is
+given before each start (note ¹³), and checks what tools return against an offline catalog of
+prompt-injection phrases (`injection_catalog.py`): inspection of results at runtime, not a scan of
+what a server declares, which is why its tool-poisoning cell is ❌.
 
 ### MCP Sentinel
 
@@ -531,12 +672,17 @@ cadence as a comparison. November taught it twice more, with `mcp-warden` and `m
 
 Captures tools with all six fields, plus prompts, resources, resource templates, declared
 capabilities and protocol version. It classifies every change `BREAKING` / `RISKY` / `SAFE` /
-`NEW`, defaults unknown changes to `BREAKING`, diffs schemas down to individual arguments
-(`arg_type_widened`, `arg_enum_widened`, `arg_became_required`), emits SARIF 2.1.0, and ships a
-prompt-injection scanner in `risk.py`.
+`NEW`, diffs schemas down to individual arguments (`arg_type_widened`, `arg_enum_widened`,
+`arg_became_required`), and since December into nested objects and array items, emits SARIF 2.1.0,
+and ships a prompt-injection scanner in `risk.py`. Its docstring says an unknown change defaults to
+`BREAKING` (`diff.py:24-25`); in the code each kind of change is graded by name, and the cases
+added in December for nested schemas it cannot classify further are `RISKY`.
 
 Its argument-level schema diffing is finer-grained than this project's. What it does not have is
-`instructions`, `serverInfo.version` and `2026-07-28`.
+`instructions`, `serverInfo.version`, `2026-07-28` and `x-mcp-header`. The input schema it keeps is
+rebuilt from a fixed list of keys, so a header mirrored from a parameter, or a parameter's own
+description, never reaches the comparison. Its default gate, `verify --fail-on breaking`, fails a
+build on none of the nine changes.
 
 ### `legion-lock`: evidence from outside
 
