@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.25.0] - 2026-12-09
+
 ### Changed
 
 - **An agreement in `mcp.lock` to leave one server unaudited is enough on its own.** `check` used to
@@ -42,7 +46,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   marked as missing. `mcp-warden`'s guard now checks a Linux Python zipapp against a digest it is
   given before starting it. RugSnare's cells are unchanged. The README is what npm shows, so the
   next release is the one that corrects it there.
-
 ## [0.24.1] - 2026-12-08
 
 ### Fixed
