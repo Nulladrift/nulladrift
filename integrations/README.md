@@ -75,14 +75,14 @@ None of them is published yet: each is to be run on its real CI first (see
 ## Publishing (needs an account on each platform)
 
 - **GitLab:** a project, for example `<group>/nulladrift`, holding `templates/check.yml` and a
-  README. Mark it as a CI/CD Catalog resource, and create a release tagged `0.27.0`.
+  README. Mark it as a CI/CD Catalog resource, and create a release tagged `0.28.0`.
 - **CircleCI:** `circleci namespace create nulladrift`, `circleci orb create nulladrift/nulladrift`,
-  then `circleci orb publish orb.yml nulladrift/nulladrift@0.27.0`.
-- **Bitbucket:** `docker build --build-arg VERSION=0.27.0 -t nulladrift/nulladrift-pipe:0.27.0
+  then `circleci orb publish orb.yml nulladrift/nulladrift@0.28.0`.
+- **Bitbucket:** `docker build --build-arg VERSION=0.28.0 -t nulladrift/nulladrift-pipe:0.28.0
   bitbucket/`, then push it to Docker Hub. Pipelines use it as
-  `pipe: docker://nulladrift/nulladrift-pipe:0.27.0`. The base image is pinned by digest, and
+  `pipe: docker://nulladrift/nulladrift-pipe:0.28.0`. The base image is pinned by digest, and
   Dependabot proposes new ones.
 - **Azure Pipelines:** create a Marketplace publisher `nulladrift`, then
   `npx tfx-cli extension create --manifest-globs vss-extension.json` in `azure/` and upload it.
 - **Buildkite:** push `buildkite/` as the root of a repository named `nulladrift-buildkite-plugin`
-  and tag `v0.27.0`. Pipelines use it as `Nulladrift/nulladrift#v0.27.0`.
+  and tag `v0.28.0`. Pipelines use it as `Nulladrift/nulladrift#v0.28.0`.

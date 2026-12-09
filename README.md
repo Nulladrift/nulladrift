@@ -344,7 +344,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.27.0
+      - uses: Nulladrift/nulladrift@v0.28.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -358,7 +358,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.27.0
+      - uses: Nulladrift/nulladrift@v0.28.0
         with:
           args: --comment
         env:
@@ -369,7 +369,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.27.0
+      - uses: Nulladrift/nulladrift@v0.28.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -415,7 +415,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.27.0
+      - uses: Nulladrift/nulladrift@v0.28.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif
@@ -454,7 +454,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.27.0
+      - uses: Nulladrift/nulladrift@v0.28.0
         id: check
         with:
           report: nulladrift-report.json
@@ -474,7 +474,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: nulladrift-report
-      - uses: Nulladrift/nulladrift@v0.27.0
+      - uses: Nulladrift/nulladrift@v0.28.0
         with:
           command: comment
           args: --report nulladrift-report.json
@@ -524,7 +524,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.27.0
+      - uses: Nulladrift/nulladrift@v0.28.0
         id: check
         with:
           report: nulladrift-report.json
@@ -544,7 +544,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: nulladrift-report
-      - uses: Nulladrift/nulladrift@v0.27.0
+      - uses: Nulladrift/nulladrift@v0.28.0
         with:
           command: issue
           args: --report nulladrift-report.json
@@ -586,7 +586,7 @@ nulladrift-drift:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.27.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.28.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" check --json > nulladrift-report.json'
   artifacts:
     when: always
@@ -602,7 +602,7 @@ nulladrift-issue:
     action: prepare
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.27.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.28.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" issue --report nulladrift-report.json'
 ```
 
@@ -632,7 +632,7 @@ nulladrift:
   script:
     # From registry.npmjs.org into a fresh directory, with no .npmrc and no install scripts
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.27.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.28.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - nulladrift="$tool/node_modules/.bin/nulladrift"
     - '"$nulladrift" check --code-quality > gl-code-quality.json || status=$?'
     - '"$nulladrift" check --junit > nulladrift.xml || true'
@@ -851,7 +851,7 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "--prefix=/", "nulladrift@0.27.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+  "args": ["-y", "--prefix=/", "nulladrift@0.28.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
@@ -1579,7 +1579,7 @@ nulladrift:
       aud: https://nulladrift.example.com # your control plane's address, as push is given it
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.27.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.28.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" push'
 ```
 
@@ -1673,7 +1673,7 @@ What a report contains, in full:
   "schema": 2,
   "installId": "3f9c2a7e-...",
   "runId": "9f3c1b80-...",
-  "auditVersion": "0.27.0",
+  "auditVersion": "0.28.0",
   "context": "ci",
   "serverCount": 7,
   "driftedServerCount": 1,
@@ -1742,7 +1742,7 @@ where a flag does the same job the flag wins.
 | `NULLADRIFT_API_URL` | `push` | The control plane to push readings to. Same as `--api`. |
 | `NULLADRIFT_TOKEN` | `push`, `policy check --api` | The collector token issued in the dashboard. Same as `--token`. Keep it in a CI secret; `push` refuses an address with credentials in it. |
 | `NULLADRIFT_ID_TOKEN` | `push` | A CI identity token the pipeline minted for this job, which proves which build sent the reading. GitLab mints one into it with `id_tokens` (above); any CI that can mint an OpenID Connect token can set it. GitHub Actions, Buildkite and CircleCI need nothing here: `push` asks for one itself (on GitHub when the job has `id-token: write`). Bitbucket Pipelines hands its step token over in it (above). |
-| `NULLADRIFT_BUILD_AUDIENCE` | `push` | The audience `push` asks GitHub Actions, Buildkite or CircleCI to mint that token for. Defaults to the control plane's origin (from `--api` or `NULLADRIFT_API_URL`), which control plane 0.14.1 and later expect; before 0.27.1 it was `nulladrift`, which they refuse unless their operator allows the shared audience. Change it only together with the control plane's setting of the same name. When set, it also takes the place of the control plane's address in the reading token's audience, which the control plane accepts because it is configured with the same value. Empty counts as unset, so `${{ vars.X }}` for an unset variable falls back to the default. |
+| `NULLADRIFT_BUILD_AUDIENCE` | `push` | The audience `push` asks GitHub Actions, Buildkite or CircleCI to mint that token for. Defaults to the control plane's origin (from `--api` or `NULLADRIFT_API_URL`), which control plane 0.14.1 and later expect; before 0.28.0 it was `nulladrift`, which they refuse unless their operator allows the shared audience. Change it only together with the control plane's setting of the same name. When set, it also takes the place of the control plane's address in the reading token's audience, which the control plane accepts because it is configured with the same value. Empty counts as unset, so `${{ vars.X }}` for an unset variable falls back to the default. |
 | `GITHUB_TOKEN` | `comment`, `check --comment`, `issue` | Lets `check` post its findings on the pull request under review, and `issue` keep the drift issue. In GitHub Actions pass `${{ secrets.GITHUB_TOKEN }}` to the step, with `pull-requests: write` for comments and `issues: write` for the issue. Without it, both post nothing and say so. |
 | `NULLADRIFT_GITLAB_TOKEN` | `comment`, `check --comment`, `issue` | A GitLab token with the `api` scope (a project access token, Reporter or above), for merge request comments and the drift issue from GitLab CI, or from CircleCI, Buildkite or Jenkins building a GitLab project. GitLab's own `CI_JOB_TOKEN` cannot write notes or issues. A self-managed instance is reached only when named in `NULLADRIFT_GITLAB_API_URL` (or by GitLab CI's own `CI_API_V4_URL`), never an address made from a repository URL. |
 | `NULLADRIFT_BITBUCKET_TOKEN` | `comment`, `check --comment` | A Bitbucket access token with `pullrequest:write`, for pull request comments from Bitbucket Pipelines, CircleCI, Buildkite or Jenkins. |
