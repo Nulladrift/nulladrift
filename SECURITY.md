@@ -56,6 +56,11 @@ together, and you are credited unless you ask otherwise.
   but that `mcp.lock` does not approve (an entry that turns into a wildcard, or a command that
   joins into another), is in scope. So is `policy check` reporting a match when the deployed file
   allows more.
+- **`run --enforce` letting through what it is meant to stop.** A launch it should refuse that
+  starts the server, a listed tool, prompt, resource or template the lock does not approve that
+  reaches the client, instructions that differ from the lock's that reach it, or a call, get or
+  read of something withheld that reaches the server. Remote servers, tool-call arguments and the
+  servers a plugin starts itself are outside what it covers, as the README says.
 - **A checkout choosing what nulladrift runs or where it writes.** The project under audit must
   not be able to substitute the nulladrift that audits it or the command `run` starts (a
   committed `node_modules/nulladrift`, a project `.npmrc`, a program first on `PATH`), choose the

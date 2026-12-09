@@ -45,7 +45,8 @@ ${bold("Usage")}
   nulladrift issue --report <file>
                                   keep one issue open while the branch drifts (scheduled runs), starting no server
   nulladrift run --server <name> -- <command...>
-                                  start a server, and compare what started with mcp.lock (observe only)
+                                  start a server, and compare what started with mcp.lock (observe only;
+                                  with --enforce, refuse what differs and withhold what the lock does not pin)
   nulladrift telemetry <on|off|status>
 
 ${bold("Options")}
@@ -79,6 +80,9 @@ ${bold("Options")}
   --wrap                 allow each stdio server only when started through nulladrift run (policy)
   --wrap-lock <path>     the absolute path of mcp.lock on every machine the policy reaches (policy --wrap)
   --wrapper <command>    how nulladrift is started there (policy --wrap; default: npx -y --prefix=/ nulladrift@<this version>)
+  --enforce              run: refuse to start a server that differs from mcp.lock or cannot be checked, and
+                         withhold each listed tool, prompt and resource the lock does not approve;
+                         policy --wrap: write each wrapped server as run --enforce
   --server <name>        the server's name in mcp.lock (run)
   --log <file>           append each report to this file as a JSON line (run; an absolute path)
   -h, --help             this text
@@ -140,6 +144,7 @@ async function main(): Promise<ExitCode> {
       wrap: { type: "boolean", default: false },
       "wrap-lock": { type: "string" },
       wrapper: { type: "string" },
+      enforce: { type: "boolean", default: false },
       server: { type: "string" },
       log: { type: "string" },
       report: { type: "string" },
@@ -199,6 +204,10 @@ async function main(): Promise<ExitCode> {
     case "logout":
       return runLogout({ projectRoot, configFiles: options.configFiles, serverName: positionals[1] });
     case "policy":
+      if (values.enforce && !values.wrap) {
+        process.stderr.write(`${red("--enforce needs --wrap: it is written into the wrapped command, run --enforce.")}\n`);
+        return EXIT_INCOMPLETE;
+      }
       return runPolicy({
         action: positionals[1],
         projectRoot,
@@ -214,7 +223,11 @@ async function main(): Promise<ExitCode> {
         project: values.project,
         timeoutMs,
         wrap: values.wrap
-          ? { lock: values["wrap-lock"] ?? "", command: values.wrapper === undefined ? DEFAULT_WRAPPER :  values.wrapper.split(/\s+/).filter((part) => part !== "") }
+          ? {
+              lock: values["wrap-lock"] ?? "",
+              command: values.wrapper === undefined ? DEFAULT_WRAPPER : values.wrapper.split(/\s+/).filter((part) => part !== ""),
+              ...(values.enforce ? { enforce: true } : {}),
+            }
           : undefined,
       });
     case "run":
@@ -227,6 +240,7 @@ async function main(): Promise<ExitCode> {
         log: values.log,
         provenance: options.provenance !== false,
         timeoutMs,
+        enforce: values.enforce === true,
       })) as ExitCode;
     case "comment":
       return runComment({ report: values.report === undefined ? undefined : resolve(projectRoot, values.report) });

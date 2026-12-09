@@ -10,7 +10,39 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **`nulladrift run --enforce`: refuse a local server that differs from `mcp.lock`, and withhold
+  what it lists that the lock does not approve.** Opt-in; without it `run` is unchanged, and still
+  hands the server the client's own stdin and stdout. With it:
+  - The comparison runs before the server starts, and anything it finds stops the launch: a changed
+    command, package or script, a code-loading or registry variable the lock does not record, or a
+    server the lock does not name exits `1`. What cannot be checked stops it too, and exits `2`: a
+    lock that cannot be read, a registry that does not answer the package check, a lock with no
+    package pinned for the command, and a server the lock agreed to leave unaudited, since the lock
+    pins nothing it lists. stderr names the server, what differs and how to fix it.
+  - Once it runs, `run` relays its stdio, one JSON-RPC message per line, and passes every message on
+    as sent except the answers to `tools/list`, `prompts/list`, `resources/list` and
+    `resources/templates/list`. Each item in them is compared with the lock as `check` compares it,
+    and one the lock does not pin exactly, for the server or one of its credential profiles, is
+    taken out, never rewritten. Instructions in an `initialize` or `server/discover` answer that
+    differ from the lock's are left out. Every page of a paginated list is filtered, and every list
+    after a `list_changed` notification.
+  - A `tools/call`, `prompts/get` or `resources/read` of something withheld, or a call to a tool or
+    prompt the lock does not pin, gets a JSON-RPC error (`-32602`) from `run` and never reaches the
+    server. An answer `run` cannot read in full (not JSON, a top-level key named twice, over 32 MB,
+    not what the specification describes) is not passed on, and a list request waiting for it gets
+    `-32603`. So is an answer to a request the client never sent.
+  - Each item withheld and each call refused is written to stderr in `check`'s words, and with
+    `--log` as a JSON line. Remote servers are not filtered, nor are tool-call arguments or the
+    servers a plugin starts itself.
+- **`policy export --wrap --enforce`** writes each wrapped server as `run --enforce`, and names any
+  server the lock agreed to leave unaudited, which `run --enforce` will refuse. `policy check --wrap
+  --enforce` fails a deployed policy that starts a server without it; `policy check --wrap` accepts
+  each server with or without it.
+- **`@nulladrift/core` gains `checkListing` and `checkInstructions`**, which say item by item which
+  tools, prompts, resources and templates of a listing the lock approves, and `enforcedAsPlain` for
+  comparing a deployed policy that enforces.
 
 ## [0.26.0] - 2026-12-09
 
