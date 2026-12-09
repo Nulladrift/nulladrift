@@ -45,11 +45,17 @@ pnpm example:emit
 
 | Package | What it is |
 | --- | --- |
-| `packages/cli` | the `nulladrift` binary. Bundles the engine with tsup, so it ships with no workspace references. |
+| `packages/cli` | the `nulladrift` binary. Bundles the engine and every runtime dependency with tsup, so it ships with no workspace references and declares no dependencies. |
 | `packages/core` | the lockfile model, canonicalization and the diff engine. Published as `@nulladrift/core`. |
 
 **`@nulladrift/core` is a devDependency of the CLI on purpose.** tsup bundles it; a regular
 dependency would put a `workspace:*` reference in the published tarball that npm cannot resolve.
+
+**The CLI's runtime dependencies are devDependencies too, for the same reason and one more.**
+tsup bundles them, so an install of a release runs the tree `pnpm-lock.yaml` pinned and CI tested,
+not whatever their ranges match on the day someone installs it. Their licences go beside the bundle
+in `dist/THIRD-PARTY-LICENSES`. CI fails a packed CLI that declares a dependency or imports
+anything but Node's own modules.
 
 **Its `exports` point at source and `publishConfig.exports` points at `dist`.** The workspace
 resolves TypeScript directly, so nothing has to be built before anything else can typecheck, while

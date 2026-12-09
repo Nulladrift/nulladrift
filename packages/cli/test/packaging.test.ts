@@ -12,6 +12,10 @@ const manifest = JSON.parse(await readFile(fileURLToPath(new URL("../package.jso
   files: string[];
   scripts: Record<string, string>;
   publishConfig?: { access?: string } | undefined;
+  dependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+  devDependencies: Record<string, string>;
 };
 
 const exists = async (relative: string): Promise<boolean> =>
@@ -43,6 +47,22 @@ describe("the published package", () => {
     expect(manifest.scripts["prepack"]).toContain("LICENSE");
     expect(await exists("../../../README.md")).toBe(true);
     expect(await exists("../../../LICENSE")).toBe(true);
+  });
+
+  /*
+   * Declared, they were resolved again by every install, the Action's and `npx`'s included: whatever
+   * the ranges matched that day, a release hours old and never tested here among them, ran with the
+   * job's tokens. Bundled, an install of a release is the tree this lockfile pinned. CI checks the
+   * packed bundle imports nothing but Node's own modules and installs alone.
+   */
+  it("declares no runtime dependency, and bundles every one it has", async () => {
+    expect(manifest.dependencies).toBeUndefined();
+    expect(manifest.optionalDependencies).toBeUndefined();
+    expect(manifest.peerDependencies).toBeUndefined();
+    for (const name of ["@modelcontextprotocol/client", "smol-toml", "yaml", "zod"]) expect(manifest.devDependencies[name], name).toBeDefined();
+    const config = await readFile(fileURLToPath(new URL("../tsup.config.ts", import.meta.url)), "utf8");
+    expect(config).toMatch(/noExternal: \[\/\.\/\]/);
+    expect(config).toContain("THIRD-PARTY-LICENSES");
   });
 
   it("declares the MIT licence the README promises", async () => {
