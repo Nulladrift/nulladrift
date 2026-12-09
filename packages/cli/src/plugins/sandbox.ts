@@ -415,7 +415,14 @@ function confined(labels: SandboxLabels): string[] {
 export function extractArgs(volume: string, image: SandboxImage, labels: SandboxLabels, lifetimeSeconds = SANDBOX_LIFETIME_SECONDS): string[] {
   return [
     ...confined(labels),
-    // Root, with every capability dropped, owns the new volume's folder and nothing else.
+    /*
+     * Root, which owns the new volume's folder, with one capability back: GNU tar run as root makes
+     * each folder 0555 as it creates it, and writes into it after, which root without
+     * DAC_OVERRIDE cannot. Nothing of the plugin's runs in this container, only the image's tar on
+     * bytes already held to the pin.
+     */
+    "--cap-add",
+    "DAC_OVERRIDE",
     "--user",
     "0:0",
     "--mount",
