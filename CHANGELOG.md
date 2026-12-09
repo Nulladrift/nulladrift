@@ -30,6 +30,19 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   that does not ignores them. When the control plane names a server it accepts, `push` prints
   `accepted:` with who accepted it and until when, in place of that server's `not read` line.
 
+### Fixed
+
+- **`docs/comparison.md` reads RugSnare, `mcp-warden` and the xuange-hu `mcplock` again.** Their
+  default branches had moved past the commits their cells described, so every cell of theirs was
+  derived again from source at their default branch on 9 December 2026, with nothing executed. The
+  xuange-hu `mcplock` misses `x-mcp-header`, and did at the commit read on 6 November: it rebuilds
+  each input schema from a fixed list of keys and drops the rest before comparing. It misses three
+  of the nine changes, not the two the page and the README said, and its default gate fails a build
+  on none of them. It also sends static headers to a credentialled server, which the page had
+  marked as missing. `mcp-warden`'s guard now checks a Linux Python zipapp against a digest it is
+  given before starting it. RugSnare's cells are unchanged. The README is what npm shows, so the
+  next release is the one that corrects it there.
+
 ## [0.24.1] - 2026-12-08
 
 ### Fixed
