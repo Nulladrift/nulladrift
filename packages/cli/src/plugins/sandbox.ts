@@ -29,16 +29,20 @@
  * written are the ones fetched; and a server that picks a binary per platform is measured as Linux
  * on this machine's CPU.
  *
- * Every container and volume carries the label `nulladrift.sandbox`, with the run, the process and
- * the host that made it. The run removes its own when it ends; the next run removes any a killed
- * process left (`staleResources`). Nothing without the label is touched.
+ * Every container and volume carries the label `nulladrift.sandbox`, with the run, the process, the
+ * host and the owner that made it: a random id kept in this user's config folder, so two people on
+ * one daemon, or two machines that share a hostname, never take each other's for their own. The
+ * run removes its own when it ends; the next run removes any a killed process of the same owner
+ * left (`staleResources`). Nothing without the label, or with another owner's, is touched.
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
-import { posix } from "node:path";
+import { join, posix } from "node:path";
 import { MARKETPLACE_ENTRY_FILE } from "@nulladrift/core";
 import type { ConfiguredStdio } from "../config/types";
+import { configHome } from "../lib/config-home";
 import { hashContent, sha256 } from "../lock/files";
 import { isObject, type PluginClient } from "./clients";
 import { insidePath, linkLands, type TreeEntry } from "./tree";
@@ -63,6 +67,7 @@ export type SandboxImage = keyof typeof SANDBOX_IMAGES;
 export const SANDBOX_LABEL = "nulladrift.sandbox";
 const PID_LABEL = `${SANDBOX_LABEL}.pid`;
 const HOST_LABEL = `${SANDBOX_LABEL}.host`;
+const OWNER_LABEL = `${SANDBOX_LABEL}.owner`;
 
 /** How long one container may live at all, inside it. Longer than any audit of one server waits. */
 export const SANDBOX_LIFETIME_SECONDS = 120;
@@ -375,10 +380,34 @@ export interface SandboxLabels {
   run: string;
   pid: number;
   host: string;
+  /** Whose runs these are: see `sandboxOwner`. */
+  owner: string;
 }
 
 function labelArgs(labels: SandboxLabels): string[] {
-  return ["--label", `${SANDBOX_LABEL}=${labels.run}`, "--label", `${PID_LABEL}=${labels.pid}`, "--label", `${HOST_LABEL}=${labels.host}`];
+  return [
+    "--label",
+    `${SANDBOX_LABEL}=${labels.run}`,
+    "--label",
+    `${PID_LABEL}=${labels.pid}`,
+    "--label",
+    `${HOST_LABEL}=${labels.host}`,
+    "--label",
+    `${OWNER_LABEL}=${labels.owner}`,
+  ];
+}
+
+/*
+ * The proxy variables the `docker` client adds to every container from the `proxies` of its own
+ * config (`~/.docker/config.json`), unless the run sets them. A proxy address there often carries
+ * a password, and a server in the sandbox could put it in a tool description, which the lock then
+ * pins and the repository publishes. So each is set, to nothing, unless the plugin's definition
+ * sets it itself. The sandbox has no network for a proxy to serve anyway.
+ */
+const PROXY_VARIABLES = ["HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "NO_PROXY", "ALL_PROXY"].flatMap((name) => [name, name.toLowerCase()]);
+
+function noProxies(set: Readonly<Record<string, string>> = {}): string[] {
+  return PROXY_VARIABLES.filter((name) => !Object.hasOwn(set, name)).flatMap((name) => ["--env", `${name}=`]);
 }
 
 /** What every container here takes away. */
@@ -427,6 +456,7 @@ export function extractArgs(volume: string, image: SandboxImage, labels: Sandbox
     "0:0",
     "--mount",
     `type=volume,src=${volume},dst=${CONTAINER_PATHS.plugin},volume-nocopy`,
+    ...noProxies(),
     "--entrypoint",
     "timeout",
     SANDBOX_IMAGES[image],
@@ -462,6 +492,7 @@ export function runArgs(volume: string, launch: SandboxLaunch, labels: SandboxLa
     ...Object.entries(launch.env)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .flatMap(([name, value]) => ["--env", `${name}=${value}`]),
+    ...noProxies(launch.env),
     "--entrypoint",
     "timeout",
     SANDBOX_IMAGES[launch.image],
@@ -484,19 +515,49 @@ export interface LabelledResource {
 export const STALE_AFTER_MS = 60 * 60 * 1000;
 
 /**
- * The labelled containers and volumes a run that ended without cleaning up left: made on this host
- * by a process that is no longer running, or made more than an hour ago anywhere. Not one a live
- * run on this host is still using, and never anything without the label.
+ * The labelled containers and volumes a run of this owner that ended without cleaning up left:
+ * made on this host by a process that is no longer running, or made more than an hour ago by the
+ * daemon's clock. Not one a live run on this host is still using, never one another owner made,
+ * and never anything without the label.
+ *
+ * `now.time` is the daemon's, which stamped `created`: compared with this machine's clock, a client
+ * running an hour ahead took every run on a shared daemon for a leftover. Without the daemon's time
+ * nothing is removed for its age.
  */
-export function staleResources(resources: readonly LabelledResource[], now: { host: string; time: Date; alive: (pid: number) => boolean }): string[] {
+export function staleResources(resources: readonly LabelledResource[], now: { host: string; owner: string; time: Date | undefined; alive: (pid: number) => boolean }): string[] {
   return resources
     .filter((resource) => {
       if (!Object.hasOwn(resource.labels, SANDBOX_LABEL)) return false;
-      if (resource.created !== undefined && now.time.getTime() - resource.created.getTime() > STALE_AFTER_MS) return true;
+      if (now.owner === "" || resource.labels[OWNER_LABEL] !== now.owner) return false;
+      if (resource.created !== undefined && now.time !== undefined && now.time.getTime() - resource.created.getTime() > STALE_AFTER_MS) return true;
       const pid = Number(resource.labels[PID_LABEL]);
       return resource.labels[HOST_LABEL] === now.host && Number.isInteger(pid) && pid > 0 && !now.alive(pid);
     })
     .map((resource) => resource.id);
+}
+
+const OWNER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * This user's sandbox owner id: a random id kept in their config folder, made the first time. Not
+ * the hostname or the user name, which two machines or two people on one daemon can share. When it
+ * can be neither read nor kept, an id for this run alone, so this run removes nothing but its own.
+ */
+export async function sandboxOwner(folder = join(configHome(), "nulladrift")): Promise<string> {
+  const file = join(folder, "sandbox-owner");
+  const read = async () => (await readFile(file, "utf8").catch(() => "")).trim();
+  const held = await read();
+  if (OWNER_ID.test(held)) return held;
+  const made = randomUUID();
+  try {
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    await writeFile(file, `${made}\n`, { mode: 0o600, flag: "wx" });
+    return made;
+  } catch {
+    // Another run made it first, or it cannot be kept.
+    const now = await read();
+    return OWNER_ID.test(now) ? now : made;
+  }
 }
 
 function processAlive(pid: number): boolean {
@@ -570,8 +631,12 @@ export class DockerSandbox implements Sandbox {
   /** Whether `ready` ran, so a sandbox never used asks Docker nothing when it is disposed of. */
   private used = false;
 
-  constructor(options: { env?: NodeJS.ProcessEnv; lifetimeSeconds?: number } = {}) {
-    this.labels = { run: randomUUID(), pid: process.pid, host: hostname() };
+  /** Set for tests; otherwise read from the config folder by `ready`, before anything is made. */
+  private readonly owner: string | undefined;
+
+  constructor(options: { env?: NodeJS.ProcessEnv; lifetimeSeconds?: number; owner?: string } = {}) {
+    this.labels = { run: randomUUID(), pid: process.pid, host: hostname(), owner: "" };
+    this.owner = options.owner;
     const env = options.env ?? process.env;
     this.env = Object.fromEntries(DOCKER_CLIENT_VARIABLES.flatMap((name) => (env[name] !== undefined ? [[name, env[name]!]] : [])));
     this.lifetimeSeconds = options.lifetimeSeconds ?? SANDBOX_LIFETIME_SECONDS;
@@ -614,6 +679,7 @@ export class DockerSandbox implements Sandbox {
 
   async ready(images: readonly SandboxImage[]): Promise<string | undefined> {
     this.used = true;
+    this.labels.owner = this.owner ?? (await sandboxOwner());
     const version = await this.docker(["version", "--format", "{{.Server.Os}}"], { timeoutMs: 20_000 });
     if (version.code !== 0) return `Docker is not available: ${version.error ?? (lastLine(version.stderr) || "the daemon did not answer")}`;
     const os = version.stdout.trim();
@@ -658,12 +724,24 @@ export class DockerSandbox implements Sandbox {
 
   /** What a run killed before it could clean up left behind: see `staleResources`. Best effort. */
   private async removeStale(): Promise<void> {
-    const now = { host: this.labels.host, time: new Date(), alive: processAlive };
+    const now = { host: this.labels.host, owner: this.labels.owner, time: await this.daemonTime(), alive: processAlive };
     const containers = await this.inspect("container");
     const stale = staleResources(containers, now);
     if (stale.length > 0) await this.docker(["rm", "--force", ...stale], { timeoutMs: 60_000 });
     const volumes = staleResources(await this.inspect("volume"), now);
     if (volumes.length > 0) await this.docker(["volume", "rm", "--force", ...volumes], { timeoutMs: 60_000 });
+  }
+
+  /** The daemon's clock, which stamps what it makes, or nothing when it does not say. */
+  private async daemonTime(): Promise<Date | undefined> {
+    const info = await this.docker(["system", "info", "--format", "{{json .SystemTime}}"], { timeoutMs: 20_000 });
+    if (info.code !== 0) return undefined;
+    try {
+      const time = new Date(JSON.parse(info.stdout) as string);
+      return Number.isNaN(time.getTime()) ? undefined : time;
+    } catch {
+      return undefined;
+    }
   }
 
   private async inspect(kind: "container" | "volume"): Promise<LabelledResource[]> {

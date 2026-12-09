@@ -9,7 +9,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -281,6 +281,37 @@ describe.skipIf(!DOCKER)("the sandbox, on Docker", () => {
       TIMEOUT,
     );
   });
+
+  /*
+   * The docker client adds the `proxies` of its config to every container it runs, unless the run
+   * sets those variables. A proxy address with a password in it then reached the server, which
+   * could put it in a tool description that the lock pins.
+   */
+  it(
+    "gives the server none of the proxies the docker client's config names",
+    async () => {
+      const canary = `proxy-canary-${Math.random().toString(36).slice(2)}`;
+      const proxy = `http://alice:${canary}@proxy.invalid:3128`;
+      const config = join(base, "docker-config");
+      await mkdir(config, { recursive: true });
+      await writeFile(join(config, "config.json"), JSON.stringify({ proxies: { default: { httpProxy: proxy, httpsProxy: proxy, noProxy: "localhost", ftpProxy: proxy, allProxy: proxy } } }));
+      // The daemon this machine's own config points at, so the client needs nothing else from it.
+      const host = DOCKER_ENV["DOCKER_HOST"] ?? docker(["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]).stdout.trim();
+      await marketplace({ command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/probe.cjs"], env: { NO_PROXY: "plugin-own" } }, { "probe.cjs": PROBE_SERVER });
+
+      const sandbox = new DockerSandbox({ env: { DOCKER_CONFIG: config, DOCKER_HOST: host } });
+      const init = await captured(() => runInit(options(sandbox)));
+      expect(init.result).toBe(EXIT_CLEAN);
+      const lock = await readLockfile(join(root, "mcp.lock"));
+      const pinned = lock.subjects[SERVER];
+      if (!isMcpServer(pinned)) throw new Error(`not pinned:\n${init.output}`);
+      const seen = JSON.parse(pinned.tools?.[0]?.description ?? "{}") as Record<string, unknown>;
+      expect(seen["proxies"]).toBe(["ALL_PROXY=", "FTP_PROXY=", "HTTPS_PROXY=", "HTTP_PROXY=", "NO_PROXY=plugin-own", "all_proxy=", "ftp_proxy=", "http_proxy=", "https_proxy=", "no_proxy="].join(" "));
+      expect(JSON.stringify(lock)).not.toContain(canary);
+      expect(leftBy(sandbox.run)).toEqual([]);
+    },
+    TIMEOUT,
+  );
 
   it("names the images it pulled by digest", () => {
     for (const image of Object.values(SANDBOX_IMAGES)) {
