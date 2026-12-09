@@ -490,7 +490,7 @@ Beyond the per-change table, for the tools that pin more than tool definitions:
 | **Third-party attestation** | **❌** | own feed | ❌ | ❌ | ❌ | ❌ | ❌ | opt-in | **✅** | ❌ |
 | **Artifact / provenance pinning** | **✅** | npm, PyPI | ❌ | ❌ | ❌ | ❌ | ❌ | Linux zipapps¹³ | ❌ | **✅** |
 | Tool-poisoning scanner | ✅⁵ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Runtime enforcement | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | Claude Code hook⁷ | ✅ |
+| Runtime enforcement | opt-in¹⁴ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | Claude Code hook⁷ | ✅ |
 | **Writes client allowlists** | **✅⁶** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Flags unapproved servers in user configs | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
 | **Pins plugins a repository enables** | **✅⁹** | ❌¹⁰ | ❌ | ❌ | ❌ | ❌ | ZCode cache¹⁰ | ❌ | ❌ | ❌ |
@@ -620,6 +620,15 @@ into a sealed in-memory file, hashes the copy, refuses to start on a mismatch (`
 runs the copy it hashed (`stdio_zipapp.py:50-112`, `cli_guard.py:94,184`, `guard.py:374-378`). The
 digest is the operator's to compute and supply: `warden.lock` records no artifact, and `pin` and
 `check` verify none. No other kind of server, an npm or PyPI package among them, is covered.
+
+¹⁴ Since 0.27.0, opt-in and for local (stdio) servers only: `nulladrift run --enforce` refuses to
+start a server that differs from `mcp.lock` or cannot be checked against it, and in a running
+session withholds changed or new tools, prompts, resources, resource templates and instructions
+before the client sees them, refusing calls to them (`packages/cli/src/commands/run.ts`,
+`packages/cli/src/mcp/relay.ts`). Without `--enforce`, `run` reports and starts the server anyway.
+Remote servers are not filtered and call arguments are not inspected. Tried in Claude Code 2.1.325
+on 9 December 2026: a tool whose description changed after it was pinned, and a new tool, never
+reached it. The nulladrift column above was measured at 0.26.0, before this.
 
 ## The ones worth reading properly
 
@@ -879,8 +888,10 @@ recorded with the product documentation, which is not in this repository.
   `listTools()` and `toolsFromDefinitions()`.
 - **Want enforcement at call time:** MCPTrust, heldfast's guard and gateway, RugSnare's enforce
   mode, `mcp-warden`'s guard, or legion-lock's Claude Code hook. This project observes and records
-  by design and will not block a call; that is a standing decision, not an unbuilt feature. The
-  allowlists it writes are enforced by the clients, and refuse a server, never a call.
+  by default. Since 0.27.0, `run --enforce` is opt-in enforcement for local (stdio) servers: it
+  refuses a launch that differs from the lock and withholds changed or new tools before the client
+  sees them, but it does not inspect a call's arguments or filter remote servers. The allowlists it
+  writes are enforced by the clients, and refuse a server, never a call.
 - **Want one tool for many local clients, with a runtime guard and npm and PyPI artifact pins:**
   heldfast, with its CI probing configured.
 - **Want evidence from somebody who is not the audited party:** legion-lock, with its single
