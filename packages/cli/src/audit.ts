@@ -617,6 +617,32 @@ function acknowledged(committed: Lockfile, name: string, now: LockedUnaudited): 
   return agreed !== undefined && now.transport !== undefined && stableKey(redactTransport(agreed)) === stableKey(now.transport);
 }
 
+/**
+ * Whether the lock agrees to leave this failure unaudited, so that it does not leave the audit
+ * unfinished: a server or plugin the lock has never pinned, listed in `unaudited` as it is reached
+ * (or, for a plugin, sourced) now. Such an agreement is enough on its own; `--allow-unreachable`
+ * is the switch that waves every failure through, agreed or not.
+ *
+ * Never a pinned server or plugin that could not be read this time: that is the outage an
+ * agreement must not hide. Never one held for a person's approval (`notStarted`), which approving
+ * it answers. Never a name defined two ways, a file that could not be read, or anything recorded
+ * without a transport or a source, since there is nothing to compare an agreement with.
+ */
+export function agreedFailure(lock: Lockfile, result: CaptureResult, failure: Unreachable): boolean {
+  if (failure.notStarted === true || result.conflicted.includes(failure.server)) return false;
+  if (own(lock.subjects, failure.server) !== undefined) return false;
+  const now = own(result.unaudited, failure.server);
+  if (now === undefined) return false;
+  // A plugin by where it comes from, a server by how it is reached, and never one for the other.
+  if ((failure.subject === "plugin") !== (now.plugin !== undefined)) return false;
+  return acknowledged(lock, failure.server, now);
+}
+
+/** The failures that leave the audit unfinished (exit 2) unless `--allow-unreachable`: each one the lock has not agreed to. */
+export function unagreedFailures(lock: Lockfile, result: CaptureResult): Unreachable[] {
+  return result.unreachable.filter((failure) => !agreedFailure(lock, result, failure));
+}
+
 /** Whether what the lock holds for this transport differs from now only by a credential this release leaves out. */
 function heldLiterally(held: LockedUnaudited["transport"], now: LockedUnaudited["transport"]): boolean {
   return held !== undefined && now !== undefined && stableKey(held) !== stableKey(now) && stableKey(redactTransport(held)) === stableKey(now);

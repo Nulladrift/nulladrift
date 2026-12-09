@@ -10,7 +10,25 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- **An agreement in `mcp.lock` to leave one server unaudited is enough on its own.** `check` used to
+  exit 2 for every server it could not audit unless `--allow-unreachable` was also set, agreed to
+  or not, so the only way to pass with one server that needs a sign-in CI cannot complete was the
+  switch that also passes a pinned server that goes down. Now a server listed in `unaudited` with
+  the transport it has today is reported, marked `agreed in mcp.lock` (`agreed: true` in `--json`,
+  a SARIF `note` rather than a `warning`), and does not make the audit incomplete; a plugin that
+  cannot be pinned is the same by where it comes from. A server that is new or reached differently,
+  a pinned server that does not answer, and a plugin's server not started until a person approves
+  it still exit 2. `--allow-unreachable` and `policy.allowUnreachable` still make every one a
+  warning. `review` exits 0 once the agreements it has just written cover what it could not audit,
+  as the next `check` reads them. This is what the README already said in two places.
+- **`push` sends why a server was not audited and how it is reached.** Each entry in `unreachable`
+  and `unreachablePluginServers` now carries `cause` (`auth`, `forbidden`, `unreachable` or
+  `not-started`) and, where it could be read, `transport` as `mcp.lock` would record it,
+  credentials left out. A control plane that accepts one server at a time matches by them; one
+  that does not ignores them. When the control plane names a server it accepts, `push` prints
+  `accepted:` with who accepted it and until when, in place of that server's `not read` line.
 
 ## [0.24.1] - 2026-12-08
 

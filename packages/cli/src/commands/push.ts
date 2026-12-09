@@ -9,13 +9,14 @@
 import { createHash } from "node:crypto";
 import { redactIssuerFormats } from "@nulladrift/core";
 import { z } from "zod";
-import { captureAll, type PluginPins } from "../audit";
+import { captureAll, type CaptureResult, type PluginPins } from "../audit";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, green, red, visibleControls, yellow } from "../lib/ui";
 import { describeRefusal } from "../report/push-error";
 import { floatingDependenciesNotes, floatingNotes } from "../report/floating";
 import { redactedNotes } from "../report/redacted";
 import { isPluginName, isPluginServerName } from "../report/subjects";
+import { AUDIT_FAILURE_LABEL, type Unreachable } from "../report/types";
 import { acquireBuildToken, acquireReadingToken, BUILD_TOKEN_HEADER, READING_TOKEN_HEADER, readingAudience, readingAudienceBase } from "../lib/build-token";
 import { VERSION } from "../lib/version";
 import { readingOrigin } from "../lib/origin";
@@ -70,6 +71,13 @@ interface IngestResponseBody {
    * before 0.10.0, which drops the three lists unread.
    */
   pluginServers?: { recorded: number };
+  /**
+   * The servers in this reading that were not audited and that the control plane's policy accepts,
+   * one at a time: in this project, reached as it was when somebody accepted it, and not audited for
+   * the same reason. Named as this reading named them. Absent from a control plane that does not
+   * accept them one at a time, which is read as none.
+   */
+  accepted?: Array<{ server: string; cause?: string; until?: string; grantedBy?: string }>;
 }
 
 /*
@@ -230,6 +238,29 @@ function cutLabel(text: string, max: number): string {
 const MAX_NAME = 200;
 const MAX_SOURCE_FILE = 500;
 const MAX_REASON = 2_000;
+/** How much of a not-audited server's transport a control plane keeps, as JSON. One past it is left out rather than refusing the reading. */
+const MAX_FAILURE_TRANSPORT = 8_000;
+
+/**
+ * Why a server was not audited, as a control plane matches an acceptance by it: refused this client,
+ * refused these credentials, did not answer, or held for a person's approval, which no acceptance covers.
+ */
+function causeOf(failure: Unreachable): "auth" | "forbidden" | "unreachable" | "not-started" {
+  return failure.notStarted === true ? "not-started" : failure.kind;
+}
+
+/**
+ * How a server that was not audited is reached, exactly as `mcp.lock` would agree to it: the
+ * transport with every credential already taken out (`lockTransport`), which is what `servers`
+ * carries in each surface. A control plane matches an acceptance by it, so a server reached some
+ * other way is asked about again. Nothing for one whose transport could not be read, or one too
+ * long to send, which no acceptance can then cover.
+ */
+function sentTransport(result: CaptureResult, name: string): Record<string, unknown> | undefined {
+  const transport = Object.hasOwn(result.unaudited, name) ? result.unaudited[name]?.transport : undefined;
+  if (transport === undefined || JSON.stringify(transport).length > MAX_FAILURE_TRANSPORT) return undefined;
+  return transport as unknown as Record<string, unknown>;
+}
 
 /** A failure's reason within the control plane's limit. `boundReason` says how much it left out after its cut, so it cuts short of the limit. */
 function sentReason(reason: string): string {
@@ -410,10 +441,15 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     promptCount: entry.prompts?.length ?? 0,
     surface: entry,
   }));
-  const unreachablePluginServers = pluginServerFailures.map((failure) => ({
-    server: cutLabel(failure.server, MAX_PLUGIN_SERVER_KEY),
-    reason: sentPluginReason(failure.reason.split("\n  server stderr:")[0] ?? failure.reason),
-  }));
+  const unreachablePluginServers = pluginServerFailures.map((failure) => {
+    const transport = sentTransport(result, failure.server);
+    return {
+      server: cutLabel(failure.server, MAX_PLUGIN_SERVER_KEY),
+      reason: sentPluginReason(failure.reason.split("\n  server stderr:")[0] ?? failure.reason),
+      cause: causeOf(failure),
+      ...(transport ? { transport } : {}),
+    };
+  });
   const pluginCodeServers = result.pluginCodeServers.map((entry) => ({ server: cutLabel(entry.server, MAX_PLUGIN_SERVER_KEY), reason: sentPluginReason(entry.reason) }));
   // What a control plane that drops the lists unread has failed to record: anything audited or not. The code-only ones are information.
   const pluginServersSent = pluginServers.length > 0 || unreachablePluginServers.length > 0;
@@ -510,10 +546,16 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     // The error, not the server's stderr: stderr is where a server prints its tokens and paths, and
     // this leaves the machine. The full reason is still printed locally. A failure is named by a
     // server, or by a config file's path, which is absolute for one named with --config elsewhere.
-    unreachable: serverFailures.map((failure) => ({
-      server: cutLabel(failure.server, MAX_NAME),
-      reason: sentReason(failure.reason.split("\n  server stderr:")[0] ?? failure.reason),
-    })),
+    unreachable: serverFailures.map((failure) => {
+      // Why, and how it is reached as the lock would hold it, so the control plane can match one it accepts.
+      const transport = sentTransport(result, failure.server);
+      return {
+        server: cutLabel(failure.server, MAX_NAME),
+        reason: sentReason(failure.reason.split("\n  server stderr:")[0] ?? failure.reason),
+        cause: causeOf(failure),
+        ...(transport ? { transport } : {}),
+      };
+    }),
     plugins,
     unreachablePlugins,
     // Always sent, empty when there are none, so the control plane can tell a plugin's last server gone.
@@ -639,17 +681,39 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    * "clean" and nothing at all said one of its servers had not been looked at. Found by pushing a
    * server that would not start.
    */
-  if (serverFailures.length > 0) {
+  /*
+   * One the control plane accepts is still not audited, and is said so by name, with who accepted it
+   * and until when: a build that passes on an acceptance says what it passed without. Matched by the
+   * name this reading sent, and only against the two lists an acceptance can cover.
+   */
+  const accepted = new Map((Array.isArray(verdict.accepted) ? verdict.accepted : []).map((entry) => [String(entry?.server ?? ""), entry]));
+  const sentServer = (failure: Unreachable) => cutLabel(failure.server, MAX_NAME);
+  const sentPluginServer = (failure: Unreachable) => cutLabel(failure.server, MAX_PLUGIN_SERVER_KEY);
+  for (const [failure, sent] of [
+    ...serverFailures.map((failure) => [failure, sentServer(failure)] as const),
+    ...pluginServerFailures.map((failure) => [failure, sentPluginServer(failure)] as const),
+  ]) {
+    const entry = accepted.get(sent);
+    if (!entry) continue;
+    const by = entry.grantedBy ? ` by ${visibleControls(String(entry.grantedBy))}` : "";
+    const until = entry.until ? ` until ${visibleControls(String(entry.until)).slice(0, 10)}` : "";
     process.stderr.write(
-      `${yellow("not read:")} ${serverFailures.map((failure) => visibleControls(failure.server)).join(", ")} could not be reached, so ${
-        serverFailures.length === 1 ? "it was" : "they were"
+      `${yellow("accepted:")} ${visibleControls(failure.server)} was not audited (${failure.notStarted ? "not started" : AUDIT_FAILURE_LABEL[failure.kind]}), which the control plane accepts${by}${until}.\n`,
+    );
+  }
+  const unacceptedServers = serverFailures.filter((failure) => !accepted.has(sentServer(failure)));
+  const unacceptedPluginServers = pluginServerFailures.filter((failure) => !accepted.has(sentPluginServer(failure)));
+  if (unacceptedServers.length > 0) {
+    process.stderr.write(
+      `${yellow("not read:")} ${unacceptedServers.map((failure) => visibleControls(failure.server)).join(", ")} could not be reached, so ${
+        unacceptedServers.length === 1 ? "it was" : "they were"
       } not audited. Whether that fails the build is the control plane's policy.\n`,
     );
   }
-  if (pluginServerFailures.length > 0) {
+  if (unacceptedPluginServers.length > 0) {
     process.stderr.write(
-      `${yellow("not audited:")} ${pluginServerFailures.map((failure) => visibleControls(failure.server)).join(", ")}, ${
-        pluginServerFailures.length === 1 ? "a server" : "servers"
+      `${yellow("not audited:")} ${unacceptedPluginServers.map((failure) => visibleControls(failure.server)).join(", ")}, ${
+        unacceptedPluginServers.length === 1 ? "a server" : "servers"
       } a plugin brings. The reason for each is in the reading. Whether that fails the build is the control plane's policy.\n`,
     );
   }

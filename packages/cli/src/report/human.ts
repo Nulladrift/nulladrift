@@ -195,7 +195,9 @@ export function renderHumanReport(report: AuditReport): string {
             : failure.kind === "forbidden"
               ? yellow("not permitted")
               : red("unreachable");
-      lines.push(`  ${label} ${bold(visibleControls(failure.server))}`, `      ${visibleLines(failure.reason, "      ")}`, "");
+      // Agreed to in the lock: still not audited, and said, but not an unfinished audit.
+      const agreed = failure.agreed === true ? `  ${dim("agreed in mcp.lock")}` : "";
+      lines.push(`  ${label} ${bold(visibleControls(failure.server))}${agreed}`, `      ${visibleLines(failure.reason, "      ")}`, "");
     }
   }
 
@@ -292,7 +294,13 @@ export function renderHumanReport(report: AuditReport): string {
     lines.push(dim("Review with `nulladrift review`, or accept everything with `nulladrift review --accept-all`."));
   }
   if (report.unreachable.length > 0) {
-    lines.push(dim("A server that cannot be checked, or a plugin that cannot be pinned, fails the audit. Use --allow-unreachable to downgrade that to a warning."));
+    lines.push(
+      report.unreachable.every((failure) => failure.agreed === true)
+        ? dim("Each is left unaudited by an agreement in mcp.lock, as it is reached now. Reached differently, it fails the audit again.")
+        : dim(
+            "A server that cannot be checked, or a plugin that cannot be pinned, fails the audit unless mcp.lock agrees to leave it unaudited as it is reached now (accept it in `nulladrift review`). --allow-unreachable downgrades every one to a warning.",
+          ),
+    );
     if (report.unreachable.some((failure) => failure.notStarted)) {
       lines.push(
         dim("`not started` is a server a plugin brings whose definition mcp.lock has not approved: check starts one only as"),
