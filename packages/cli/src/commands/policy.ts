@@ -270,7 +270,7 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
     process.stderr.write(`${red(clients)}\n`);
     return EXIT_INCOMPLETE;
   }
-  const lock = await readLockfile(options.lockPath);
+  const lock = await readLockfile(options.lockPath, { projectRoot: options.projectRoot });
   const wrapProblem = options.wrap === undefined ? undefined : wrapperProblem(options.wrap);
   if (wrapProblem !== undefined) {
     process.stderr.write(`${red(`--wrap: ${wrapProblem}.`)}\n`);
@@ -433,7 +433,7 @@ async function runCheck(options: PolicyOptions): Promise<ExitCode> {
   // With --enforce, the same policy without it, to say so when that is the only difference.
   let expectedPlain: string | undefined;
   if (options.apiUrl === undefined) {
-    const lock = await readLockfile(options.lockPath);
+    const lock = await readLockfile(options.lockPath, { projectRoot: options.projectRoot });
     const input = policyInputFromLock(lock);
     const generate = (wrapper: Wrapper | undefined) => generatePolicies(wrapper === undefined ? input : wrapPolicyInput(input, wrapper), [client]).files.find((file) => compared(client, file.path))!.content;
     expectedContent = generate(options.wrap);

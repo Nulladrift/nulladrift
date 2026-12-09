@@ -12,8 +12,9 @@
  * is a descriptor to ask what it is.
  */
 import { constants, closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, realpath } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 
 /** Larger than any server binary a launcher runs (a `bun build --compile` binary is about 100 MB). */
 export const MAX_ARTIFACT_BYTES = 256 * 1024 * 1024;
@@ -165,6 +166,34 @@ export async function readRegularFile(path: string, max = MAX_CONFIG_BYTES): Pro
   } finally {
     await handle.close().catch(() => {});
   }
+}
+
+/** What is said of a file in the repository that a symbolic link takes outside it. */
+export const LEAVES_PROJECT = "is a symbolic link to outside the repository, which is not followed";
+
+function outside(fromRoot: string): boolean {
+  return fromRoot === ".." || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot);
+}
+
+/**
+ * Whether a path inside `root`, as written, is really somewhere else: it, or a folder on the way to
+ * it, is a symbolic link that leads out. git commits a link as a link, and the file it leads to is
+ * not the repository's. A path written outside `root` (a file named on the command line) is the
+ * person's own choice and is not asked about, and one that does not resolve is left for the read
+ * to report.
+ */
+export async function leavesProject(path: string, root: string): Promise<boolean> {
+  if (outside(relative(resolve(root), resolve(path)))) return false;
+  const real = await realpath(path).catch(() => undefined);
+  if (real === undefined) return false;
+  const realRoot = await realpath(root).catch(() => resolve(root));
+  return outside(relative(realRoot, real));
+}
+
+/** `readRegularFile` for a file in the repository, refusing one a link takes outside it (`leavesProject`). */
+export async function readProjectFile(path: string, root: string, max = MAX_CONFIG_BYTES): Promise<string | Unreadable> {
+  if (await leavesProject(path, root)) return { problem: LEAVES_PROJECT };
+  return readRegularFile(path, max);
 }
 
 /** A small regular file's bytes, synchronously, or why not. For configuration files. */

@@ -12,6 +12,7 @@ import { lstat, readlink, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { digest, reseal, sanitizeUrl, toJson, type SteeringSignal } from "@nulladrift/core";
 import { MAX_ARTIFACT_BYTES, readRegularFile, readRegularFileSync } from "../lock/files";
+import { locateIgnoringCase, severalReason } from "../lib/case-paths";
 import type { JsonObject, LockedMarketplaceSource, LockedPlugin, LockedPluginMarketplace, LockedPluginOrigin, LockedPluginSource, LockedPluginWhence } from "../lock/types";
 import { MARKETPLACE_ENTRY_FILE } from "@nulladrift/core";
 import { own } from "../lib/own";
@@ -354,12 +355,22 @@ export class Fetches {
       case "directory": {
         const given = str(source["path"]);
         if (given === undefined) throw new Unpinned(`comes from the marketplace ${JSON.stringify(name)}, whose ${type} source names no path`);
-        const located = await this.inRepository(given);
+        // A path in the repository as a client on macOS or Windows opens it, whatever its case.
+        const found = isAbsolute(given) || given.startsWith("~") ? undefined : await locateIgnoringCase(this.options.projectRoot, given.replace(/\\/g, "/"));
+        if (found?.found === "several") {
+          throw new Unpinned(`comes from the marketplace ${JSON.stringify(name)} at ${given}, which ${severalReason(found.paths, this.options.projectRoot)}`, { marketplace: { source: type, path: given } });
+        }
+        const located = await this.inRepository(found?.found === "one" ? found.path : given);
         const recorded: LockedMarketplaceSource = { source: type, path: located?.portable ?? given };
         if (located === undefined) {
           throw new Unpinned(`comes from the marketplace ${JSON.stringify(name)} at ${given}, a path outside the repository, so it is on one machine and cannot be pinned`, { marketplace: recorded });
         }
-        const file = type === "file" ? located.absolute : join(located.absolute, ".claude-plugin", "marketplace.json");
+        let file = located.absolute;
+        if (type === "directory") {
+          const inside = await locateIgnoringCase(located.absolute, ".claude-plugin/marketplace.json");
+          if (inside.found === "several") throw new Unpinned(`comes from the marketplace ${JSON.stringify(name)}, whose marketplace file ${severalReason(inside.paths, located.absolute)}`, { marketplace: recorded });
+          file = inside.found === "one" ? inside.path : join(located.absolute, ".claude-plugin", "marketplace.json");
+        }
         const text = await readRegularFile(file, MAX_MARKETPLACE_BYTES);
         if (typeof text !== "string") throw new Unpinned(`comes from the marketplace ${JSON.stringify(name)}, whose ${relative(this.options.projectRoot, file).split(sep).join("/")} ${text.problem}`, { marketplace: recorded });
         const catalogue = parseCatalogue(name, text, recorded);
@@ -486,8 +497,14 @@ export async function fetchSource(source: unknown, marketplace: Marketplace, fet
       if (selected.length === 0 && at !== "." && at !== "") throw new Unpinned(`has the source ${JSON.stringify(source)}, which is not in the marketplace at ${files.commit.slice(0, 12)}`);
       return { entries: await fetches.load(url, files.repo, selected), origin };
     }
-    // `files.root` is a real path, so a source reached without a link has a real path of its own that matches it.
-    const expected = dir === "." ? files.root : resolve(files.root, dir);
+    /*
+     * `files.root` is a real path, so a source reached without a link has a real path of its own that
+     * matches it. Each name in the source is matched ignoring case first, as a client on macOS or
+     * Windows opens it, so the path compared is the one on disk.
+     */
+    const found = dir === "." ? { found: "one" as const, path: files.root } : await locateIgnoringCase(files.root, dir);
+    if (found.found === "several") throw new Unpinned(`has the source ${JSON.stringify(source)}, which ${severalReason(found.paths, files.root)}`);
+    const expected = found.found === "one" ? found.path : resolve(files.root, dir);
     const real = await realpath(expected).catch(() => undefined);
     if (real === undefined) throw new Unpinned(`has the source ${JSON.stringify(source)}, which is not in the repository`);
     // Codex's in-repo local plugins come through here too, so the reason names no client.

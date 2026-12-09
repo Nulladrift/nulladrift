@@ -193,7 +193,7 @@ export async function inspectLaunch(options: InspectOptions): Promise<RunReport>
   let lock: Lockfile;
   try {
     if (options.lock instanceof Error) throw options.lock;
-    lock = options.lock ?? (await readLockfile(options.lockPath));
+    lock = options.lock ?? (await readLockfile(options.lockPath, { projectRoot: options.cwd }));
   } catch (error) {
     // "no lockfile at <path>" for a missing one: then nothing approves this server.
     add("lock.unreadable", "high", `the lock could not be read, so nothing approves this server: ${(error as Error).message}`);
@@ -341,7 +341,7 @@ export async function runRun(options: RunOptions): Promise<number> {
    * What the lock records for this server, so a value its config set and somebody approved is kept
    * when npm's are dropped. Read again by the comparison; a lock that cannot be read records nothing.
    */
-  const recorded = await readLockfile(options.lockPath)
+  const recorded = await readLockfile(options.lockPath, { projectRoot: options.cwd })
     .then((lock) => lockedServer(lock, options.server!)?.launch?.env ?? {})
     .catch(() => ({}));
   const env = serverEnvironment(process.env, recorded, options.cwd);
@@ -484,7 +484,7 @@ async function runEnforced(options: RunOptions, command: string, args: string[])
 
   let lock: Lockfile | Error;
   try {
-    lock = await readLockfile(options.lockPath);
+    lock = await readLockfile(options.lockPath, { projectRoot: options.cwd });
   } catch (error) {
     lock = error instanceof Error ? error : new Error(String(error));
   }
