@@ -523,9 +523,14 @@ that only runs on developers' machines, or needs a credential CI does not hold -
 reached. `init --allow-unreachable` writes it for every server it could not audit, and accepting
 such a server in `review` adds it.
 
-Under `--allow-unreachable`, a server that could not be audited passes only if it is listed here
-with the same transport. One that is not, or is reached differently than when it was agreed to,
-is `server.added`. A server skipped at discovery is recorded as written too; an entry of `{}`,
+A server that could not be audited and is listed here with the same transport does not leave the
+audit unfinished: `check` still reports it, marked as agreed (`agreed: true` in `--json`, a SARIF
+`note`), and does not exit 2 for it. One that is not listed, or is reached differently than when it
+was agreed to, is an unfinished audit (exit 2) and `server.added`. A server this lock pins that
+does not answer is never covered, and neither is a plugin's server held until a person approves it
+(`notStarted`). `--allow-unreachable`, or `policy.allowUnreachable`, makes every server that could
+not be audited a warning, listed or not; one that is not listed is still `server.added`, exit 1. A
+server skipped at discovery is recorded as written too; an entry of `{}`,
 which older locks hold for such servers, agrees to nothing, and is reported once
 until it is accepted again in `review`: without the list, a pull request could add a server that refused the
 auditor -- one that exits when the client says it is nulladrift -- and pass with nothing in the
@@ -802,8 +807,9 @@ unreachable server does. It is acknowledged the same way, in `unaudited`, by whe
 }
 ```
 
-Under `--allow-unreachable`, such a plugin passes only while that record matches, so a changed
-command is asked about again.
+Such a plugin does not leave the audit unfinished while that record matches, so a changed command
+is asked about again (exit 2, and `plugin.added`). Under `--allow-unreachable` it is a warning
+either way.
 
 `push` sends each pinned plugin's entry exactly as it is here, in the reading's `plugins` list, and
 each plugin that could not be pinned, with its reason, in `unreachablePlugins`. Control plane 0.8.0

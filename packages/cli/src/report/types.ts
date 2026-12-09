@@ -57,6 +57,12 @@ export interface Unreachable {
    * the definition it would start: new, or changed upstream since. `review` starts it.
    */
   notStarted?: true;
+  /**
+   * Set by `check` and `review` on one that `mcp.lock` agrees to leave unaudited, as it is reached
+   * or sourced now (`agreedFailure` in audit.ts). Still not audited, and still reported, but it does
+   * not leave the audit unfinished. Absent everywhere else, and from `push`, which reads no lock.
+   */
+  agreed?: true;
 }
 
 /** Which of the three it was, in words, wherever a reader is told: the next step differs for each. */

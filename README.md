@@ -277,7 +277,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.24.1
+      - uses: Nulladrift/nulladrift@v0.25.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -291,7 +291,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.24.1
+      - uses: Nulladrift/nulladrift@v0.25.0
         with:
           args: --comment
         env:
@@ -302,7 +302,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.24.1
+      - uses: Nulladrift/nulladrift@v0.25.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -348,7 +348,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.24.1
+      - uses: Nulladrift/nulladrift@v0.25.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif
@@ -412,11 +412,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.24.1
+      - uses: Nulladrift/nulladrift@v0.25.0
         id: check
         with:
           report: nulladrift-report.json
-      - uses: Nulladrift/nulladrift@v0.24.1
+      - uses: Nulladrift/nulladrift@v0.25.0
         if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
         with:
           command: issue
@@ -450,7 +450,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.24.1
+      - uses: Nulladrift/nulladrift@v0.25.0
         id: check
         with:
           report: nulladrift-report.json
@@ -470,7 +470,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: nulladrift-report
-      - uses: Nulladrift/nulladrift@v0.24.1
+      - uses: Nulladrift/nulladrift@v0.25.0
         with:
           command: issue
           args: --report nulladrift-report.json
@@ -500,7 +500,7 @@ nulladrift-drift:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.24.1 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.25.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" check --json > nulladrift-report.json'
   artifacts:
     when: always
@@ -516,7 +516,7 @@ nulladrift-issue:
     action: prepare
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.24.1 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.25.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" issue --report nulladrift-report.json'
 ```
 
@@ -546,7 +546,7 @@ nulladrift:
   script:
     # From registry.npmjs.org into a fresh directory, with no .npmrc and no install scripts
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.24.1 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.25.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - nulladrift="$tool/node_modules/.bin/nulladrift"
     - '"$nulladrift" check --code-quality > gl-code-quality.json || status=$?'
     - '"$nulladrift" check --junit > nulladrift.xml || true'
@@ -752,7 +752,7 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "--prefix=/", "nulladrift@0.24.1", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+  "args": ["-y", "--prefix=/", "nulladrift@0.25.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
@@ -1068,8 +1068,9 @@ one machine. So is a plugin uploaded to Devin (`account-upload`), whose files De
 ChatGPT-hosted Codex plugin, a Devin entry that sets both `sha` and `ref`, a Devin plugin required
 more than eight levels down, and one plugin that two places ask for at different commits. Each
 leaves the audit incomplete (exit 2), like an unreachable server, unless you
-acknowledge them the same way: `--allow-unreachable`, with the plugin recorded in `unaudited` by
-`init --allow-unreachable` or by accepting it in `review`. An npm source that asks for a range is
+acknowledge it the same way: recorded in `unaudited`, by where it comes from, by
+`init --allow-unreachable` or by accepting it in `review`. A plugin that now comes from somewhere
+else is asked about again. An npm source that asks for a range is
 the same: name an exact version in the marketplace entry. A plugin enabled in settings that the
 lock does not pin is `plugin.added`, so the first `check` after upgrading fails in a repository
 that already enables plugins, until `review` pins them.
@@ -1131,7 +1132,8 @@ scan of their descriptions.
   hash exactly as the lock's pin of the plugin does. A plugin update that changes a server's
   definition is `plugin.code.changed`, and the server is reported as `not started` (exit 2), so a
   new command never runs in CI, with CI's secrets, before anybody has read it. `init` and `review`,
-  which a person runs, start it.
+  which a person runs, start it. An agreement in `unaudited` never covers a server that was not
+  started: approving it is the answer.
 - **Keyed under the plugin**: `plugin:linear@codex:openai-curated › linear`, with `source.plugin`
   naming the plugin. Drift reads as it does for any server:
 
@@ -1198,12 +1200,16 @@ cannot claim that the drift it found is the only drift there is. Both appear in 
 and `--json` carries the per-server reason.
 
 Unreachable is a failure by default: a server you cannot check is not a server you can
-trust. `--allow-unreachable` downgrades it to a warning for the cases where you have
-decided that is acceptable, and records that decision: `init --allow-unreachable`, or
-accepting the server in `review`, writes it to the lock's `unaudited` list. A server that
-could not be audited and is not on that list, or is reached differently than when it went on,
-is reported as new drift even with the flag, so a pull request cannot add a server that
-refuses the auditor and pass.
+trust. Where you have decided one server is acceptable unaudited (it needs a sign-in CI cannot
+complete, or runs only on developers' machines), record that decision for that server:
+`init --allow-unreachable`, or accepting the server in `review`, writes it to the lock's
+`unaudited` list by how it is reached. A server on that list, reached the same way, is still
+reported as not audited and no longer fails the audit. One that is not on it, or is reached
+differently than when it went on, still fails (exit 2) and is reported as new drift, so a pull
+request cannot add a server that refuses the auditor and pass. A pinned server that does not
+answer is never covered by the list: that is an outage, not a decision. `--allow-unreachable`,
+or `policy.allowUnreachable` in the lock, downgrades every server that could not be audited to a
+warning, on the list or not; one that is not on it is still new drift.
 
 A server whose tool list could not be read in full is a failure too, for the same reason: a
 listing that did not end within 64 pages, or a server that said its tools changed while they were
@@ -1256,7 +1262,13 @@ that does not change.
 **What a reading holds.** `push` reads the project as `check` does and sends each MCP server and
 each plugin it pinned, with its pinned entry. A server it could not reach and a plugin it could not
 pin are sent by name with the reason: for a server, never its stderr; for a plugin, without an
-address's credentials or query. Plugins go in lists of their own, which control
+address's credentials or query. A server that was not audited, configured or brought by a plugin,
+also goes with why (`cause`: it refused this client, refused the credentials, did not answer, or
+was not started until a person approves it) and how it is reached, as `mcp.lock` would record it,
+credentials left out (`transport`). An organization can accept one such server in one project on
+the control plane, which then passes it for as long as it is reached that way and fails for the
+same reason; `push` names each one the control plane accepts, with who accepted it and until when,
+in place of its "not read" line. Plugins go in lists of their own, which control
 plane 0.8.0 or later records. An older control plane drops them unread and still gives its verdict
 on the servers, and `push` adds a note that the plugins were not recorded; a reading of plugins
 alone is refused there as empty, and `push` says why. Both lists are sent, empty when the project
@@ -1309,7 +1321,7 @@ nulladrift:
       aud: nulladrift
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.24.1 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.25.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" push'
 ```
 
@@ -1349,8 +1361,8 @@ package, so the version it compares against is one you can read.
 
 Tool-definition hashing is not novel and it is solved several times over. Measured against nine
 isolated changes across fourteen tools, as of 30 November 2026 (this one run again for 0.24.0 on
-8 December): heldfast, MCPSense and `mcpdrift`
-miss one each; `mcplock`, `toolgate-pin` and a second `mcplock` miss two; RugSnare and
+8 December, and three others read again on 9 December): heldfast, MCPSense and `mcpdrift`
+miss one each; `toolgate-pin` and nkwib's `mcplock` miss two; xuange-hu's `mcplock`, RugSnare and
 `mcp-warden` miss three; Vercel's AI SDK, which ships `fingerprintTools` on the default path,
 misses four; `mcpseal`, `legion-lock` and MCPTrust miss five; MCP Sentinel misses six. This tool
 misses none, and the margin is one field wide.

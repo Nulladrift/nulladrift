@@ -12,6 +12,40 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 Nothing yet.
 
+## [0.25.0] - 2026-12-09
+
+### Changed
+
+- **An agreement in `mcp.lock` to leave one server unaudited is enough on its own.** `check` used to
+  exit 2 for every server it could not audit unless `--allow-unreachable` was also set, agreed to
+  or not, so the only way to pass with one server that needs a sign-in CI cannot complete was the
+  switch that also passes a pinned server that goes down. Now a server listed in `unaudited` with
+  the transport it has today is reported, marked `agreed in mcp.lock` (`agreed: true` in `--json`,
+  a SARIF `note` rather than a `warning`), and does not make the audit incomplete; a plugin that
+  cannot be pinned is the same by where it comes from. A server that is new or reached differently,
+  a pinned server that does not answer, and a plugin's server not started until a person approves
+  it still exit 2. `--allow-unreachable` and `policy.allowUnreachable` still make every one a
+  warning. `review` exits 0 once the agreements it has just written cover what it could not audit,
+  as the next `check` reads them. This is what the README already said in two places.
+- **`push` sends why a server was not audited and how it is reached.** Each entry in `unreachable`
+  and `unreachablePluginServers` now carries `cause` (`auth`, `forbidden`, `unreachable` or
+  `not-started`) and, where it could be read, `transport` as `mcp.lock` would record it,
+  credentials left out. A control plane that accepts one server at a time matches by them; one
+  that does not ignores them. When the control plane names a server it accepts, `push` prints
+  `accepted:` with who accepted it and until when, in place of that server's `not read` line.
+
+### Fixed
+
+- **`docs/comparison.md` reads RugSnare, `mcp-warden` and the xuange-hu `mcplock` again.** Their
+  default branches had moved past the commits their cells described, so every cell of theirs was
+  derived again from source at their default branch on 9 December 2026, with nothing executed. The
+  xuange-hu `mcplock` misses `x-mcp-header`, and did at the commit read on 6 November: it rebuilds
+  each input schema from a fixed list of keys and drops the rest before comparing. It misses three
+  of the nine changes, not the two the page and the README said, and its default gate fails a build
+  on none of them. It also sends static headers to a credentialled server, which the page had
+  marked as missing. `mcp-warden`'s guard now checks a Linux Python zipapp against a digest it is
+  given before starting it. RugSnare's cells are unchanged. The README is what npm shows, so the
+  next release is the one that corrects it there.
 ## [0.24.1] - 2026-12-08
 
 ### Fixed

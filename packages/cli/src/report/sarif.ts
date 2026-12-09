@@ -242,7 +242,9 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
           id: UNREAD_RULE,
           name: "ServerSurfaceUnread",
           shortDescription: { text: "A server's surface could not be read" },
-          fullDescription: { text: "The server did not answer, refused the audit, or its configuration could not be used, so its surface was not compared. The audit did not finish, which fails it unless --allow-unreachable makes that a warning." },
+          fullDescription: {
+            text: "The server did not answer, refused the audit, or its configuration could not be used, so its surface was not compared. The audit did not finish, which fails it unless mcp.lock agrees to leave the server unaudited as it is reached now, or --allow-unreachable makes every one a warning.",
+          },
           defaultConfiguration: { level: "warning" as const },
         }]
       : []),
@@ -362,8 +364,11 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
           })),
           ...unread.map<SarifResult>((failure) => ({
             ruleId: UNREAD_RULE,
-            level: "warning",
-            message: { text: `${failure.server}: could not be read (${failure.notStarted ? "not started" : AUDIT_FAILURE_LABEL[failure.kind]}). ${failure.reason}` },
+            // One mcp.lock agrees to leave unaudited is still not audited, and is a note rather than a warning.
+            level: failure.agreed === true ? "note" : "warning",
+            message: {
+              text: `${failure.server}: could not be read (${failure.notStarted ? "not started" : AUDIT_FAILURE_LABEL[failure.kind]})${failure.agreed === true ? ", left unaudited by agreement in mcp.lock" : ""}. ${failure.reason}`,
+            },
             locations: at(failure.server, failure.server),
             partialFingerprints: { "mcpAuditChange/v1": `${failure.server}/unread` },
           })),

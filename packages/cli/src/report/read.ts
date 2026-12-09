@@ -52,7 +52,15 @@ const reportSchema = z
       }),
     ),
     unreachable: z.array(
-      z.object({ server: text, reason: text, kind: z.enum(["auth", "forbidden", "unreachable"]), subject: z.literal("plugin").optional(), notStarted: z.literal(true).optional() }),
+      z.object({
+        server: text,
+        reason: text,
+        kind: z.enum(["auth", "forbidden", "unreachable"]),
+        subject: z.literal("plugin").optional(),
+        notStarted: z.literal(true).optional(),
+        // Absent from a report written before an agreement in mcp.lock was enough on its own.
+        agreed: z.literal(true).optional(),
+      }),
     ),
     steering: z.array(z.object({ server: text, signals: z.array(signal) })),
     violations: z.array(z.object({ server: text, tool: text, kind: z.enum(CAPABILITY_KINDS), severity: z.enum(CAPABILITY_SEVERITIES), evidence: text })),

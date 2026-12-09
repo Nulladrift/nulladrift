@@ -329,8 +329,8 @@ describe("a Devin plugin end to end", () => {
       const lock = await readLockfile(join(root, "mcp.lock"));
       expect(lock.unaudited?.["plugin:bugzilla@devin:account-upload"]).toEqual({ plugin: { marketplace: { source: "settings" }, origin: { source: "account-upload" } } });
       expect((await captured(() => runCheck(lenient))).result).toBe(EXIT_CLEAN);
-      // Without the flag, a plugin left unpinned is still an unfinished audit.
-      expect((await captured(() => runCheck(options()))).result).toBe(EXIT_INCOMPLETE);
+      // Without the flag too: agreed to by where it comes from, which is enough on its own.
+      expect((await captured(() => runCheck(options()))).result).toBe(EXIT_CLEAN);
     },
     TIMEOUT * 3,
   );

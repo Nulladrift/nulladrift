@@ -7,7 +7,7 @@
  */
 import { createInterface } from "node:readline/promises";
 import { steeringSignals, surfaceCapabilities, surfaceText } from "@nulladrift/core";
-import { agreeable, captureAll, compareWithLock, describeLaunch, pluginSteering, type CaptureResult, unrecordedLaunch } from "../audit";
+import { agreeable, captureAll, compareWithLock, describeLaunch, pluginSteering, type CaptureResult, unagreedFailures, unrecordedLaunch } from "../audit";
 import type { Change } from "../diff/types";
 import { newReaderNotice, readLockfile, writeLockfile, writtenReader } from "../lock/io";
 import type { Lockfile } from "../lock/types";
@@ -119,7 +119,7 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
   const unrecorded = unrecordedLaunch(committed, result);
   if (changes.length === 0 && unrecorded.length === 0) {
     process.stdout.write(`${green(`✓ nothing to review; ${options.lockPath} is up to date`)}\n`);
-    return (result.unreachable.length > 0 && !options.allowUnreachable) || (result.partial.length > 0 && !options.allowPartial) ? EXIT_INCOMPLETE : EXIT_CLEAN;
+    return (unagreedFailures(committed, result).length > 0 && !options.allowUnreachable) || (result.partial.length > 0 && !options.allowPartial) ? EXIT_INCOMPLETE : EXIT_CLEAN;
   }
 
   const grouped = new Map<string, Change[]>();
@@ -266,7 +266,8 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
   }
   if (declined > 0) process.stdout.write(`${yellow(`${declined} server(s) left unaccepted; \`check\` will still fail on them.`)}\n`);
 
-  if (result.unreachable.length > 0 && !options.allowUnreachable) return EXIT_INCOMPLETE;
+  // Against the lock as written now: a server accepted here is agreed to, as `check` will read it.
+  if (unagreedFailures(next, result).length > 0 && !options.allowUnreachable) return EXIT_INCOMPLETE;
   if (result.partial.length > 0 && !options.allowPartial) return EXIT_INCOMPLETE;
   return declined > 0 ? EXIT_DRIFT : EXIT_CLEAN;
 }

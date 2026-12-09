@@ -4,7 +4,7 @@ import { lockLinesOf, renderCodeQualityReport } from "../report/code-quality";
 import { renderJunitReport } from "../report/junit";
 import { capabilityViolations, newSteering } from "@nulladrift/core";
 import { dim, visibleControls, yellow } from "../lib/ui";
-import { captureAll, compareWithLock, pluginSteering, unrecordedLaunch } from "../audit";
+import { agreedFailure, captureAll, compareWithLock, pluginSteering, unrecordedLaunch } from "../audit";
 import { scanInstructionFiles } from "../instructions/scan";
 import { scanOutsideSources } from "../outside/scan";
 import { mcpServers, plugins } from "../lock/types";
@@ -49,6 +49,12 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
   const changes = compareWithLock(committed, result);
   const allowUnreachable = options.allowUnreachable || committed.policy?.allowUnreachable === true;
   const allowPartial = options.allowPartial === true || committed.policy?.allowPartial === true;
+  /*
+   * Each failure the lock agrees to leave unaudited, as it is reached now, is marked so. Still
+   * reported, since it was not audited, and no longer an unfinished audit: the agreement is enough on
+   * its own. `--allow-unreachable` still waves every failure through, agreed to or not.
+   */
+  const unreachable = result.unreachable.map((failure) => (agreedFailure(committed, result, failure) ? { ...failure, agreed: true as const } : failure));
 
   const report: AuditReport = {
     changes,
@@ -63,7 +69,7 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
      * processes has to fail on the day it is added, not on the next day a server happens to move.
      */
     violations: capabilityViolations(result.lock, committed.policy?.deniedCapabilities),
-    unreachable: result.unreachable,
+    unreachable,
     // Reported beside the verdict and never part of it; see `AuditReport.unverified`.
     unverified: result.unverified,
     unverifiedReasons: result.unverifiedReasons,
@@ -108,7 +114,7 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
        * A surface only partly read is neither drift nor clean: the audit did not finish, which is
        * what an unreachable server already means, for the same reason.
        */
-      incompleteCount: (allowUnreachable ? 0 : result.unreachable.length) + (allowPartial ? 0 : result.partial.length),
+      incompleteCount: (allowUnreachable ? 0 : unreachable.filter((failure) => failure.agreed !== true).length) + (allowPartial ? 0 : result.partial.length),
     }),
   };
 }
