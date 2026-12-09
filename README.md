@@ -1349,8 +1349,8 @@ package, so the version it compares against is one you can read.
 
 Tool-definition hashing is not novel and it is solved several times over. Measured against nine
 isolated changes across fourteen tools, as of 30 November 2026 (this one run again for 0.24.0 on
-8 December): heldfast, MCPSense and `mcpdrift`
-miss one each; `mcplock`, `toolgate-pin` and a second `mcplock` miss two; RugSnare and
+8 December, and three others read again on 9 December): heldfast, MCPSense and `mcpdrift`
+miss one each; `toolgate-pin` and nkwib's `mcplock` miss two; xuange-hu's `mcplock`, RugSnare and
 `mcp-warden` miss three; Vercel's AI SDK, which ships `fingerprintTools` on the default path,
 misses four; `mcpseal`, `legion-lock` and MCPTrust miss five; MCP Sentinel misses six. This tool
 misses none, and the margin is one field wide.
