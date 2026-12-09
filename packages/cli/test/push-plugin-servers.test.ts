@@ -38,7 +38,7 @@ interface Reading {
   unreachable: unknown[];
   plugins: Array<{ name: string }>;
   pluginServers: Array<{ name: string; sourceFile: string; surface: { source: { plugin?: string }; transport: Record<string, unknown> } }>;
-  unreachablePluginServers: Array<{ server: string; reason: string }>;
+  unreachablePluginServers: Array<{ server: string; reason: string; cause?: string; file?: true }>;
   pluginCodeServers: Array<{ server: string; reason: string }>;
 }
 interface PinsAsked {
@@ -302,6 +302,17 @@ describe("push and the servers plugins bring", () => {
       expect(readings[0]!.pluginServers).toEqual([]);
       expect(readings[0]!.unreachablePluginServers).toEqual([]);
       expect(readings[0]!.pluginCodeServers).toEqual([{ server: `${KEY} › bundled`, reason: expect.stringContaining("runs code from the plugin") }]);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "sends a file of definitions it could not read as a file, so the control plane can tell it from a server",
+    async () => {
+      await marketplace(null, { ".mcp.json": "{ not json" });
+      await push();
+      expect(readings[0]!.pluginServers).toEqual([]);
+      expect(readings[0]!.unreachablePluginServers).toEqual([{ server: `${KEY} › .mcp.json`, reason: expect.stringContaining("not valid JSON"), cause: "unreachable", file: true }]);
     },
     TIMEOUT,
   );

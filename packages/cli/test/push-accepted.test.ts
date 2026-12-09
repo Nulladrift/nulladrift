@@ -4,11 +4,11 @@
  * reason. What the control plane answers it accepts is said by name, with who and until when, in
  * place of the "not read" line; anything it does not name is said as before.
  */
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { runPush } from "../src/commands/push";
@@ -55,11 +55,15 @@ afterEach(async () => {
 /** Needs a value only an editor can supply, so it is never run: not audited, with its transport as written. */
 const gh = (args: string[]) => ({ command: "npx", args, env: { GH_TOKEN: "${input:ghToken}" } });
 
-/** Push a project with one real server beside `others`, outside any CI, and return what it printed and sent. */
-async function pushed(others: Record<string, unknown>): Promise<{ code: number; stderr: string; body: Record<string, unknown> }> {
+/** Push a project with one real server beside `others`, and any more `files`, outside any CI, and return what it printed and sent. */
+async function pushed(others: Record<string, unknown>, files: Record<string, string> = {}): Promise<{ code: number; stderr: string; body: Record<string, unknown> }> {
   const root = await mkdtemp(join(tmpdir(), "nulladrift-push-accepted-"));
   dirs.push(root);
   await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { wire: { command: process.execPath, args: [SERVER] }, ...others } }), "utf8");
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), text, "utf8");
+  }
   const saved = { home: process.env["HOME"], actions: process.env["GITHUB_ACTIONS"], token: process.env["NULLADRIFT_ID_TOKEN"] };
   process.env["HOME"] = join(root, "home");
   delete process.env["GITHUB_ACTIONS"];
@@ -140,6 +144,33 @@ describe("a server push could not audit", () => {
       const { stderr } = await pushed({ gh: gh(["-y", "@acme/gh-mcp@1.2.0"]) });
       expect(stderr).toContain("not read: gh could not be reached");
       expect(stderr).not.toContain("accepted:");
+    },
+    60_000,
+  );
+});
+
+/*
+ * A config file that could not be read is named by its path, with no transport, as a server whose
+ * transport could not be read is: a control plane had no way to tell them apart, and under its own
+ * `allowUnreachable` failed the file that `check --allow-unreachable` lets warn. It says so now.
+ */
+describe("a config file push could not read", () => {
+  it(
+    "is sent as a file, and a server that is not audited is not",
+    async () => {
+      answer = answerWith(2);
+      const { body, stderr } = await pushed({ gh: gh(["-y", "@acme/gh-mcp@1.2.0"]) }, { ".cursor/mcp.json": "{ not json" });
+      const unreachable = body["unreachable"] as Array<Record<string, unknown>>;
+      expect(unreachable.find((entry) => entry["server"] === ".cursor/mcp.json")).toEqual({
+        server: ".cursor/mcp.json",
+        reason: expect.stringMatching(/not valid JSON/),
+        cause: "unreachable",
+        file: true,
+      });
+      expect(unreachable.find((entry) => entry["server"] === "gh")).not.toHaveProperty("file");
+      // And said as a file: "could not be reached" is about a server.
+      expect(stderr).toContain("not read: gh could not be reached, so it was not audited.");
+      expect(stderr).toContain("not read: .cursor/mcp.json could not be read, so no server in it was audited.");
     },
     60_000,
   );

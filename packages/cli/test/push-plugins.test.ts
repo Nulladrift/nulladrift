@@ -36,7 +36,7 @@ interface SentBody {
   servers: Array<{ name: string }>;
   unreachable: Array<{ server: string; reason: string }>;
   plugins?: Array<{ name: string; client: string; sourceFile: string; digest: string; surface: unknown }>;
-  unreachablePlugins?: Array<{ plugin: string; reason: string }>;
+  unreachablePlugins?: Array<{ plugin: string; reason: string; file?: true }>;
 }
 
 let server: Server;
@@ -222,8 +222,10 @@ describe("push with plugins", () => {
       expect(run.result).toBe(EXIT_CLEAN);
       const body = sent();
       expect(body.unreachable).toEqual([]);
-      // A file that names no plugin it can be read as is reported by its path, as `check` reports it.
-      expect(body.unreachablePlugins).toEqual([{ plugin: ".devin/config.json", reason: 'requiredPlugins[0] has a url source whose url "ftp://example.com/[redacted]/tools" is not a git URL' }]);
+      // A file that names no plugin it can be read as is reported by its path, as `check` reports it, and said to be a file.
+      expect(body.unreachablePlugins).toEqual([
+        { plugin: ".devin/config.json", reason: 'requiredPlugins[0] has a url source whose url "ftp://example.com/[redacted]/tools" is not a git URL', file: true },
+      ]);
       for (const secret of ["hunter2", "querysecret", "frag", token]) expect(received[0]!.body).not.toContain(secret);
     },
     TIMEOUT,

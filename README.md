@@ -1374,7 +1374,11 @@ was not started until a person approves it) and how it is reached, as `mcp.lock`
 credentials left out (`transport`). An organization can accept one such server in one project on
 the control plane, which then passes it for as long as it is reached that way and fails for the
 same reason; `push` names each one the control plane accepts, with who accepted it and until when,
-in place of its "not read" line. Plugins go in lists of their own, which control
+in place of its "not read" line. A file that could not be read (a config file, a settings file read
+for plugins, a plugin's file of definitions) is sent by its path with `file: true`, so the control
+plane can tell it from a server and treat it as `check --allow-unreachable` does: a warning under
+the organization's switch for servers that cannot be reached, and an unfinished audit without it.
+A control plane that predates the field drops it. Plugins go in lists of their own, which control
 plane 0.8.0 or later records. An older control plane drops them unread and still gives its verdict
 on the servers, and `push` adds a note that the plugins were not recorded; a reading of plugins
 alone is refused there as empty, and `push` says why. Both lists are sent, empty when the project

@@ -419,9 +419,14 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
   /*
    * Named by its key, which can be 300 characters already, by `<key> › <manifest>` for a Devin entry
    * a manifest names, or by a settings file's path. A label here, not a key, so one past the control
-   * plane's limit is cut to fit rather than costing the whole reading a 400.
+   * plane's limit is cut to fit rather than costing the whole reading a 400. A settings file says so
+   * (`file`), as a config file does in `unreachable`.
    */
-  const unreachablePlugins = pluginFailures.map((failure) => ({ plugin: cutLabel(failure.server, MAX_PLUGIN_KEY), reason: sentPluginReason(failure.reason) }));
+  const unreachablePlugins = pluginFailures.map((failure) => ({
+    plugin: cutLabel(failure.server, MAX_PLUGIN_KEY),
+    reason: sentPluginReason(failure.reason),
+    ...(failure.file ? { file: true } : {}),
+  }));
   /*
    * The servers plugins bring, in three lists of their own: the audited ones shaped as servers, by
    * their lock key with `source.plugin` in the surface; the ones not audited, with why, never the
@@ -448,6 +453,7 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
       reason: sentPluginReason(failure.reason.split("\n  server stderr:")[0] ?? failure.reason),
       cause: causeOf(failure),
       ...(transport ? { transport } : {}),
+      ...(failure.file ? { file: true } : {}),
     };
   });
   const pluginCodeServers = result.pluginCodeServers.map((entry) => ({ server: cutLabel(entry.server, MAX_PLUGIN_SERVER_KEY), reason: sentPluginReason(entry.reason) }));
@@ -554,6 +560,13 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
         reason: sentReason(failure.reason.split("\n  server stderr:")[0] ?? failure.reason),
         cause: causeOf(failure),
         ...(transport ? { transport } : {}),
+        /*
+         * A config file that could not be read, named by its path: without this a control plane
+         * cannot tell it from a server whose transport could not be read or sent, and under its own
+         * `allowUnreachable` it failed one that `check --allow-unreachable` lets warn. An older
+         * control plane drops the field unread and treats the file as it always has.
+         */
+        ...(failure.file ? { file: true } : {}),
       };
     }),
     plugins,
@@ -701,13 +714,22 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
       `${yellow("accepted:")} ${visibleControls(failure.server)} was not audited (${failure.notStarted ? "not started" : AUDIT_FAILURE_LABEL[failure.kind]}), which the control plane accepts${by}${until}.\n`,
     );
   }
-  const unacceptedServers = serverFailures.filter((failure) => !accepted.has(sentServer(failure)));
+  // A config file that could not be read is said as one: "could not be reached" is about a server.
+  const unacceptedServers = serverFailures.filter((failure) => !accepted.has(sentServer(failure)) && failure.file !== true);
+  const unreadFiles = serverFailures.filter((failure) => failure.file === true);
   const unacceptedPluginServers = pluginServerFailures.filter((failure) => !accepted.has(sentPluginServer(failure)));
   if (unacceptedServers.length > 0) {
     process.stderr.write(
       `${yellow("not read:")} ${unacceptedServers.map((failure) => visibleControls(failure.server)).join(", ")} could not be reached, so ${
         unacceptedServers.length === 1 ? "it was" : "they were"
       } not audited. Whether that fails the build is the control plane's policy.\n`,
+    );
+  }
+  if (unreadFiles.length > 0) {
+    process.stderr.write(
+      `${yellow("not read:")} ${unreadFiles.map((failure) => visibleControls(failure.server)).join(", ")} could not be read, so no server in ${
+        unreadFiles.length === 1 ? "it" : "them"
+      } was audited. Whether that fails the build is the control plane's policy.\n`,
     );
   }
   if (unacceptedPluginServers.length > 0) {
