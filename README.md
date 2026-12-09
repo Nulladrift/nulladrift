@@ -172,6 +172,18 @@ does not know `"antigravity"` yet keeps such a server as `generic`, with the fil
 JetBrains AI Assistant keeps its servers in IDE settings, with no file to read. For any other
 client, name its JSON file with `--config <file>`.
 
+A file in the project is found the way a client on macOS or Windows finds it, where the filesystem
+ignores case: `.Cursor/mcp.json` is the file Cursor opens there, so it is read, and named as it is
+committed, on every filesystem, Linux CI's included. Two names for one file that differ only in
+case cannot both be checked out on macOS or Windows, and which one a checkout keeps is not the
+repository's to say, so neither is read and the audit is incomplete (exit 2) until one is gone. The
+same holds for the plugin settings below, Codex's and Devin's files, the agent and skill folders, and
+a local plugin's path. A config file in the project, and `mcp.lock`, is read only if it is a regular
+file (a config file of at most 1 MB), and a symbolic link only while it stays in the project: one
+that leads out is reported and not read. A file named with `--config`, or a lock with `--lock`, is
+read where it is. When a JSON file does not parse, the reason gives a line and column and never
+quotes the file.
+
 Antigravity's CLI, IDE and desktop app all read its two files, and its CLI takes comments and
 trailing commas in them; a remote server's address is `serverUrl` (or `url`), always Streamable
 HTTP. Antigravity is where Google moved Gemini CLI's consumer users: on 18 June 2026 Gemini CLI
@@ -1153,11 +1165,19 @@ repository. The digest covers `files` only, so a commit that moves while every f
 same is not drift. A git source is fetched shallow into a scratch repository and read blob by blob,
 never checked out: no hook runs, no submodule is fetched (one is pinned by the commit it points
 at, and reported), no LFS content is downloaded, and a symbolic link is hashed as the text of its
-target and never followed. npm sources are the registry's tarball for an exact version, checked
-against its `dist.integrity`; archives are checked against the `sha256` their entry gives. Text is
-hashed with CRLF read as LF. A token for a private repository comes from `GITHUB_TOKEN` or
-`GH_TOKEN` (github.com) or `GITLAB_TOKEN` (gitlab.com) and is sent only to that host; your own git
-credential helpers and SSH keys work as well. Nothing about a credential is written to the lock.
+target and never followed. An npm source is the registry's tarball for the version its entry
+names, checked against its `dist.integrity`; a dist-tag, or no version at all (npm's `latest`), is
+pinned at the version the tag points to when the lock is written, so a release under the tag is a
+change at the next `check`, until `review` takes it. Name an exact version to keep a plugin where
+it is. A tarball is read only as npm and Claude Code both read it: one with an entry they could
+take differently (an unusual header, name or kind of entry, links included) is not pinned, and the
+reason names the entry. Archives are checked against the `sha256` their entry gives. An npm
+tarball's `integrity`, or an archive's `sha256`, that is not the one pinned while every file
+hashes the same is `plugin.source.changed`. A git remote that answers with a redirect is not
+fetched: give the address it redirects to. Text is hashed with CRLF read as LF. A token for a
+private repository comes from `GITHUB_TOKEN` or `GH_TOKEN` (github.com) or `GITLAB_TOKEN`
+(gitlab.com) and is sent only to that host; your own git credential helpers and SSH keys work as
+well. Nothing about a credential is written to the lock.
 
 **How drift reads.** Each change names the file:
 
@@ -1170,7 +1190,7 @@ credential helpers and SSH keys work as well. Nothing about a credential is writ
 | --- | --- | --- |
 | `plugin.added` | medium | Enabled in settings, not in the lock |
 | `plugin.removed` | low | In the lock, no longer enabled |
-| `plugin.source.changed` | high | The marketplace or the plugin's source points somewhere else |
+| `plugin.source.changed` | high | The marketplace or the plugin's source points somewhere else, or its npm tarball or archive is not the one pinned though every file hashes the same |
 | `plugin.context.changed` | high | A file that reaches the model was added or changed: a skill, command, agent or output style |
 | `plugin.code.changed` | high | A file that runs or decides what runs was added or changed: a hook, an MCP or LSP definition, a manifest, the marketplace entry, and anywhere in the plugin a file whose name says it runs or decides what is installed (`.js`, `.py`, `.sh`, `.wasm`, `package.json`, `requirements.txt`, a `Dockerfile`), such as the code a plugin's own MCP server runs |
 | `plugin.file.changed` | low | Any other file was added or changed, or any file was removed |
@@ -1247,11 +1267,14 @@ scan of their descriptions.
   compressed.
 - **Not at a loopback, link-local or metadata address.** A plugin's server is at an address a third
   party chose, so it is held to the rules a plugin's own download is: `localhost`, `127.0.0.1`,
-  `169.254.169.254`, `metadata.google.internal`, `[::ffff:a9fe:a9fe]` and the like are refused as
-  written, and a name is refused when the connection's own lookup resolves it to one, so a name
-  cannot resolve one way for the check and another for the connection. Such a server is not
-  connected to, and is not audited (exit 2) until it is agreed to in `unaudited` by how it is
-  reached. A server your own config defines is not held to this: you chose its address.
+  `169.254.169.254`, `metadata.google.internal`, `[fd20:ce::254]`, `168.63.129.16` and the like
+  are refused as written, an IPv6 address that carries an IPv4 one (`[::ffff:a9fe:a9fe]`, NAT64,
+  6to4) as the IPv4 address it carries, and a name is refused when the connection's own lookup
+  resolves it to one, so a name cannot resolve one way for the check and another for the
+  connection. Such a server is not connected to, and is not audited (exit 2) until it is agreed to
+  in `unaudited` by how it is reached. A server your own config defines is not held to this: you
+  chose its address. Private ranges (`10.0.0.0/8`, `192.168.0.0/16`, `fc00::/7`) are not refused,
+  as Claude Code does not refuse them; on a self-hosted runner, keep what they reach off its network.
 - **`check` starts one only as a person approved it**: pinned in `mcp.lock`, or agreed to in
   `unaudited` as it is reached, from plugin files that hash exactly as the lock's pin of the plugin
   does. A plugin update that changes a server's definition is `plugin.code.changed`, and the server
