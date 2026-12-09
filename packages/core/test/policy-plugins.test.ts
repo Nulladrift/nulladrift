@@ -10,6 +10,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CODEX_REFUSE_UNLISTED,
+  CODEX_REFUSE_UNLISTED_PLUGIN,
   compareCodexRequirements,
   comparePolicy,
   generatePolicies,
@@ -417,9 +418,52 @@ mcp_servers = {}
 
 [marketplaces]
 restrict_to_allowed_sources = true
+
+[plugins."${CODEX_REFUSE_UNLISTED_PLUGIN}"]
+mcp_servers = {}
 `);
     // Parsed, the old file has no table, which the comparison has always called an allowlist of nothing at all.
     expect(compareCodexRequirements({}, {}).problems).toEqual(["`mcp_servers` is not set, so Codex allows every MCP server"]);
     expect(hasDrift(compareCodexRequirements({ mcp_servers: {}, marketplaces: { restrict_to_allowed_sources: true } }, { mcp_servers: {}, marketplaces: { restrict_to_allowed_sources: true } }))).toBe(false);
+  });
+});
+
+describe("Codex with no Codex plugin approved (fixed: up to 0.25.0, every plugin's servers started)", () => {
+  /*
+   * Codex filters a plugin's servers only by the plugin tables, and only once one of them has
+   * `mcp_servers` (`filter_plugin_mcp_servers_by_requirements`); the top-level list never applies
+   * to them, and an empty one disables them only while it stays empty. So with configured servers
+   * approved and no Codex plugin, a bundled plugin or one installed from the workspace, which the
+   * marketplace rules do not cover, started every server it brings.
+   */
+  const input = policyInputFromLock(approved());
+
+  it("now gives a plugin that does not exist an empty table, which turns Codex's filter on for every plugin", () => {
+    const toml = codex(generatePolicies(input, ["codex"]).files);
+    expect(toml).toContain('[mcp_servers."filesystem".identity]');
+    expect(toml.endsWith(`[plugins."${CODEX_REFUSE_UNLISTED_PLUGIN}"]\nmcp_servers = {}\n`)).toBe(true);
+    // The Claude Code plugin approved beside it is not Codex's, so it adds no table of its own.
+    expect(toml.match(/^\[plugins\./gm)).toHaveLength(1);
+  });
+
+  it("writes it with nothing approved too, so another requirements layer that adds servers leaves plugin servers off", () => {
+    expect(codex(generatePolicies(policyInputFromLock(lock({})), ["codex"]).files)).toContain(`[plugins."${CODEX_REFUSE_UNLISTED_PLUGIN}"]\nmcp_servers = {}\n`);
+  });
+
+  it("is not written once an approved Codex plugin has a table, which already turns the filter on", () => {
+    const toml = codex(generatePolicies(policyInputFromLock(withSubjects({ [LINEAR]: plugin({ source: "github", repo: "openai/plugins", builtIn: true }) })), ["codex"]).files);
+    expect(toml).toContain('[plugins."linear@openai-curated"]\nmcp_servers = {}\n');
+    expect(toml).not.toContain(CODEX_REFUSE_UNLISTED_PLUGIN);
+  });
+
+  it("reports a file deployed without it as leaving every plugin's servers on", () => {
+    const expected = {
+      mcp_servers: { filesystem: { identity: { command: { executable: "npx", args: [{ match: "exact", value: "-y" }, { match: "exact", value: "fs-server@1.0.0" }] } } } },
+      marketplaces: { restrict_to_allowed_sources: true },
+      plugins: { [CODEX_REFUSE_UNLISTED_PLUGIN]: { mcp_servers: {} } },
+    };
+    const before = { mcp_servers: expected.mcp_servers, marketplaces: expected.marketplaces };
+    expect(compareCodexRequirements(expected, before).problems).toEqual(["no plugin lists `mcp_servers`, so Codex allows every server every plugin brings"]);
+    expect(hasDrift(compareCodexRequirements(expected, expected))).toBe(false);
   });
 });

@@ -15,7 +15,8 @@ import { PLUGIN_FILES } from "../plugins/capture";
 import { EXIT_CLEAN, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, elideMiddle, green, red, truncate, yellow, visibleControls, visibleLines } from "../lib/ui";
 import { maybeOfferTelemetry } from "./telemetry";
-import { codeReadLines } from "../report/plugin-code";
+import { codeReadLines, sandboxLines } from "../report/plugin-code";
+import { sandboxSetting } from "../plugins/measure";
 import type { CommonOptions } from "./options";
 
 export interface InitOptions extends CommonOptions {
@@ -96,6 +97,8 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
     userConfigs: options.userConfigs,
     // A person is running this, and is about to approve what it pins: every plugin's servers start.
     pluginServers: "all",
+    // And those that run their plugin's own code, in a sandbox, with a person at the terminal.
+    sandbox: sandboxSetting(options),
   });
 
   const allNames = Object.keys(result.lock.subjects);
@@ -164,7 +167,9 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
       `${entry?.resourceTemplates?.length ?? 0} templates`,
       `${entry?.prompts?.length ?? 0} prompts`,
     ].join(", ");
-    lines.push(`  ${green("✓")} ${bold(visibleControls(name))}  ${dim(counts)}`);
+    // Started in a sandbox and listing nothing is not an audit of what it offers: said so, and not ticked.
+    const listedNothing = entry?.sandbox !== undefined && (entry.tools?.length ?? 0) === 0;
+    lines.push(`  ${listedNothing ? yellow("◦") : green("✓")} ${bold(visibleControls(name))}  ${dim(listedNothing ? "listed no tools in a sandbox" : counts)}`);
     const deprecated = entry?.transport.type === "sse" ? " · HTTP+SSE transport is deprecated in the spec" : "";
     lines.push(`      ${dim(visibleControls(`${entry?.protocol.era}/${entry?.protocol.version} · from ${entry?.source.file}${deprecated}`))}`);
     const redacted = entry ? countRedacted(entry.transport as { args?: string[]; url?: string }) : 0;
@@ -229,10 +234,17 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
   for (const name of pluginNames) {
     const entry = result.lock.subjects[name];
     if (isPlugin(entry)) lines.push(...describePluginPin(name, entry, result.pluginSignals[name] ?? {}, result.pluginGaps[name] ?? []));
-    for (const server of names.filter((candidate) => result.lock.subjects[candidate]?.source.plugin === name)) lines.push(...serverLines(server));
-    for (const code of result.pluginCodeServers.filter((candidate) => pluginOfServerKey(candidate.server) === name)) {
+    const codeServers = new Map(result.pluginCodeServers.filter((candidate) => pluginOfServerKey(candidate.server) === name).map((code) => [code.server, code]));
+    for (const server of names.filter((candidate) => result.lock.subjects[candidate]?.source.plugin === name)) {
+      lines.push(...serverLines(server));
+      // One whose tools were read in a sandbox: how its code was read as text too, and how it was started.
+      const code = codeServers.get(server);
+      if (code !== undefined) for (const line of [...codeReadLines(code), ...sandboxLines(code)]) lines.push(`      ${dim(visibleLines(line, "      "))}`);
+    }
+    for (const code of codeServers.values()) {
+      if (Object.hasOwn(result.lock.subjects, code.server)) continue;
       lines.push(`  ${dim("◦")} ${bold(visibleControls(code.server))}  ${dim("not started")}`, `      ${dim(visibleLines(code.reason, "      "))}`);
-      for (const line of codeReadLines(code)) lines.push(`      ${dim(visibleLines(line, "      "))}`);
+      for (const line of [...codeReadLines(code), ...sandboxLines(code)]) lines.push(`      ${dim(visibleLines(line, "      "))}`);
     }
   }
   // Named, and not installed by its client: nothing to pin, and said so, so nobody thinks it was.

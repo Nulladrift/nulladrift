@@ -57,7 +57,7 @@ export type {
   PolicySource,
   PolicySubjectKind,
 } from "./policy/model";
-export { CODEX_REFUSE_UNLISTED, compareCodexRequirements, comparePolicy, generatePolicies, hasDrift, policyDigest } from "./policy/formats";
+export { CODEX_REFUSE_UNLISTED, CODEX_REFUSE_UNLISTED_PLUGIN, compareCodexRequirements, comparePolicy, generatePolicies, hasDrift, policyDigest } from "./policy/formats";
 export { PLUGIN_SERVER_UNWRAPPABLE, wrappedCommand, wrapperProblem, wrapPolicyInput } from "./policy/wrap";
 export type { Wrapper } from "./policy/wrap";
 export type { PolicyDrift, PolicyFile, PolicyOutput } from "./policy/formats";

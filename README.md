@@ -14,8 +14,9 @@ silent package release becomes a pull request somebody reviews.
 
 What `check` pins, and fails on when it changes:
 
-- **The MCP servers your configs define**, read from fourteen clients' config files (the table
-  under [30 seconds](#30-seconds)).
+- **The MCP servers your configs define**, read from fifteen clients' config and agent files, and
+  the servers a Codex skill in the repository asks Codex to install (the table under
+  [30 seconds](#30-seconds)).
 - **The plugins your project's settings enable from outside the repository**, for Claude Code,
   Copilot, Codex and Devin, by the hash of every file in each.
 - **The MCP servers those plugins bring**, started and pinned as configured servers are.
@@ -137,18 +138,20 @@ servers, often with their keys and home paths, and the lock is the project's and
 | Windsurf | | `~/.codeium/windsurf/mcp_config.json` |
 | Copilot CLI | | `~/.copilot/mcp-config.json` |
 | Zed | `.zed/settings.json` | `~/.config/zed/settings.json`; `%APPDATA%\Zed\settings.json` on Windows |
-| Codex | `.codex/config.toml` | `~/.codex/config.toml`, or under `CODEX_HOME` |
+| Codex | `.codex/config.toml`; the MCP servers a skill's `agents/openai.yaml` asks for, in `.agents/skills/` and `.codex/skills/` | `~/.codex/config.toml`, or under `CODEX_HOME` |
 | Gemini CLI | `.gemini/settings.json` | `~/.gemini/settings.json` |
+| Antigravity | `.agents/mcp_config.json`, and the same file in `.agent/`, `_agents/` or `_agent/` | `~/.gemini/config/mcp_config.json` |
 | Roo Code | `.roo/mcp.json` | `mcp_settings.json` in VS Code's storage for the extension |
-| Kiro | `.kiro/settings/mcp.json` | `~/.kiro/settings/mcp.json` |
-| Amazon Q Developer | `.amazonq/mcp.json` | `~/.aws/amazonq/mcp.json` |
+| Kiro | `.kiro/settings/mcp.json`; `mcpServers` in each agent file in `.kiro/agents/`, JSON or Markdown | `~/.kiro/settings/mcp.json`; agent files in `~/.kiro/agents/` |
+| Amazon Q Developer | `.amazonq/mcp.json`; `mcpServers` in each agent file in `.amazonq/cli-agents/` | `~/.aws/amazonq/mcp.json`; agent files in `~/.aws/amazonq/cli-agents/` |
 | Cline | | `~/.cline/data/settings/cline_mcp_settings.json` |
 | Devin | `.devin/mcp_config.json`; `mcpServers` in `.devin/config.json` | `.devin/mcp_config.local.json` (gitignored); `~/.config/devin/mcp_config.json`, `%APPDATA%\devin\` on Windows; `mcpServers` in the `config.json` and `config.local.json` beside them |
 
 Each file is read the way its client reads it: in its own syntax (comments where the client
 accepts them, TOML for Codex), with its own entry shape, and with `${VAR}` filled only where that
-client fills it. Zed, Codex and Amazon Q fill none, so a `${VAR}` in their files is passed to the
-server as text, as they pass it. Devin's files are read for the Devin CLI and for the Devin agent
+client fills it. Zed, Codex, Amazon Q and Antigravity fill none, so a `${VAR}` in their files is
+passed to the server as text, as they pass it (Antigravity documents no placeholder outside a
+plugin's own servers). Devin's files are read for the Devin CLI and for the Devin agent
 in Devin Desktop, which share them: `mcp_config.json` since Devin v3000.3, and `mcpServers` in
 `config.json` before it. Devin fills `${env:VAR}`; a `${file:/path}` would put a file's contents
 in the config, and its server is reported as not audited rather than read from a file the config
@@ -156,12 +159,46 @@ names. A project with both of Devin's files runs the servers of both, and a name
 differently is a conflict, as it is between any two files. In Windsurf's
 `~/.codeium/windsurf/mcp_config.json` a remote server's address is `serverUrl`, as Windsurf
 writes it, or `url`; a server that sets the two to different addresses is reported as not
-audited. Each server is recorded in `mcp.lock`, and sent by `push`,
-under its client's own name (`"client": "zed"`, `"codex"`, `"gemini-cli"`, `"roo-code"`, `"kiro"`,
-`"amazon-q"`, `"cline"`, `"devin"`). CLI 0.21.0 and control plane 0.7.0 and later accept them;
-CLI 0.20.1, the GitHub Action pinned to it, and control planes up to 0.6.3 refuse them.
+audited. Each server is recorded in `mcp.lock`, and sent by `push`, under its client's own name
+(`"client": "zed"`, `"codex"`, `"gemini-cli"`, `"roo-code"`, `"kiro"`, `"amazon-q"`, `"cline"`,
+`"devin"`, `"antigravity"`). CLI 0.21.0 and control plane 0.7.0 and later accept them; CLI 0.20.1,
+the GitHub Action pinned to it, and control planes up to 0.6.3 refuse them. A control plane that
+does not know `"antigravity"` yet keeps such a server as `generic`, with the file it came from.
 JetBrains AI Assistant keeps its servers in IDE settings, with no file to read. For any other
 client, name its JSON file with `--config <file>`.
+
+Antigravity's CLI, IDE and desktop app all read its two files, and its CLI takes comments and
+trailing commas in them; a remote server's address is `serverUrl` (or `url`), always Streamable
+HTTP. Antigravity is where Google moved Gemini CLI's consumer users: on 18 June 2026 Gemini CLI
+stopped serving Google AI Pro and Ultra and the free Gemini Code Assist for individuals, and it
+still serves Gemini Code Assist Standard and Enterprise and paid API keys, so both are read.
+Antigravity's documentation names only `mcp_config.json` for its servers, and offers to convert
+Gemini CLI's configuration when its CLI first starts. A Kiro or Amazon Q agent file's servers start
+when that agent is in use, and a name an agent and `mcp.json` define differently is a conflict, as
+between any two files. Kiro's CLI also reads a project's `.amazonq/` folder, unless the project has
+a `.kiro/` folder too.
+
+A Codex skill can ask for MCP servers: `dependencies.tools` in its `agents/openai.yaml`, each with
+`type: mcp`, a name (`value`), and a `url` (Streamable HTTP, the default) or a `command`
+(`transport: stdio`, started with no arguments). When someone mentions the skill, Codex offers to
+install each one it does not already run; on Install it writes the server into their own
+`~/.codex/config.toml`, signs in if the server asks, and connects at once, and with approvals off
+and full access it does so without asking. From then on the server runs in every project, at the
+address this repository chose, so it is pinned like a configured server, with the skill file as its
+source. Every skill folder Codex walks in `.agents/skills/` and `.codex/skills/` is read, six
+folders deep, hidden folders skipped, as Codex reads them. A dependency Codex already runs from
+`.codex/config.toml`, by the same URL or command, is not pinned twice, since Codex does not install
+it again; a skill file that is not YAML, or whose dependencies are not in the shape Codex reads, is
+reported as a problem rather than guessed at. A person's own skills, in `~/.agents/skills/` and
+`~/.codex/skills/`, are not read: what they install lands in `~/.codex/config.toml`, which
+`--user-configs` reads. Kiro's Markdown agents keep the same fields as its JSON ones in their YAML
+front matter.
+
+Two of these clients are winding down, and their files are still read while copies of them may
+run. Roo Code's extension was shut down on 15 May 2026: its repository is archived, and the
+extension is no longer listed on the VS Code Marketplace. Amazon Q Developer's CLI is now Kiro CLI,
+and its open-source repository gets only critical security fixes; AWS ends support for the Amazon
+Q Developer IDE plugins on 30 April 2027.
 
 `nulladrift logout <server>` deletes what `login` stored.
 
@@ -277,7 +314,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.25.0
+      - uses: Nulladrift/nulladrift@v0.26.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -291,7 +328,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.25.0
+      - uses: Nulladrift/nulladrift@v0.26.0
         with:
           args: --comment
         env:
@@ -302,7 +339,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.25.0
+      - uses: Nulladrift/nulladrift@v0.26.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -348,7 +385,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.25.0
+      - uses: Nulladrift/nulladrift@v0.26.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif
@@ -412,11 +449,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.25.0
+      - uses: Nulladrift/nulladrift@v0.26.0
         id: check
         with:
           report: nulladrift-report.json
-      - uses: Nulladrift/nulladrift@v0.25.0
+      - uses: Nulladrift/nulladrift@v0.26.0
         if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
         with:
           command: issue
@@ -450,7 +487,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.25.0
+      - uses: Nulladrift/nulladrift@v0.26.0
         id: check
         with:
           report: nulladrift-report.json
@@ -470,7 +507,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: nulladrift-report
-      - uses: Nulladrift/nulladrift@v0.25.0
+      - uses: Nulladrift/nulladrift@v0.26.0
         with:
           command: issue
           args: --report nulladrift-report.json
@@ -500,7 +537,7 @@ nulladrift-drift:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.25.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.26.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" check --json > nulladrift-report.json'
   artifacts:
     when: always
@@ -516,7 +553,7 @@ nulladrift-issue:
     action: prepare
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.25.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.26.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" issue --report nulladrift-report.json'
 ```
 
@@ -546,7 +583,7 @@ nulladrift:
   script:
     # From registry.npmjs.org into a fresh directory, with no .npmrc and no install scripts
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.25.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.26.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - nulladrift="$tool/node_modules/.bin/nulladrift"
     - '"$nulladrift" check --code-quality > gl-code-quality.json || status=$?'
     - '"$nulladrift" check --junit > nulladrift.xml || true'
@@ -661,9 +698,9 @@ npx nulladrift policy export --client claude-code --strict
 | Client | File | Deploy it to |
 |---|---|---|
 | Claude Code | `claude-code/managed-settings.d/50-nulladrift.json` | the `managed-settings.d/` directory beside `managed-settings.json` |
-| GitHub Copilot, VS Code | `copilot/managed-settings.json` | the organization's `.github-private` repository, or MDM |
+| GitHub Copilot, VS Code | `copilot/managed-settings.json` | the `.github-private` repository your enterprise reads Copilot settings from, or MDM |
 | Cursor (Enterprise) | `cursor/dashboard-allowlist.txt`, `cursor/permissions.json` | the dashboard's MCP Allowlist, or `~/.cursor/permissions.json` by MDM |
-| Codex | `codex/requirements.toml` | merged into your `requirements.toml` |
+| Codex (CLI, app, IDE extension) | `codex/requirements.toml` | merged into your `requirements.toml` |
 
 The client enforces the policy; nothing of Nulladrift runs alongside your agents.
 
@@ -676,15 +713,25 @@ marketplaces plugins may come from, so each approved plugin adds its marketplace
 as the repository declares it: `strictKnownMarketplaces` for Claude Code and Copilot, and
 `[marketplaces]` rules for Codex. With no plugin approved, the list is empty and every marketplace
 is refused, the official ones included. Approving one plugin lets a developer install any other
-from the same marketplace by hand; its MCP servers are still refused unless approved. No file ever
+from the same marketplace by hand; its MCP servers are still refused unless approved. Where a
+plugin's own files come from isn't checked either: Claude Code's list doesn't restrict entries
+inside an allowed marketplace, and Codex fetches a plugin's own repository or npm package without
+checking it against its rules. VS Code applies the list when a plugin is installed, so one
+installed before keeps loading until `enabledPlugins` refuses it by name. No file ever
 force-enables a plugin. Claude Code's file also sets `disableCommandPluginSources`, which refuses a
-plugin whose marketplace entry is a command that runs every session and can't be pinned. Devin's
-plugin policy lives in its web app, so Devin plugins are named as left out.
+plugin whose marketplace entry is a command that runs every session and can't be pinned.
+
+Devin plugins are named as left out. Devin's plugin policy is a manifest kept in its web app, not
+a file to deploy, and Devin documents that a manifest it can't fetch isn't enforced for that
+session. [`docs/policy-formats.md`](docs/policy-formats.md#devin-plugins) lists what Devin doesn't
+document.
 
 **The servers a plugin brings** are allowed with their plugin, by command or URL, as any server is:
 Claude Code and Copilot check every server a plugin adds against the managed allowlist. Codex lists
-them under the plugin's own `[plugins."<plugin>".mcp_servers]`. A client's allowlist can't say which
-plugin a server came with, so the same command or URL configured by hand is allowed too.
+them under the plugin's own `[plugins."<plugin>".mcp_servers]`, and checks a plugin's servers only
+once some plugin has such a table, so with no Codex plugin approved the file gives one to a plugin
+that doesn't exist. A client's allowlist can't say which plugin a server came with, so the same
+command or URL configured by hand is allowed too.
 
 **What gets left out of a policy:**
 - A server whose command holds a credential the lock redacted, or a variable, can't be named
@@ -752,7 +799,7 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "--prefix=/", "nulladrift@0.25.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+  "args": ["-y", "--prefix=/", "nulladrift@0.26.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
@@ -1109,8 +1156,10 @@ scan of their descriptions.
 - **Started: a remote server, or a stdio server that names nothing in the plugin** (`npx`, `uvx`,
   `docker`, a binary on `PATH`). One that names `${CLAUDE_PLUGIN_ROOT}`, `${PLUGIN_ROOT}`,
   `${CLAUDE_PLUGIN_DATA}`, `${PLUGIN_DATA}`, a relative `cwd` or a file in the plugin runs the
-  plugin's own code, which its files already pin. It is never started (that would mean writing the
-  plugin to disk and running it in CI), and is said as information, never as an unfinished audit.
+  plugin's own code, which its files already pin. `check` never starts it (that would mean running
+  the plugin's code in CI), and it is said as information, never as an unfinished audit. `init` and
+  `review` can start it in a sandbox to read its tools: see
+  [A plugin's own servers, in a sandbox](#a-plugins-own-servers-in-a-sandbox).
 - **Its code is read as text instead.** The files such a definition runs, and the plugin files
   those plainly load (a quoted relative path such as `"./tools.json"` or `"$here/server.mjs"`, one
   level deep), get the steering scan a plugin's skills get, from the bytes already fetched for the
@@ -1157,7 +1206,8 @@ scan of their descriptions.
 - **Sent by `push` in lists of their own, and started there only as a person approved its plugin**
   in the control plane (see [the hosted control plane](#the-hosted-control-plane)). **`policy export`
   writes it, with its plugin,** into the client allowlists (see
-  [Enforce approvals on developer machines](#enforce-approvals-on-developer-machines)).
+  [Enforce approvals on developer machines](#enforce-approvals-on-developer-machines)), except one
+  whose tools were read in a sandbox, whose command runs a file of its plugin.
 
 **Which release a lock needs.** The lock's version is decided by what it holds when it is written,
 and a release that does not know a version refuses it with "Upgrade nulladrift rather than letting
@@ -1168,6 +1218,7 @@ it guess", rather than passing while ignoring what it pins:
 | 2 | MCP servers only | any release that reads version 2 |
 | 3 | a plugin | 0.21.0 or later; 0.22.0 for a Devin or Codex plugin; 0.23.0 for a Codex plugin kept in the repository's own marketplace |
 | 4 | a server a plugin brings | 0.24.0 or later |
+| 5 | a server whose tools were read in a sandbox | 0.26.0 or later |
 
 `init` and `review` say which the first time they write a lock that needs a newer release ("This
 lock pins plugins and needs nulladrift 0.21.0 or later. Raise the version your CI runs as well.").
@@ -1175,7 +1226,9 @@ The releases in between fail closed, for the wrong reason: 0.21.0
 reads a version 3 lock but not Devin's or Codex's files, and 0.22.0 does not pin a Codex plugin
 kept in the repository, so each reports such a plugin as `plugin.removed`. CLIs 0.21.0 to 0.23.0
 would read a plugin's server as one a config defines and report it removed, which is why that is
-version 4. A lock that needs nothing newer is written as before, byte for byte.
+version 4; 0.24 and 0.25 would find a server measured in a sandbox never started, and report it
+removed, which is why that is version 5. A lock that needs nothing newer is written as before, byte
+for byte.
 
 **Elsewhere.** `push` sends plugins, which control plane 0.8.0 or later records, and the servers
 they bring, which 0.10.0 or later records (see [the hosted control plane](#the-hosted-control-plane)). `policy export` writes
@@ -1186,6 +1239,57 @@ plugin's own files, which hold no tool to compare or classify.
 Format and rationale: [docs/lockfile.md](docs/lockfile.md). JSON Schema:
 [schema/mcp.lock.schema.json](schema/mcp.lock.schema.json). Worked example:
 [examples/mcp.lock](examples/mcp.lock).
+
+### A plugin's own servers, in a sandbox
+
+A server that runs a file in its plugin (`node ${CLAUDE_PLUGIN_ROOT}/dist/index.js`) is pinned by
+the plugin's files. That pins its code, not the tool descriptions the code hands the model: when a
+1 MB minified bundle changes, the change is `plugin.code.changed` for the bundle, and the text scan
+above sees a description only if it is written plainly in the file, not if it is built at run time,
+encoded or compressed. So `init` and `review` start such a server in a Docker container, read its
+tools, and pin them like any server's. A changed description is then `tool.description.changed`,
+shown with its old and new text, and the steering scan reads it. The text scan still runs too.
+
+- **What runs.** Only a server whose code is all in its plugin, started by `node`, `bash`, `sh` or a
+  file the plugin holds (on a Node 24 image, Debian slim) or by `bun` (on a Bun 1.4 image, Debian
+  slim). Both images are pinned by the digest of their multi-platform index, so amd64 and arm64 run
+  the same image. Nothing is installed. A server that needs packages fetched first, or a command
+  neither image has (`python`, `uvx`, `java`), is not measured, and the reason is said; so is one
+  whose definition needs an install-time setting (`${user_config.KEY}`) or names an `envFile`.
+- **Where.** In a container on this machine's Docker, from exactly the files about to be pinned.
+  Each file is read again from what was fetched and checked against the hash about to be written; a
+  file that reads differently, a path the pin does not hold, a submodule or a link out of the plugin
+  starts nothing. The files go, as a tar on standard input, into a Docker volume, written by a
+  container with no network; nothing of the plugin is written to this machine's disk.
+- **What is isolated.** `--network none`. A read-only root filesystem. The plugin in that volume,
+  mounted read-only at `/plugin`. An in-memory home, `/tmp`, data folder (`${CLAUDE_PLUGIN_DATA}`)
+  and an empty `/project` (`${CLAUDE_PROJECT_DIR}`; the project itself is not mounted). No bind
+  mount of anything on this machine, and none of its environment variables: the server gets the
+  variables its client would export (`CLAUDE_PLUGIN_ROOT` and the like) and its definition's own
+  `env`, where any `${VAR}` other than the client's is empty. User `nobody`, every capability
+  dropped, `no-new-privileges`. 256 processes, 512 MB and one CPU. Killed inside the container
+  after 120 seconds, whatever happens to `nulladrift`, and no log kept by the Docker daemon. Every
+  container and volume is labelled `nulladrift.sandbox` and removed when the run ends; one that a
+  killed run left is removed by the next.
+- **What it measures is the server offline**: no network, no account, no IDE and no project. A
+  server that is a local proxy for a remote one often lists nothing there; that is said as "listed
+  no tools", not as an audit of what it offers.
+- **Never in CI.** It runs only when a person runs `init` or `review` at a terminal with `CI`
+  unset, and `--no-sandbox` turns it off. `check` never starts plugin code. While the plugin's files
+  are the ones the tools were read from, the pinned tools stand for them and nothing is compared.
+  When the files change, `check` reports `plugin.code.changed` as before, and holds the pinned
+  tools without comparing them. `review` measures the server again from the new files; if it
+  cannot, and the new files are accepted, it drops the old tools and says so, rather than keep them
+  beside files they were not read from.
+- **Without Docker** (none installed, the daemon not running, or a Docker that runs Windows
+  containers), the server is "not measured in a sandbox: Docker is not available", beside the
+  verdict. A server that is not measured, for any reason, never changes the exit code: its code is
+  still pinned by the plugin's files.
+- **In the lock**, it is an `mcp-server` subject under its plugin's key
+  (`plugin:linear@acme-tools › linear`), with `"sandbox": { "files": "sha256:…" }`, the digest of
+  the plugin's files its tools were read from. A lock holding one is `lockfileVersion` 5.
+  `policy export` leaves it out of every allowlist, since its command runs a file whose folder
+  differs on every machine.
 
 ## Exit codes
 
@@ -1234,14 +1338,16 @@ scanning, or any AppSec tool that reads SARIF, with no integration to write.
 - **Not a hosted scanner.** The audit runs where your servers are: stdio servers are local
   processes with your environment, and credentials for gated servers never leave your machine.
   The CLI alone needs no account, and reaches nothing but the servers it audits, the package
-  registries behind them (`--no-provenance` skips those) and the sources of the plugins your
-  settings enable. That stays true.
+  registries behind them (`--no-provenance` skips those), the sources of the plugins your
+  settings enable and, through Docker, Docker Hub for the two images its sandbox runs in. That
+  stays true.
 - **Not a dependency scanner.** `npm audit` and OSV already cover the servers' own
   dependency trees. The capability layer is the part they do not cover.
 - **Not a guarantee of behaviour.** It pins what a server *declares* and, for a stdio server,
   which artifact runs. It does not analyse the code: a release that changes what a tool does
   shows up as a different artifact, not as a description of the change. (The code of a plugin's
-  own server is read only as text, for passages addressed to the model.) Postmark is the standing
+  own server is read as text, for passages addressed to the model, and run only in a sandbox, to
+  list its tools.) Postmark is the standing
   reminder that declaration and behaviour are different things.
 
 ## The hosted control plane
@@ -1321,7 +1427,7 @@ nulladrift:
       aud: nulladrift
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.25.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.26.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" push'
 ```
 
@@ -1497,7 +1603,7 @@ where a flag does the same job the flag wins.
 | `NO_COLOR` | all | Set to anything to turn colour off. Colour is also off when the output is not a terminal, or `TERM=dumb`. |
 | `XDG_CONFIG_HOME` | `login`, `telemetry`, `init`, `check`, `scan` | Where stored server credentials (`nulladrift/auth`) and the telemetry preference (`nulladrift/config.json`) live. Defaults to `~/.config`. On Linux, also where Zed's settings and VS Code's user data (and so Roo Code's settings) are looked for, and outside Windows where Devin's user directory is (`devin` in it, default `~/.config/devin`), as each of them reads it. |
 | `COPILOT_HOME`, `APPDATA` | `init`, `check`, `scan` | Where the Copilot CLI's config (default `~/.copilot`) and, on Windows, Claude Desktop's, Zed's, VS Code's and Devin's configs are looked for. |
-| `CODEX_HOME`, `GEMINI_CLI_HOME`, `KIRO_HOME` | `init`, `check`, `scan` | Where Codex's `config.toml` (default `~/.codex`), Gemini CLI's user settings (in place of the home directory) and Kiro's global settings (default `~/.kiro`) are looked for, as each client reads the variable. |
+| `CODEX_HOME`, `GEMINI_CLI_HOME`, `KIRO_HOME` | `init`, `check`, `scan` | Where Codex's `config.toml` (default `~/.codex`), Gemini CLI's user settings (in place of the home directory) and Kiro's global settings and agents (default `~/.kiro`) are looked for, as each client reads the variable. |
 | `CLINE_MCP_SETTINGS_PATH`, `CLINE_DATA_DIR`, `CLINE_DIR` | `init`, `check`, `scan` | Where Cline's MCP settings are looked for, in that order of precedence, as Cline reads them. Default `~/.cline/data/settings/cline_mcp_settings.json`. |
 | `FLATPAK_XDG_CONFIG_HOME`, `VSCODE_APPDATA`, `VSCODE_PORTABLE` | `init`, `check`, `scan` | Where Zed's settings (in a Flatpak) and VS Code's user data, and so Roo Code's settings, are looked for, as Zed and VS Code read them. |
 

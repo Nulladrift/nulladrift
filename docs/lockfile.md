@@ -92,17 +92,18 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
   on every `init` and `review`, producing merge conflicts and training reviewers to skim
   past the diff. Git already records when the lock changed and who changed it, more
   reliably than we can.
-- **`source`**, for digest purposes. The entry records which config file a server came from
-  so a reviewer can find it, but moving a server from `.vscode/mcp.json` to `.mcp.json` is
-  not a capability change and does not break the digest. `source.client` names the client by its
-  own name, one of those the JSON Schema lists: `zed`, `codex`, `gemini-cli`, `roo-code`, `kiro`,
-  `amazon-q`, `cline` and `devin` as well as the six clients CLI 0.20.1 knows, `generic` and
-  `manual`. A reader takes any name there, and reads one it does not know as `generic`, so a lock
-  a later version writes stays readable. That is what CLI 0.21.0 and later do; 0.20.1, and the
-  GitHub Action pinned to it, refuse a lock that names one of the eight. CLIs 0.21.0 to 0.23.0
-  wrote a server from those eight clients as `generic`, with `file` saying whose config it came
-  from; a lock they wrote keeps `generic` for such a server until it is pinned again, which is
-  not drift, since `source` is outside the digest.
+- **`source`**, for digest purposes. The entry records which config file a server came from so a
+  reviewer can find it (for a server a Codex skill asks for, the skill's `agents/openai.yaml`; for
+  a Kiro or Amazon Q agent's, the agent file), but moving a server from `.vscode/mcp.json` to
+  `.mcp.json` is not a capability change and does not break the digest. `source.client` names the
+  client by its own name, one of those the JSON Schema lists: `zed`, `codex`, `gemini-cli`,
+  `roo-code`, `kiro`, `amazon-q`, `cline`, `devin` and `antigravity` as well as the six clients CLI
+  0.20.1 knows, `generic` and `manual`. A reader takes any name there, and reads one it does not
+  know as `generic`, so a lock a later version writes stays readable. That is what CLI 0.21.0 and
+  later do; 0.20.1, and the GitHub Action pinned to it, refuse a lock that names one of the nine.
+  CLIs 0.21.0 to 0.23.0 wrote a server from the first eight, `zed` to `devin`, as `generic`, with
+  `file` saying whose config it came from; a lock they wrote keeps `generic` for such a server
+  until it is pinned again, which is not drift, since `source` is outside the digest.
 - **Skill and instruction files committed in the repository.** `AGENTS.md`, `CLAUDE.md`, and the
   project's `.claude/skills/`, `.agents/skills/`, `.github/skills/`, `.claude/commands/`,
   `.claude/agents/` and `.github/agents/` change only through a pull request, which is reviewed,
@@ -847,10 +848,10 @@ for Codex, which passes values as written.
 plugin. A definition that names `${CLAUDE_PLUGIN_ROOT}`, `${PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` or
 `${PLUGIN_DATA}` (or a client's other spelling of them, braces or not), runs in a relative `cwd`
 (the plugin's root to Codex), or runs or loads a file the plugin holds is the plugin's own code. It
-is never started: its files are pinned already, and starting it would mean writing the plugin to
-disk and running it. It is not in the lock, and `check` says it as information
-(`pluginCodeServers` in `--json`, the SARIF note `plugin.server.code`), never as an unfinished
-audit. So is an MCPB bundle in the plugin.
+is never started by `check`: its files are pinned already, and starting it would mean running the
+plugin's code in CI. `check` says it as information (`pluginCodeServers` in `--json`, the SARIF note
+`plugin.server.code`), never as an unfinished audit. So is an MCPB bundle in the plugin. `init` and
+`review` can start such a server in a sandbox and pin its tools (§17).
 
 **What is read of its code.** The files its definition runs (its command, an argument, a value
 after an argument's `=` or a word in its `env`, under a plugin-root placeholder or as a path from
@@ -961,6 +962,64 @@ plugin adds against the managed allowlist, so leaving them out refused them. A c
 names a server by command or URL alone, so the same command or URL configured by hand is allowed
 too. `scan` does not count them as approving a server a config defines.
 
+## 17. Tools read in a sandbox
+
+A server whose definition runs a file in its plugin (`node ${CLAUDE_PLUGIN_ROOT}/dist/index.js`) is
+never started by `check`: the plugin's files pin its code. `init` and `review`, run by a person at a
+terminal with `CI` unset, can start it in a Docker container instead (no network, the plugin
+read-only, nothing from the machine; see the README), to read its tools. What it lists is pinned
+as any server's entry, with one more field:
+
+```json
+"plugin:linear@acme-tools › linear": {
+  "kind": "mcp-server",
+  "source": {
+    "client": "claude-code",
+    "file": "plugin:linear@acme-tools › .mcp.json",
+    "scope": "project",
+    "plugin": "plugin:linear@acme-tools"
+  },
+  "transport": { "type": "stdio", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/dist/server.cjs"] },
+  "sandbox": { "files": "sha256:…" },
+  "protocol": { "era": "modern", "version": "2026-07-28" },
+  "tools": [ ... ],
+  "digest": "sha256:…"
+}
+```
+
+- **`sandbox.files`** is the digest of the plugin's file map the server was started from: its
+  plugin subject's `digest` (§15) at that moment. Outside the server's digest, like `coverage`: it
+  says how the surface was read, not what the surface is.
+- **`transport`** is the definition as the plugin writes it, placeholders and all, never the
+  container's paths or the `docker` command it was started with. Names of its variables only, as
+  for any server.
+- **While the plugin's files hash to `sandbox.files`**, the entry stands for them. `check` carries it
+  as it is and compares nothing; `review` does not start the server again. `check --json` says so
+  in `pluginCodeServers[].sandbox`: `{ "state": "pinned", "tools": 2 }`.
+- **When they do not**, the plugin's change is reported as it always was (`plugin.code.changed`),
+  and the entry is held: carried as it is, so it is not `server.removed`, and not compared
+  (`"state": "held"`, with why). `check` never starts plugin code, here or anywhere. `review`
+  starts the server from the new files and shows what changed in its tools; if it cannot, and the
+  plugin's new files are accepted, the entry is dropped and that is said. A lock never keeps tools
+  beside plugin files they were not read from: tools accepted while the plugin's new files were
+  not are put back as they were.
+- **A server that was not measured** (no Docker, `CI` set, `--no-sandbox`, a command neither image
+  has, an exit or a timeout) is said in `pluginCodeServers[].sandbox` as `"not-measured"`, with why.
+  It never changes the exit code: its code is still pinned by the plugin's files. A listing read
+  only in part is not pinned either, so that a measurement never makes an audit incomplete.
+- **`policy export`** leaves the server out of every allowlist: its command runs a file whose
+  folder differs on every machine.
+
+## Version 5: a lock that holds tools read in a sandbox
+
+A lock is written as `lockfileVersion: 5` when it holds a server with `sandbox` (§17). Otherwise it
+is 4, 3 or 2, written byte for byte as before. CLIs 0.24 and 0.25 would read such a server as a
+plugin's server that runs the plugin's code, which they never start, and report it as
+`server.removed`; `review --accept-all` would then delete it. They refuse version 5 with "mcp.lock
+is lockfileVersion 5; this build understands 2, 3 and 4. Upgrade nulladrift rather than letting it
+guess." `init` and `review` say a lock needs 0.26.0 or later the first time they write one. This
+build reads 2, 3, 4 and 5.
+
 ## Version 4: a lock that holds a plugin's server
 
 A lock is written as `lockfileVersion: 4` when it holds a server a plugin brings: a subject with
@@ -969,8 +1028,7 @@ written byte for byte as 0.23.0 wrote it. CLIs 0.21.0 to 0.23.0 would read such 
 config defines, find no config that defines it, report `server.removed`, delete it on
 `review --accept-all`, and put it in `policy export`'s allowlists. They refuse version 4 with "mcp.lock
 is lockfileVersion 4; this build understands 2 and 3. Upgrade nulladrift rather than letting it
-guess." `init` and `review` say a lock needs 0.24.0 or later the first time they write one. This
-build reads 2, 3 and 4.
+guess." `init` and `review` say a lock needs 0.24.0 or later the first time they write one.
 
 ## Version 3: a lock that pins a plugin
 

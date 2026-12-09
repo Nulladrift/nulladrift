@@ -3,8 +3,10 @@
 `nulladrift policy export` writes MCP allowlists, and plugin marketplace allowlists, in each
 client's own format. This page records what each format is, where it was read, and what was not
 documented, so a change on a vendor's side can be checked against it. The MCP keys were read on
-**30 November 2026**, the plugin keys on **8 December 2026**. Recheck a client's page before
-relying on a detail marked "not documented".
+**30 November 2026**, the plugin keys on **8 December 2026**, and the open questions about both
+again on **9 December 2026**, from the vendors' docs and, where the client is open source, its
+code at the commit named. Recheck a client's page before relying on a detail marked "not
+documented".
 
 A policy names servers by how they start (command and arguments) or where they are reached (URL).
 No client compares a tool's definition, so a server that changes a tool under the same name still
@@ -52,8 +54,15 @@ Source: <https://code.claude.com/docs/en/managed-mcp>, <https://code.claude.com/
 - **Semantics:** an unset allowlist allows everything; `[]` allows nothing; the denylist always
   wins and merges from every scope.
 - **Plugin servers:** checked too: "Claude Code also checks every server a user, a plugin, or
-  claude.ai adds". Whether `${CLAUDE_PLUGIN_ROOT}` is substituted before the check is not
-  documented.
+  claude.ai adds".
+  - Not documented (docs and changelog, read 9 December 2026): whether `${CLAUDE_PLUGIN_ROOT}` is
+    substituted before the check, and whether a `serverName` entry matches a plugin server's
+    registered name, `plugin:<plugin>:<server>`.
+  - Neither changes the export. `${CLAUDE_PLUGIN_ROOT}` is the folder of one installed version,
+    `cache/<marketplace>/<plugin>/<version>/` under the user's Claude directory
+    (<https://code.claude.com/docs/en/plugins/loading.md>), so no entry names it on every machine.
+    `allowedMcpServers` takes a `serverName` only as letters, digits, `-` and `_`, so a `plugin:`
+    name can't be written there, and Nulladrift writes no `serverName` anyway.
 
 **Plugins** (source: <https://code.claude.com/docs/en/plugins/org.md>, read 8 December 2026):
 
@@ -80,8 +89,9 @@ Source:
 - <https://github.blog/changelog/2026-08-06-mcp-allowlists-in-enterprise-managed-settings>
 - <https://code.visualstudio.com/docs/enterprise/ai-settings>
 
-- **File:** `copilot/managed-settings.json`, on the default branch of the organization's
-  `.github-private` repository, or delivered by MDM.
+- **File:** `copilot/managed-settings.json`, on the default branch of the `.github-private`
+  repository your enterprise reads Copilot settings from (one organization in the enterprise owns
+  it), or delivered by MDM.
 - **Keys:** `allowedMcpServers` and `deniedMcpServers`, each entry with exactly one of `serverUrl`
   (wildcards allowed), `serverCommand` (exact, no wildcards), `serverName`.
 - **Evaluation order:**
@@ -107,8 +117,32 @@ read 8 December 2026):
   cloud agent's sandbox.
 - "Plugin-provided servers must satisfy those rules too": a plugin's server is checked against
   `allowedMcpServers`.
-- **Not documented:** whether `strictKnownMarketplaces` compares `ref`, and the value format of VS
-  Code's `ChatStrictMarketplaces` device policy, which is not generated.
+- **`ref`, in VS Code:** compared exactly. An entry and a marketplace match by an identity that
+  ends in `#<ref>` when there is one, so an entry with a `ref` matches only that ref, and one
+  without matches only a marketplace registered without one. A `github` or `git` entry that names
+  a `path` never matches, since VS Code can't register a marketplace in a subfolder. Source:
+  `src/vs/workbench/contrib/chat/common/plugins/strictKnownMarketplaces.ts` and
+  `marketplaceReference.ts`, microsoft/vscode at `fcd69c2b`, read 9 December 2026. Whether Copilot
+  CLI compares `ref` is not documented.
+- **VS Code reads the list from Copilot's managed settings only.** The `ChatStrictMarketplaces`
+  device policy and the `chat.plugins.strictMarketplaces` setting were removed in microsoft/vscode
+  `dfc8718c` (15 October 2026), though VS Code's AI settings page still names the policy. Delivered
+  by native MDM, the key is `strictKnownMarketplaces` and its value the JSON array as one string.
+  A value that isn't an array is read as no restriction. VS Code applies the list to installing a
+  plugin: one installed before keeps loading, so refuse it by name in `enabledPlugins`.
+- **Several sources:** the Copilot runtime's schema, as vendored in microsoft/vscode at
+  `fcd69c2b`, intersects `strictKnownMarketplaces` and `allowedMcpServers` across sources, and
+  merges `enabledPlugins` and `deniedMcpServers` deny-wins.
+- **`allowManagedMcpServersOnly`** (Copilot CLI, by MDM): eligible servers are the managed
+  allowlist, "servers from managed or force-enabled plugins, and any fixed managed-MCP deployment".
+  Whether a force-enabled plugin's server must also match `allowedMcpServers` is not stated.
+  Nulladrift never force-enables a plugin, and doesn't write this key in the Copilot file.
+- **Organization level:** not documented. The plugin keys are documented for enterprise-managed
+  settings, kept in a `.github-private` repository owned by an organization the enterprise
+  designates, and for enterprise-team files. Organization settings are named only as a source that
+  can replace an overridable `strictPluginOnlyCustomization`.
+- **Not covered by `allowedMcpServers`:** MCP servers defined in a repository's custom agent
+  profiles.
 
 ## Cursor (Enterprise)
 
@@ -176,14 +210,70 @@ Codex's source at commit `04710249`, read 8 December 2026):
   approved plugin with no server to name gets `mcp_servers = {}`. When only plugin servers are
   approved, the top level lists one server that matches nothing, at an `.invalid` address, instead
   of an empty table.
+- **With no Codex plugin approved** (from 0.26.0), a plugin that doesn't exist,
+  `nulladrift-refuses-unlisted-plugin-servers@nulladrift`, gets `mcp_servers = {}`, which turns the
+  filter on for every plugin. Before, no plugin table was written, so whenever the top-level list
+  wasn't empty, a plugin the marketplace rules don't cover (a bundled one, or one installed from
+  the workspace) started every server it brings (`filter_plugin_mcp_servers_by_requirements`).
 - **No setting refuses one plugin**, so a refused plugin is named in a note.
+- **A plugin's own source isn't checked.** The rules apply to the marketplace's configured source
+  (`validate_install` in `core-plugins/src/marketplace_policy.rs`).
+  `materialize_marketplace_plugin_source` (`core-plugins/src/loader.rs`) fetches a plugin's own
+  `url` or `git-subdir` repository, or its npm package, without reference to them.
+- **Layers** (`config/src/requirements_layers/stack.rs`, `config/src/merge.rs`,
+  `config/src/loader/managed_requirements.rs`; managed configuration, "Locations and precedence"):
+  from lowest to highest, the system `requirements.toml`, the Admin Console's requirements, legacy
+  `managed_config.toml` fields, then macOS MDM. Tables merge by key, and a higher layer's single
+  values replace a lower one's. So `mcp_servers`, `plugins` and `marketplaces.allowed_sources` from
+  every layer add up, and the highest layer that sets `restrict_to_allowed_sources` decides it.
+- **An empty table survives the merge.** An absent key is inserted as written, `{}` included, and
+  the allowlist applies whenever `mcp_servers` is set (`constrain_mcp_servers` checks
+  `is_none()`, not emptiness). The docs say so too: "If `mcp_servers` is present but empty, the
+  local client disables all MCP servers." The one emptiness check, `PluginMcpRequirements::is_empty`,
+  only decides whether a requirements file holds anything at all, and Nulladrift's file always
+  holds `[marketplaces]`. Merged with another layer that lists servers, though, an empty table adds
+  nothing to that list.
+- **IDE extension:** reads the same requirements. "Local requirements constrain runtime behavior
+  when a user starts a supported local run in the ChatGPT desktop app, Codex CLI, or IDE
+  extension" (<https://learn.chatgpt.com/docs/enterprise/admin-setup.md>), and "The CLI and IDE
+  extension share the same configuration layers"
+  (<https://learn.chatgpt.com/docs/config-file/config-basic.md>). Plugins aren't available in it.
+- **Code read:** Codex `rust-v0.175.0` (`e238de1b`) and `main` at `a5a21d45`, 9 December 2026; the
+  behaviour cited is the same in both.
 
 ## Not covered
 
 | Client | Why |
 |---|---|
 | Gemini CLI | Its central allowlist is a preview that covers remote servers only |
-| Devin Desktop (formerly Windsurf) | Team allowlists exist, but the format was not checked. Plugin policy (`forbiddenPlugins`, `requiredPlugins`, `optionalPlugins`) is a manifest edited in Devin's web app, with no file to deploy, and it fails open when the manifest can't be fetched; `policy export` names Devin plugins as left out |
+| Devin Desktop (formerly Windsurf), Devin CLI | Team MCP allowlists exist, but the format was not checked. Plugins: see [Devin plugins](#devin-plugins) |
 | Claude Desktop | Allowlists extensions, not MCP servers by command |
 | Zed, Continue | No central MCP control found |
 | Roo Code, Kiro, Amazon Q Developer, Cline | Their MCP configs are read (from 0.21.0), but no policy is written for them, and this page has not recorded whether each has a central MCP allowlist |
+| Antigravity | Its MCP configs are read (from 0.26.0), but no policy is written for it. Its enterprise admin controls have an MCP allowlist (`mcp_allowlist`, named in Antigravity CLI's changelog), whose format was not checked |
+
+## Devin plugins
+
+Not covered: `policy export` names every Devin plugin, and each server it brings, as left out.
+Read on 9 December 2026:
+
+- **Where the policy lives:** `forbiddenPlugins`, `requiredPlugins` and `optionalPlugins` in a
+  manifest per enterprise, organization and person, kept in Devin's web app (Customize, Edit
+  manifest), with no file to deploy
+  (<https://docs.devin.ai/product-guides/plugins.md>).
+- **An unreadable manifest fails open:** "When a managed manifest can't be fetched at session
+  start, that level fails **open**: nothing from it is installed and its forbids aren't enforced
+  for that session" (<https://docs.devin.ai/cli/extensibility/plugins/overview.md>).
+- **Not documented:**
+  - whether the team MCP allowlist covers a plugin's servers. The CLI's page says a server "you've
+    configured" can be blocked by it (<https://docs.devin.ai/cli/extensibility/mcp/configuration.md>),
+    and says nothing of a plugin's;
+  - what a `sha` in an `optionalPlugins` entry allows. A `sha` pins what an entry installs, and a
+    forbid matches a plugin by where it is installed from, but no page says whether a pinned
+    carve-out still allows the plugin at another commit.
+- **The docs disagree on `.devin/config.json`.** The plugin pages read `requiredPlugins`,
+  `optionalPlugins` and `forbiddenPlugins` from it. The configuration pages say only
+  `permissions`, `read_config_from` and `hooks` are available there
+  (<https://docs.devin.ai/cli/reference/configuration/config-file.md>,
+  <https://docs.devin.ai/cli/reference/configuration/global-vs-local.md>), and a third lists
+  `mcpServers` as well (<https://docs.devin.ai/cli/extensibility/configuration.md>).

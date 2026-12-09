@@ -72,6 +72,11 @@ export interface PluginDefinitionFiles {
   entry?: Readonly<Record<string, unknown>>;
   /** The files its servers run, read as text when the pin was sealed, by path (`code.ts`). */
   code?: Readonly<Record<string, CodeFile>>;
+  /**
+   * The plugin as it was fetched, for a plugin whose own servers run its code: what a sandbox writes
+   * them from, each file read again and held to `files` (`sandbox.ts`). Absent for any other plugin.
+   */
+  entries?: readonly TreeEntry[];
 }
 
 export interface PluginFailure {
@@ -608,6 +613,8 @@ export interface Sealed {
   paths: ReadonlySet<string>;
   /** The files its own servers run, and those they plainly load, read as text for the steering scan. */
   code: Record<string, CodeFile>;
+  /** What was fetched, kept only when its own servers run its code, for the sandbox. */
+  entries?: readonly TreeEntry[];
 }
 
 /** Hashes a fetched plugin's files and writes its pin. The same for every client from here on. */
@@ -657,6 +664,8 @@ export async function sealPlugin(parts: PinParts): Promise<Sealed> {
     ...(entry !== undefined ? { marketplaceEntry: entry } : {}),
     paths: new Set(Object.keys(sorted)),
     code,
+    // Held only for a plugin whose servers run its code: anything else is let go as soon as it is pinned.
+    ...(run.length > 0 ? { entries: parts.fetched.entries } : {}),
   };
 }
 
@@ -706,7 +715,7 @@ export function failureOf(key: string, error: unknown): PluginFailure {
 export function record(
   result: ReaderResult,
   key: string,
-  sealed: Pick<Sealed, "entry" | "signals" | "gaps"> & Partial<Pick<Sealed, "texts" | "textsNotKept" | "marketplaceEntry" | "code">>,
+  sealed: Pick<Sealed, "entry" | "signals" | "gaps"> & Partial<Pick<Sealed, "texts" | "textsNotKept" | "marketplaceEntry" | "code" | "entries">>,
   clients?: readonly PluginClient[],
 ): void {
   Object.defineProperty(result.subjects, key, { value: sealed.entry, enumerable: true, writable: true, configurable: true });
@@ -720,6 +729,7 @@ export function record(
       textsNotKept: sealed.textsNotKept ?? [],
       ...(sealed.marketplaceEntry !== undefined ? { entry: sealed.marketplaceEntry } : {}),
       ...(sealed.code !== undefined && Object.keys(sealed.code).length > 0 ? { code: sealed.code } : {}),
+      ...(sealed.entries !== undefined ? { entries: sealed.entries } : {}),
     };
     Object.defineProperty(result.definitions, key, { value: definitions, enumerable: true, writable: true, configurable: true });
   }

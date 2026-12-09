@@ -296,7 +296,7 @@ each variant. Each exits 1, the unchanged server exits 0, and the findings are
 | SARIF | ✅ | `packages/cli/src/report/sarif.ts` |
 | Committed lockfile, readable content | ✅ | `packages/cli/src/lock/io.ts`; [lockfile.md](lockfile.md) §1 |
 | OAuth / credentialled servers | ✅ | `packages/cli/src/mcp/oauth.ts` |
-| Reads existing client configs | 14 clients | `candidateConfigFiles` in `packages/cli/src/config/discover.ts` |
+| Reads existing client configs | 15 clients | `candidateConfigFiles` and `agentConfigFolders` in `packages/cli/src/config/discover.ts` |
 | Signed readings | ✅ | `packages/cli/src/lib/build-token.ts` |
 | Artifact / provenance pinning | ✅ | `packages/cli/src/lock/provenance.ts` |
 | Tool-poisoning scanner | ✅ | `steeringSignals` in `packages/core/src/risk/steering.ts` |
@@ -444,7 +444,7 @@ Beyond the per-change table, for the tools that pin more than tool definitions:
 | Committed lockfile | ✅ | ✅ | optional | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Readable content, not only digests | ✅ | previews | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
 | OAuth / credentialled servers | ✅ | static headers | ❌ | ❌ | static headers | ❌ | static headers | ❌ | ❌ | ✅ |
-| Reads existing client configs | 14 clients¹² | 15 clients | project JSON | limited | ❌⁸ | `.mcp.json` | 7 clients | 6 clients | ❌ | ❌⁸ |
+| Reads existing client configs | 15 clients¹² | 15 clients | project JSON | limited | ❌⁸ | `.mcp.json` | 7 clients | 6 clients | ❌ | ❌⁸ |
 | **Signed readings** | **✅⁴** | ❌ | ❌ | ❌ | ❌ | ❌ | local key | opt-in | **✅** | **✅** |
 | **Third-party attestation** | **❌** | own feed | ❌ | ❌ | ❌ | ❌ | ❌ | opt-in | **✅** | ❌ |
 | **Artifact / provenance pinning** | **✅** | npm, PyPI | ❌ | ❌ | ❌ | ❌ | ❌ | Linux zipapps¹³ | ❌ | **✅** |
@@ -541,16 +541,17 @@ scans `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, `AGENT.md`, `.cursorrules`, `.windsu
 `skills diff` on a change, and flags passages as advisory notes. Each judges the text locally.
 
 ¹² Claude Code, VS Code, Cursor, Claude Desktop, Windsurf, Copilot CLI, Zed, Codex, Gemini CLI,
-Roo Code, Kiro, Amazon Q Developer, Cline and Devin (`candidateConfigFiles` in
-`packages/cli/src/config/discover.ts`): the project's files by default, each person's own with
-`--user-configs`. Each is counted once, by the name the lock records it under (`source.client`), so
-VS Code (`.vscode/mcp.json`) and Copilot CLI (`~/.copilot/mcp-config.json`) are two, and so are
-Windsurf (its own `mcp_config.json`) and Devin (`.devin/` and Devin's user directory). The plugin
-readers add no client: the plugins pinned come from four of the fourteen, Claude Code, Copilot,
-Codex and Devin. Seven were added in 0.21.0 and Devin in 0.23.0; this page said thirteen from
-0.21.0. RugSnare's and `mcp-warden`'s counts were read again on 9 December 2026, with RugSnare's
-seven listed under [Read again on 9 December 2026](#read-again-on-9-december-2026); the other
-tools' counts are from the 30 November reading.
+Antigravity, Roo Code, Kiro, Amazon Q Developer, Cline and Devin (`candidateConfigFiles` and
+`agentConfigFolders` in `packages/cli/src/config/discover.ts`): the project's files by default,
+each person's own with `--user-configs`. Each is counted once, by the name the lock records it
+under (`source.client`), so VS Code (`.vscode/mcp.json`) and Copilot CLI
+(`~/.copilot/mcp-config.json`) are two, and so are Windsurf (its own `mcp_config.json`) and Devin
+(`.devin/` and Devin's user directory). The plugin readers add no client: the plugins pinned come
+from four of the fifteen, Claude Code, Copilot, Codex and Devin. Seven were added in 0.21.0, Devin
+in 0.23.0 and Antigravity from 0.26.0; this page said thirteen from 0.21.0. RugSnare's and
+`mcp-warden`'s counts were read again on 9 December 2026, with RugSnare's seven listed under [Read
+again on 9 December 2026](#read-again-on-9-december-2026); the other tools' counts are from the 30
+November reading.
 
 ¹³ Since 30 November 2026 (`f3ab4f9`), `mcp-warden guard --stdio-zipapp-sha256` checks a
 self-contained Linux Python zipapp, the whole server in one archive and started with no arguments,
