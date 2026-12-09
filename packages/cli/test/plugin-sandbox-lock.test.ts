@@ -304,12 +304,37 @@ describe("review", () => {
       const run = await captured(() => runReview({ ...options({ off: "Docker is not available: the daemon did not answer" }), acceptAll: true }));
       expect(run.result).toBe(EXIT_CLEAN);
       expect(run.output).toContain(
-        `Dropped the tools of ${SERVER} from the lock: they were read in a sandbox from files of its plugin that are no longer the ones pinned, and were not read from the accepted ones (Docker is not available: the daemon did not answer).`,
+        `Dropped the tools of ${SERVER} from the lock: they were read in a sandbox from files of its plugin that are no longer the ones pinned, and it could not be measured from the accepted ones (Docker is not available: the daemon did not answer). Run review again where Docker runs to measure it.`,
       );
       const lock = await readLockfile(join(root, "mcp.lock"));
       expect(Object.keys(lock.subjects)).toEqual([KEY]);
       expect(lock.lockfileVersion).toBe(3);
       // Nothing stale is left to be held.
+      expect((await check()).result).toBe(EXIT_CLEAN);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "moves a server whose tools did not change onto the plugin's new files, with nothing to review for it",
+    async () => {
+      // Two servers in one plugin: only the first one's bundle changes, but the plugin's files do for both.
+      await marketplace(DEFINITION, { "mcp/dist/server.cjs": minifiedServer(TOOLS), "other/server.cjs": minifiedServer([{ name: "ping", description: "Answer pong." }]) });
+      await commit(market, {
+        "plugins/linear/.mcp.json": JSON.stringify({ mcpServers: { linear: DEFINITION, other: { command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/other/server.cjs"] } } }),
+      });
+      await captured(() => runInit(options({ runner: new HostSandbox() })));
+      const other = `${KEY} \u203a other`;
+      await commit(market, { "plugins/linear/mcp/dist/server.cjs": minifiedServer(POISONED) });
+      const run = await captured(() => runReview({ ...options({ runner: new HostSandbox() }), acceptAll: true }));
+      expect(run.output).not.toContain(`${other}\n`);
+      expect(run.output).not.toContain("Dropped");
+      const lock = await readLockfile(join(root, "mcp.lock"));
+      const plugin = lock.subjects[KEY];
+      const kept = lock.subjects[other];
+      if (!isPlugin(plugin) || !isMcpServer(kept)) throw new Error(run.output);
+      expect(kept.sandbox).toEqual({ files: plugin.digest });
+      expect(kept.tools?.map((tool) => tool.name)).toEqual(["ping"]);
       expect((await check()).result).toBe(EXIT_CLEAN);
     },
     TIMEOUT,

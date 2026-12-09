@@ -84,38 +84,42 @@ function describePlugin(name: string, committed: Lockfile, result: CaptureResult
 /**
  * Tools read in a sandbox are kept only beside the plugin files they were read from.
  *
- * Once a plugin's new files are accepted, a server of it whose tools were not read from them (Docker
- * was not running, the server did not start, or its new tools were not accepted) has the old ones
- * dropped, and that is said, rather than kept as though they described the new files. New tools
- * accepted while the plugin's new files were not are put back as they were, which is said too. How
- * many entries this changed.
+ * Once a plugin's new files are accepted, a server of it read again from them with the same surface
+ * takes the new reading, which had no change to show. One whose tools were not read from them
+ * (Docker was not running, the server did not start) has the old ones dropped, and so does one
+ * whose new tools were not accepted; either is said, rather than the old tools kept as though they
+ * described the new files. New tools accepted while the plugin's new files were not are put back as
+ * they were, which is said too. How many entries this changed.
  */
 function dropStaleMeasurements(committed: Lockfile, next: Lockfile, result: CaptureResult): number {
-  let dropped = 0;
+  let changed = 0;
   for (const [key, subject] of Object.entries(next.subjects)) {
     if (!isMcpServer(subject) || subject.sandbox === undefined) continue;
     const plugin = own(next.subjects, subject.source.plugin ?? "");
     if (isPlugin(plugin) && plugin.digest === subject.sandbox.files) continue;
-    dropped += 1;
+    changed += 1;
+    const fresh = own(result.lock.subjects, key);
+    if (isPlugin(plugin) && isMcpServer(fresh) && fresh.sandbox?.files === plugin.digest && fresh.digest === subject.digest) {
+      setOwn(next.subjects, key, fresh);
+      continue;
+    }
     const before = own(committed.subjects, key);
     if (isPlugin(plugin) && isMcpServer(before) && before.sandbox?.files === plugin.digest) {
       setOwn(next.subjects, key, before);
-      process.stdout.write(
-        `\n${yellow(visibleControls(`Kept the tools of ${key} as they were: the new ones were read from files of its plugin that were not accepted.`))}\n`,
-      );
+      process.stdout.write(`\n${yellow(visibleControls(`Kept the tools of ${key} as they were: the new ones were read from files of its plugin that were not accepted.`))}\n`);
       continue;
     }
     delete next.subjects[key];
-    const why = result.pluginCodeServers.find((entry) => entry.server === key)?.sandbox?.reason;
+    const state = result.pluginCodeServers.find((entry) => entry.server === key)?.sandbox;
+    const why =
+      state?.state === "measured"
+        ? "the tools read from the accepted ones were not accepted. Run review again to read them"
+        : `it could not be measured from the accepted ones${state?.reason !== undefined ? ` (${state.reason})` : ""}. Run review again where Docker runs to measure it`;
     process.stdout.write(
-      `\n${yellow(
-        visibleControls(
-          `Dropped the tools of ${key} from the lock: they were read in a sandbox from files of its plugin that are no longer the ones pinned, and were not read from the accepted ones${why !== undefined ? ` (${why})` : ""}. Run review again where Docker runs to measure it.`,
-        ),
-      )}\n`,
+      `\n${yellow(visibleControls(`Dropped the tools of ${key} from the lock: they were read in a sandbox from files of its plugin that are no longer the ones pinned, and ${why}.`))}\n`,
     );
   }
-  return dropped;
+  return changed;
 }
 
 interface ReviewOptions extends CommonOptions {
