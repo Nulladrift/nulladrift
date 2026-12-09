@@ -12,6 +12,16 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Fixed
 
+- **SARIF messages escape `[`, `]` and backslashes,** as SARIF provides, so server text in a
+  result's message is shown as text and never read as an embedded link.
+- **`login` acts on the callback only when it carries the login's `state`.** An error without it
+  no longer ends a login in progress; a request without the right state is answered and ignored.
+- **The plugin sandbox cleans up only what this user's runs left.** Its containers and volumes carry
+  an owner label, a random id kept in the user's config folder, and a leftover's age is judged by
+  the Docker daemon's clock rather than this machine's.
+- **An npm registry lookup encodes every `/` in a package name,** so a name is always one path
+  segment.
+
 - **An agreement in `unaudited` covers a plugin's server that needs a sign-in.** 0.25.0 made an
   agreement enough on its own, and the README said it covers such a server, but `check` started a
   plugin's server only when the lock pinned it. One that `init` or `review` started and could not
@@ -46,6 +56,54 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   so the next release is the one that corrects it there.
 
 ### Security
+
+- **`init` and `review` show each server they would start, and ask, before starting any that
+  `mcp.lock` does not pin as it starts now.** Both read a stdio server by starting it, as the person
+  running them. A launch the lock does not pin (a new server, or a command, arguments, environment
+  names, folder, launch record, release or file that differs from the pin, from a pull request or
+  from a plugin's update) is now listed as written, credentials left out, and asked about at a
+  terminal before anything starts; declined, nothing starts and nothing is written. With no
+  terminal nothing starts and the run exits 2, unless `--start-servers` is given, which starts them
+  without asking and still lists them. `review` now checks for a terminal before it starts
+  anything, not after. A launch the lock pins as it starts now starts as before.
+- **The published `nulladrift` package declares no dependencies.** Its runtime dependencies are
+  bundled into `dist/index.js` from the lockfile CI tested, so the Action, the CI integrations,
+  `npx` and every package manager install the tree a release was built and tested with, rather than
+  whatever the dependencies' ranges match on the day. Their licences ship in
+  `dist/THIRD-PARTY-LICENSES`. CI checks that the packed CLI declares no dependency, imports only
+  Node's own modules, and installs and runs alone.
+- **The plugin sandbox passes no proxy settings from the Docker client's config.** The `docker`
+  client adds the `proxies` of its own `config.json` to every container it runs unless the run sets
+  those variables; each proxy variable is now set to nothing on the sandbox's containers, unless
+  the plugin's definition sets it.
+- **The CircleCI orb and the GitLab component pass `version` and `args` to their script as
+  variables,** never written into the script text. Each argument may hold only letters, digits and
+  `_ . / : = @ , + -`, and is split with globbing off; the GitLab component also checks `args`
+  against that pattern when it is included. Both default images are pinned by digest, and the
+  Bitbucket pipe's image runs as its `node` user rather than root.
+- **The README's examples deliver a report from a job of their own.** The pull request comment and
+  the scheduled issue examples now run `comment` and `issue` in a separate job, handed the report
+  as an artifact, and the README and `SECURITY.md` say why a later step of the job that ran `check`
+  is not separate from its servers, the files a runner reads between steps among the reasons.
+- **The README and `SECURITY.md` say what `run --enforce` is not.** It filters what passes through
+  `run`, the server's stdin and stdout, and is not a boundary against the server's own code, which
+  runs as the same user on the same machine as the client. A sandbox or a user of its own is.
+- **The release is held to an independent rebuild.** `release.yml` builds the tag again in a job
+  that runs no tests, no linters and no install scripts, and publishes only tarballs with the same
+  contents. `release-pr.yml` requires each version file in the release patch to change by its
+  version alone, and no longer restores a pnpm cache in the job that makes the patch.
+- **More invisible characters are escaped in every output.** The Arabic letter mark (U+061C), the
+  Hangul, Khmer and Mongolian fillers and selectors, the combining grapheme joiner, the deprecated
+  format characters, the shorthand and musical format controls, the interlinear annotation marks and
+  the rest of the tag block are now shown escaped in the terminal, Markdown, JSON, SARIF, JUnit and
+  Code Quality output, as the bidi controls already were, and count as hidden text in the steering
+  scan. The set is every default-ignorable and bidi-control code point in Unicode 17.
+- **`run --log` writes only to a regular file of the user's own that no one else can write.** A
+  log that already exists and belongs to another user, can be written by others, or is not a
+  regular file is refused with a message, and a FIFO is refused at once rather than waited on.
+- **`run --enforce` refuses a call, get or read of something withheld whatever its id.** One sent
+  with a `null` id, or with none, is no longer passed to the server; there being no id to answer,
+  nothing is sent back.
 
 - **An npm plugin is pinned only from a tarball that npm and Claude Code read the same way.** A
   tarball with an entry the two could take differently (an unusual header field, name or kind of

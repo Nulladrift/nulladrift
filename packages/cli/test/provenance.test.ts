@@ -183,6 +183,12 @@ describe("resolving against a registry", () => {
     expect((asked[0]?.init?.headers as Record<string, string>)["user-agent"]).toMatch(/^nulladrift\//);
   });
 
+  it("asks for a name with more than one slash as one path segment, never as another package's document", async () => {
+    const { fetch, asked } = registry({});
+    expect(await resolveReference({ ecosystem: "npm", name: "@scope/pkg/other" }, { fetch })).toBeUndefined();
+    expect(asked.map((entry) => entry.url)).toEqual(["https://registry.npmjs.org/@scope%2Fpkg%2Fother/latest"]);
+  });
+
   it("gives no answer for an npm range rather than computing one", async () => {
     const { fetch, asked } = registry({});
     expect(await resolveReference({ ecosystem: "npm", name: "pkg", requested: "^1" }, { fetch })).toBeUndefined();

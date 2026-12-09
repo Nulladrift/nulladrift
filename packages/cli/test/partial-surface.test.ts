@@ -73,6 +73,7 @@ describe("what the commands make of it", () => {
     lockPath: join(root, "mcp.lock"),
     configFiles: [],
     timeoutMs: 15_000,
+    startServers: true,
     allowUnreachable: false,
     format: "json",
     provenance: false,

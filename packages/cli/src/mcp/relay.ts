@@ -101,6 +101,8 @@ function idKey(id: unknown): string | undefined {
 }
 
 const line = (message: unknown): Buffer => Buffer.from(`${JSON.stringify(message)}\n`, "utf8");
+/** A client message refused with no id to answer: neither passed on nor answered. */
+const DROPPED = Symbol("dropped");
 const raw = (bytes: Buffer): Buffer => Buffer.concat([bytes, NEWLINE]);
 
 /** Each list's result schema, as the SDK validates it for `init` and `check`. */
@@ -248,7 +250,8 @@ export class EnforcingRelay {
     }
     if (!Array.isArray(message)) {
       const refusal = this.clientMessage(message);
-      return refusal === undefined ? { toServer: [raw(bytes)], toClient: [] } : { toServer: [], toClient: [line(refusal)] };
+      if (refusal === undefined) return { toServer: [raw(bytes)], toClient: [] };
+      return { toServer: [], toClient: refusal === DROPPED ? [] : [line(refusal)] };
     }
     // A batch (revisions up to 2025-03-26): each request on its own, the refused ones answered together.
     const kept: unknown[] = [];
@@ -256,10 +259,10 @@ export class EnforcingRelay {
     for (const element of message) {
       const refusal = this.clientMessage(element);
       if (refusal === undefined) kept.push(element);
-      else refusals.push(refusal);
+      else if (refusal !== DROPPED) refusals.push(refusal);
     }
-    if (refusals.length === 0) return { toServer: [raw(bytes)], toClient: [] };
-    return { toServer: kept.length > 0 ? [line(kept)] : [], toClient: [line(refusals)] };
+    if (kept.length === message.length) return { toServer: [raw(bytes)], toClient: [] };
+    return { toServer: kept.length > 0 ? [line(kept)] : [], toClient: refusals.length > 0 ? [line(refusals)] : [] };
   }
 
   /** A line from the client too long to read: it is not passed on. */
@@ -311,15 +314,20 @@ export class EnforcingRelay {
     this.options.report({ event: "dropped", reason: `the server's output ended ${bytes} bytes into a message, which was not passed on`, failed: [] });
   }
 
-  /** A client request: recorded, or refused with the error to send back. */
-  private clientMessage(message: unknown): JsonObject | undefined {
+  /**
+   * A client request: recorded, refused with the error to send back, or dropped. Refused whatever
+   * its id: a call sent with `id: null`, or with none, as a notification, still reaches the server
+   * and still runs. Such a message has no id an answer could carry, so it is not passed on and
+   * nothing is sent back.
+   */
+  private clientMessage(message: unknown): JsonObject | typeof DROPPED | undefined {
     if (!isObject(message) || typeof message["method"] !== "string" || Object.hasOwn(message, "result") || Object.hasOwn(message, "error")) return undefined;
     const key = idKey(message["id"]);
-    if (key === undefined) return undefined;
     const method = message["method"];
     const refusal = this.refusal(method, message["params"]);
     if (refusal !== undefined) {
       this.options.report({ event: "refused", method, ...refusal });
+      if (key === undefined) return DROPPED;
       const why = refusal.reason === "withheld" ? "it differs from mcp.lock" : "mcp.lock does not pin it";
       return {
         jsonrpc: "2.0",
@@ -331,7 +339,7 @@ export class EnforcingRelay {
         },
       };
     }
-    this.pending.set(key, { id: message["id"] as Json, method, filtered: FILTERED_METHODS.has(method) });
+    if (key !== undefined) this.pending.set(key, { id: message["id"] as Json, method, filtered: FILTERED_METHODS.has(method) });
     return undefined;
   }
 

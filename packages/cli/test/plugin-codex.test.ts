@@ -71,7 +71,7 @@ async function config(toml: string): Promise<void> {
 const capture = () => capturePlugins({ projectRoot: root, localSources: true, timeoutMs: 20_000, env: {} });
 
 function options(format: CommonOptions["format"] = "human"): CommonOptions {
-  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT, allowUnreachable: false, format, provenance: false };
+  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT, startServers: true, allowUnreachable: false, format, provenance: false };
 }
 
 async function captured<T>(run: () => Promise<T>): Promise<{ result: T; stdout: string; output: string }> {

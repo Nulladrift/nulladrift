@@ -259,7 +259,7 @@ describe("a Codex skill's MCP dependencies", () => {
         await mkdir(dirname(join(root, file)), { recursive: true });
         await writeFile(join(root, file), text, "utf8");
       }
-      const options: CommonOptions = { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 20_000, allowUnreachable: false, format: "human", provenance: false };
+      const options: CommonOptions = { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 20_000, startServers: true, allowUnreachable: false, format: "human", provenance: false };
       const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
       const saved = process.env["HOME"];

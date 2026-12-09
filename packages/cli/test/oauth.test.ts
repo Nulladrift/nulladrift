@@ -15,6 +15,7 @@ import { parseServerMap } from "../src/config/parsers";
 import { captureSurface } from "../src/mcp/capture";
 import { authFailureKind, isAuthFailure, UnreachableServerError } from "../src/mcp/types";
 import { createAuthProvider, credentialPath, FileTokenProvider, hasStoredCredentials, InteractiveAuthRequiredError, openInBrowser } from "../src/mcp/oauth";
+import { awaitCallback } from "../src/commands/login";
 
 let configHome: string;
 let previous: string | undefined;
@@ -378,6 +379,47 @@ describe("opening an authorization page", () => {
         continue;
       }
       expect(openInBrowser(url), address).toBe(false);
+    }
+  });
+});
+
+/*
+ * The loopback callback `login` listens on. Any process on the machine, or a page in the browser,
+ * can find its port, so only an answer that carries the state the authorization server was sent
+ * may settle the login, an error included.
+ */
+describe("the login callback", () => {
+  it("ignores an error or a code without the state, and acts on the answer that carries it", async () => {
+    const callback = await awaitCallback("expected-state");
+    try {
+      const settled = callback.wait();
+      let done: unknown;
+      settled.then(
+        (result) => (done = result),
+        (error: unknown) => (done = error),
+      );
+      const ask = (query: string) => fetch(`${callback.redirectUrl}?${query}`).then((response) => response.status);
+      expect(await ask("error=access_denied")).toBe(400);
+      expect(await ask("error=access_denied&state=guess")).toBe(400);
+      expect(await ask("code=planted&state=guess")).toBe(400);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(done).toBeUndefined();
+      expect(await ask("code=real&state=expected-state")).toBe(200);
+      expect(await settled).toMatchObject({ code: "real", state: "expected-state" });
+    } finally {
+      callback.close();
+    }
+  });
+
+  it("ends the login on an error the authorization server sent with the state", async () => {
+    const callback = await awaitCallback("expected-state");
+    try {
+      const settled = callback.wait();
+      settled.catch(() => {});
+      await fetch(`${callback.redirectUrl}?error=access_denied&error_description=denied&state=expected-state`);
+      await expect(settled).rejects.toThrow("access_denied: denied");
+    } finally {
+      callback.close();
     }
   });
 });

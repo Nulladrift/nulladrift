@@ -133,7 +133,7 @@ describe.skipIf(process.platform === "win32")("a stdio server's processes", () =
       JSON.stringify({ mcpServers: { stubborn: { command: "bash", args: ["-c", `"${process.execPath}" "${script}"; echo exited >&2`], env: { PID_FILE: pidFile } } } }),
       "utf8",
     );
-    const cli = spawn(process.execPath, ["--import", "tsx", join(PACKAGE, "src", "index.ts"), "init", "--timeout", "30000", "--cwd", root], {
+    const cli = spawn(process.execPath, ["--import", "tsx", join(PACKAGE, "src", "index.ts"), "init", "--start-servers", "--timeout", "30000", "--cwd", root], {
       cwd: PACKAGE,
       env: { ...process.env, HOME: join(root, "no-home"), NO_COLOR: "1" },
       stdio: "ignore",

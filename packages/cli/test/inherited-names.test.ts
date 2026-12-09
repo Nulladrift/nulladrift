@@ -46,7 +46,7 @@ const fixture = `"fixture": ${JSON.stringify({ command: process.execPath, args: 
 const exitsAt = (name: string) => `${JSON.stringify(name)}: ${JSON.stringify({ command: process.execPath, args: ["-e", "process.exit(1)"] })}`;
 
 function options(root: string, overrides: Partial<CommonOptions> = {}): CommonOptions {
-  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, allowUnreachable: false, format: "human", ...overrides };
+  return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, startServers: true, allowUnreachable: false, format: "human", ...overrides };
 }
 
 async function run<T>(root: string, body: () => Promise<T>): Promise<{ result: T; output: string }> {

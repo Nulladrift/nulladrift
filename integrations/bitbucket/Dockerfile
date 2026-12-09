@@ -8,5 +8,10 @@ RUN npm install --global "nulladrift@${VERSION}" --registry=https://registry.npm
  && test "$(/usr/local/bin/nulladrift --version)" = "${VERSION}" \
  && npm cache clean --force
 COPY pipe.sh /pipe.sh
-RUN chmod +x /pipe.sh
+RUN chmod 0755 /pipe.sh
+# Not root. nulladrift, and every MCP server it starts, run as the image's `node` user (uid 1000),
+# which owns nothing nulladrift was installed into, so a server cannot rewrite the auditor that
+# runs after it or anything else in the image.
+USER node
+ENV HOME=/home/node
 ENTRYPOINT ["/pipe.sh"]

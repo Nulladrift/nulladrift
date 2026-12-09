@@ -481,7 +481,8 @@ async function resolveNpm(reference: ArtifactReference, options: ResolveOptions)
    * needs. One the configuration under audit picks is not asked: see `fetchedElsewhere`.
    */
   const registry = (options.npmRegistry ?? resolverNpmRegistry()).replace(/\/+$/, "");
-  const body = (await getJson(`${registry}/${reference.name.replace("/", "%2F")}/${encodeURIComponent(asked)}`, options)) as
+  // One path segment, however many slashes a name holds: a second one would name another document.
+  const body = (await getJson(`${registry}/${reference.name.replaceAll("/", "%2F")}/${encodeURIComponent(asked)}`, options)) as
     | { version?: unknown; dist?: { integrity?: unknown; shasum?: unknown } }
     | undefined;
   if (typeof body?.version !== "string") return undefined;
