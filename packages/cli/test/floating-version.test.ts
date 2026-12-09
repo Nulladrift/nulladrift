@@ -30,6 +30,15 @@ import { readCheckReport } from "../src/report/read";
 import { renderSarifReport } from "../src/report/sarif";
 import type { AuditReport, FloatingServer } from "../src/report/types";
 
+/*
+ * An image's registry is reached through the address guard (`addressGuardedFetch`), which does not
+ * go through the global `fetch` these tests stub. Here it does, so that no lookup leaves the machine.
+ */
+vi.mock("../src/plugins/http", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/plugins/http")>();
+  return { ...actual, addressGuardedFetch: () => ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => globalThis.fetch(input, init)) as typeof fetch };
+});
+
 const ROOT = "/work/project";
 const DIGEST = `sha256:${"d".repeat(64)}`;
 const run = (command: string, ...args: string[]): ConfiguredStdio => ({ type: "stdio", command, args, env: {} });

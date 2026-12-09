@@ -10,8 +10,8 @@
  * - a symbolic link is a blob holding its target, never a link on disk that something could follow;
  * - no path in the tree can choose where anything is written, since nothing is written.
  *
- * git is run as a child process with no shell, a timeout, prompts off and the protocols limited to
- * https, http and ssh. A token, where one is used, goes in an environment variable git reads as
+ * git is run as a child process with no shell, a timeout, prompts off, redirects not followed and the
+ * protocols limited to https, http and ssh. A token, where one is used, goes in an environment variable git reads as
  * config, never on the command line, where any process on the machine can read it.
  */
 import { spawn } from "node:child_process";
@@ -45,6 +45,11 @@ const SAFE_CONFIG = [
   "filter.lfs.smudge=",
   "filter.lfs.process=",
   "filter.lfs.required=false",
+  /*
+   * A redirect is not followed, so the address fetched is the one checked as written (`gitRemote`).
+   * A remote that answers with one fails the fetch, and says so.
+   */
+  "http.followRedirects=false",
   "http.lowSpeedLimit=1000",
   "http.lowSpeedTime=30",
   "credential.interactive=never",
@@ -131,6 +136,9 @@ function gitReason(stderr: string): string | undefined {
     .map((line) => line.trim())
     .filter((line) => line.length > 0 && !line.startsWith("hint:"));
   const fatal = lines.find((line) => line.startsWith("fatal:") || line.startsWith("error:")) ?? lines[0];
+  if (fatal !== undefined && /returned error: 30[12378]\b/.test(fatal)) {
+    return "the remote answered with a redirect, which is not followed: give the address it redirects to";
+  }
   return fatal?.replace(/\/\/[^/@\s]+@/g, "//").slice(0, 300);
 }
 
