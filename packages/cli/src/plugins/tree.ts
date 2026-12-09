@@ -72,7 +72,7 @@ export function insidePath(path: string): string | undefined {
 }
 
 /** Where a link at `path` pointing at `target` lands, relative to the plugin root, or nothing when it leaves the plugin. */
-function linkLands(path: string, target: string): string | undefined {
+export function linkLands(path: string, target: string): string | undefined {
   if (target.startsWith("/") || /^[A-Za-z]:[\\/]/.test(target)) return undefined;
   const joined = posix.normalize(posix.join(posix.dirname(path), target.replace(/\\/g, "/")));
   return joined === ".." || joined.startsWith("../") ? undefined : joined;
