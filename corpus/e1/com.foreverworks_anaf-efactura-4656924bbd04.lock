@@ -19,7 +19,7 @@
       "serverInfo": {
         "name": "anaf-efactura",
         "title": "ANAF e-Factura",
-        "version": "0.4.0",
+        "version": "0.5.0",
         "websiteUrl": "https://foreverworks.github.io/mcps/servers/anaf-efactura/",
         "icons": [
           {
@@ -38,7 +38,7 @@
         {
           "name": "build_invoice",
           "title": "Build a CIUS-RO invoice",
-          "description": "Write a Romanian e-Factura invoice (UBL 2.1, CIUS-RO) from fields: seller and buyer, lines with their net price, quantity and VAT category, the currency, the payment terms. Totals are computed exactly (each line rounded to 2 decimals, VAT once per category and rate), and the draft is checked first: CIF, CNP and IBAN check digits, the county and Bucharest sector, the VAT rules per category, CIUS-RO's lengths, every problem named at once. The XML is attached to the answer as a file, with its sha256 and the totals in the answer; this server keeps no copy. Nothing is sent to ANAF. An invoice in another currency needs vat_exchange_rate (RON per unit), so its VAT is stated in RON too.",
+          "description": "Write a Romanian e-Factura invoice (UBL 2.1, CIUS-RO) from fields: seller and buyer, lines with their net price, quantity and VAT category, the currency, the payment terms. Totals are computed exactly (each line rounded to 2 decimals, VAT once per category and rate), and the draft is checked first: CIF, CNP and IBAN check digits, the county and Bucharest sector, the VAT rules per category, CIUS-RO's lengths, every problem named at once. The XML is attached to the answer as a file, with its sha256 and the totals in the answer; this server keeps no copy. Nothing is sent to ANAF. An invoice in another currency needs vat_exchange_rate (RON per unit), so its VAT is stated in RON too. Goods sold to a VAT-registered buyer in another EU country are category K: give both VAT ids, delivery_address (its country, and the street, city and county CIUS-RO asks for) and the delivery_date or invoice_period; the exemption defaults to VATEX-EU-IC. A final invoice that deducts several advances names each in preceding_invoices, one reference per item, in order (preceding_invoice stays for a single one; not both).",
           "inputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
@@ -142,7 +142,47 @@
                 "description": "ISO 4217, RON by default.",
                 "type": "string"
               },
+              "delivery_address": {
+                "description": "Where the goods were delivered (BG-15). Required for VAT category K, whose rule asks for its country.",
+                "properties": {
+                  "additional_street": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "city": {
+                    "description": "In Bucharest, the sector: \"Sector 3\" is written SECTOR3.",
+                    "maxLength": 50,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "country": {
+                    "description": "ISO 3166-1 alpha-2 country the goods were delivered to (BR-IC-12): DE, FR.",
+                    "maxLength": 2,
+                    "minLength": 2,
+                    "type": "string"
+                  },
+                  "county": {
+                    "description": "The country subdivision (BT-79): the county code for Romania (CJ, B), the region's own code abroad.",
+                    "type": "string"
+                  },
+                  "postal_code": {
+                    "maxLength": 20,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "street": {
+                    "description": "Street and number. CIUS-RO asks for it, the city and the county once there is an address (BR-RO-180, -201, -211).",
+                    "maxLength": 150,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["country"],
+                "type": "object"
+              },
               "delivery_date": {
+                "description": "The actual delivery date. Intra-community supply (K) needs this or invoice_period.",
                 "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                 "type": "string"
               },
@@ -214,8 +254,8 @@
                     },
                     "vat_category": {
                       "default": "S",
-                      "description": "S standard (default), Z zero rated, E exempt, AE reverse charge, G export outside the EU, O outside the scope of VAT.",
-                      "enum": ["S", "Z", "E", "AE", "G", "O"],
+                      "description": "S standard (default), Z zero rated, E exempt, AE reverse charge, K intra-community supply of goods (needs delivery_address, a delivery_date or invoice_period, and both VAT ids), G export outside the EU, O outside the scope of VAT.",
+                      "enum": ["S", "Z", "E", "AE", "K", "G", "O"],
                       "type": "string"
                     },
                     "vat_percent": {
@@ -289,13 +329,14 @@
                 "type": "object"
               },
               "preceding_invoice": {
-                "description": "The invoice this one corrects or reverses.",
+                "description": "The one invoice this one corrects, reverses or finalises. Several: use preceding_invoices instead, not both.",
                 "properties": {
                   "issue_date": {
                     "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                     "type": "string"
                   },
                   "number": {
+                    "description": "The earlier invoice's number.",
                     "maxLength": 200,
                     "minLength": 1,
                     "type": "string"
@@ -303,6 +344,27 @@
                 },
                 "required": ["number"],
                 "type": "object"
+              },
+              "preceding_invoices": {
+                "description": "Every invoice this one refers to, written in this order: a final invoice deducting several advances names each of them. Not together with preceding_invoice.",
+                "items": {
+                  "properties": {
+                    "issue_date": {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    },
+                    "number": {
+                      "description": "The earlier invoice's number.",
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["number"],
+                  "type": "object"
+                },
+                "minItems": 1,
+                "type": "array"
               },
               "seller": {
                 "description": "The seller: your company.",
@@ -407,11 +469,11 @@
               },
               "vat_exemptions": {
                 "default": [],
-                "description": "Why a category carries no VAT: required for E (a VATEX-EU code or the law's words); AE, G and O default to VATEX-EU-AE, -G, -O.",
+                "description": "Why a category carries no VAT: required for E (a VATEX-EU code or the law's words); AE, K, G and O default to VATEX-EU-AE, -IC, -G, -O.",
                 "items": {
                   "properties": {
                     "category": {
-                      "enum": ["S", "Z", "E", "AE", "G", "O"],
+                      "enum": ["S", "Z", "E", "AE", "K", "G", "O"],
                       "type": "string"
                     },
                     "code": {
@@ -589,7 +651,7 @@
           "meta": {
             "foreverworks.com/access": "read"
           },
-          "digest": "sha256:78d575800f3aef24b6ded6e17bad12d08eb9751be3a602edc2c4924776335ec3"
+          "digest": "sha256:1e22c9e290d202902e93d16cda7baa0df6c8a9f0edb2d194ffeb47fca36487d1"
         },
         {
           "name": "health",
@@ -1594,7 +1656,7 @@
           "digest": "sha256:e8d34f88d2bdc474bf9632f454b54d770765791eeda22b755f53dc1a75ee717f"
         }
       ],
-      "digest": "sha256:6d6a5fc89384126f1765cf312e7a5a6ed941de67fab863659d12e0676b9d89c4"
+      "digest": "sha256:ee47b0e7f5992271211f63f917dcacad8c1aea2679b321b62357d092e42605c7"
     }
   }
 }
