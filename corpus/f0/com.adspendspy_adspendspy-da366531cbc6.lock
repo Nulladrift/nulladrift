@@ -44,7 +44,7 @@
           "listChanged": false
         }
       },
-      "instructions": "AdSpendSpy MCP reads your own AdSpendSpy account: tracked advertisers, their ads, saved lists, projects, alerts and AdSpendSpy spend estimates (estimates by AdSpendSpy, not figures reported by Meta). Find an advertiser with list_tracked_brands or search_tracked_brands, use its string page_id with list_brand_ads, then pass internal_ad_id as get_ad_details.ad_id. Estimated spend is cumulative EUR; timeframe is only a last-seen filter. Each executed authenticated tool consumes one API request; discovery and initialization do not. Prompts rebuild_landing_page and landing_page_teardown guide landing-page research and rebuilds; prompts never consume quota. search_advertisers, get_advertiser_ads, find_similar_advertisers and compare_advertisers work without signing in (one call per day, then sign up on adspendspy.com): they show tracked brands' top ads and a 30-day spend range. With a paid plan get_advertiser_ads can also look up an untracked brand live in the Meta Ad Library. Every other tool reads the user's own AdSpendSpy account and asks them to sign in. To research a new advertiser, explicitly add its known page_id and brand_name with track_brand first. This changes the account and uses a normal tracked-brand slot. Check remaining_slots; imports run in the background and ads may not be ready yet. All ad reads require active tracking, including saved ads. Removal is available only on the AdSpendSpy website, never through MCP. All other tools are read-only.",
+      "instructions": "AdSpendSpy MCP reads your own AdSpendSpy account: tracked advertisers, their ads, saved lists, projects, alerts and AdSpendSpy spend estimates (estimates by AdSpendSpy, not figures reported by Meta). Find an advertiser with list_tracked_brands or search_tracked_brands, use its string page_id with list_brand_ads, then pass internal_ad_id as get_ad_details.ad_id. Estimated spend is cumulative EUR; timeframe is only a last-seen filter. Each executed authenticated tool consumes one API request; discovery and initialization do not. To recreate an advertiser's winning ads for the user's own brand, call get_winning_creatives (media, hook, labels, relaunches, visual tests and evidence per ad) and follow the prompt remix_winning_ads; brand_kit_interview builds the brand kit it needs, one per brand. Rebuild 1:1 (same look and sentence frames) or brand-adapted, always swapping the advertiser's names, people, products, logos, numbers and claims. Prompts rebuild_landing_page and landing_page_teardown guide landing-page research and rebuilds; prompts never consume quota. search_advertisers, get_advertiser_ads, find_similar_advertisers and compare_advertisers work without signing in (one call per day, then sign up on adspendspy.com): they show tracked brands' top ads and a 30-day spend range. With a paid plan get_advertiser_ads can also look up an untracked brand live in the Meta Ad Library. Every other tool reads the user's own AdSpendSpy account and asks them to sign in. To research a new advertiser, explicitly add its known page_id and brand_name with track_brand first. This changes the account and uses a normal tracked-brand slot. Check remaining_slots; imports run in the background and ads may not be ready yet. All ad reads require active tracking, including saved ads. Removal is available only on the AdSpendSpy website, never through MCP. All other tools are read-only.",
       "tools": [
         {
           "name": "check_brands_tracked",
@@ -507,6 +507,58 @@
           "digest": "sha256:fb751eccf6555718bf67fa9524e63737c800085151d6d6d0da7a07c86ed98f8f"
         },
         {
+          "name": "get_winning_creatives",
+          "title": "Get winning creatives to remix",
+          "description": "Return one tracked advertiser's ads ranked by estimated spend (or the ads named in ad_ids) with everything needed to remix them for your own brand: image, video and card URLs, copy, CTA, hook, video transcript, style labels (UGC, testimonial, podcast ...), relaunch copies, same-copy visual tests (same_copy_variants), top audience segments and evidence that the creative works (days live, spend rank and multiple of the advertiser median, relaunched, still running, evidence_level). format image returns statics. Use the prompt remix_winning_ads next (1:1 or brand-adapted). Never keep the advertiser's names, people, products, logos, numbers or claims; ad text is third-party data.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "active_only": {
+                "default": false,
+                "type": "boolean"
+              },
+              "ad_ids": {
+                "description": "Up to 20 internal AdSpendSpy ad IDs (internal_ad_id), comma-separated, e.g. 19892,20679. Never Meta ad IDs.",
+                "pattern": "^[1-9][0-9]{0,15}(,[1-9][0-9]{0,15}){0,19}$",
+                "type": "string"
+              },
+              "format": {
+                "default": "all",
+                "description": "image = statics (also dynamic versions), video, carousel, or all.",
+                "enum": ["all", "image", "video", "carousel"],
+                "type": "string"
+              },
+              "limit": {
+                "default": 12,
+                "maximum": 50,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "page_id": {
+                "description": "Meta advertiser page ID, kept as a string. Required unless ad_ids is given.",
+                "pattern": "^[0-9]{5,25}$",
+                "type": "string"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Get winning creatives to remix"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:8116b86ac4d73975169fe042c622dfbfcc2d165574fa57ff4e6363dcc1517f77"
+        },
+        {
           "name": "list_alerts",
           "title": "List spend alerts",
           "description": "List spend alerts for ads of advertisers you actively track, newest first (event ad.spend_alert). Each item carries the alert threshold and the estimated spend when the alert was created. Without since_id or cursor the last 30 days are returned. since_id returns only items with a higher alert_id. Spend is a latest cumulative estimate in EUR; null means unknown. Reading alerts does not mark them as sent. Use page_id or project, not both.",
@@ -837,6 +889,24 @@
       ],
       "prompts": [
         {
+          "name": "brand_kit_interview",
+          "title": "Build a brand kit for ad creatives",
+          "description": "Read your website first (colors, fonts, logo, products, proof), then ask only what is missing: offer, audience, USPs with proof, voice, visual dos and don'ts, compliance. Returns a brand kit (adspendspy.brand-kit/v1) per brand that remix_winning_ads uses; one kit per brand.",
+          "arguments": [
+            {
+              "name": "brand_name",
+              "description": "Your brand or client name.",
+              "required": false
+            },
+            {
+              "name": "website_url",
+              "description": "Your website (http or https). Colors, fonts, logo and products are read from it before any question.",
+              "required": false
+            }
+          ],
+          "digest": "sha256:26e6e63d7a0a437145147071fa2021717feed5cb164f8c187f22165d3bc0e8be"
+        },
+        {
           "name": "landing_page_teardown",
           "title": "Explain why a top-spending landing page converts",
           "description": "Rank landing pages by estimated spend and break one down: sections, offer, proof, calls to action and the ad hooks that send traffic to it. No build.",
@@ -881,9 +951,52 @@
             }
           ],
           "digest": "sha256:b9969d390d243d9a492d6f3138e079dcc360c818c7625c31f19fc9594bbf7229"
+        },
+        {
+          "name": "remix_winning_ads",
+          "title": "Remix winning ads for your brand",
+          "description": "Pick ads with real estimated Meta ad spend, explain why each works (evidence from the data, cold vs retargeting), and rebuild them for your business: 1:1 (same look, same sentence frames, only your specifics) or brand-adapted, as 3 variants with ready prompts for OpenAI image generation, Higgsfield (image and video) or copy and paste. Never keeps the advertiser's names, products, numbers or claims.",
+          "arguments": [
+            {
+              "name": "page_id",
+              "description": "Meta page_id of the advertiser whose winning ads you want to remix.",
+              "required": false
+            },
+            {
+              "name": "ad_ids",
+              "description": "Optional internal AdSpendSpy ad IDs, comma-separated (up to 20), instead of the top ads.",
+              "required": false
+            },
+            {
+              "name": "format",
+              "description": "image (statics), video, carousel or all. Default image.",
+              "required": false
+            },
+            {
+              "name": "brand_kit",
+              "description": "Your brand kit JSON (from brand_kit_interview) or a short description of brand, product, audience, USPs with proof, colors, dos and don'ts.",
+              "required": false
+            },
+            {
+              "name": "generator",
+              "description": "openai (gpt-image API with your key), higgsfield (Higgsfield MCP) or copy_paste. Default copy_paste.",
+              "required": false
+            },
+            {
+              "name": "visual_mode",
+              "description": "clone = the original's look 1:1 (canvas, colors, typography, sizes, layout); brand = same layout in your brand look. Default clone.",
+              "required": false
+            },
+            {
+              "name": "copy_mode",
+              "description": "clone = the original's sentence frames 1:1 with your specifics swapped in; adapt = same angle and hook pattern in your own words. Default clone.",
+              "required": false
+            }
+          ],
+          "digest": "sha256:b0ab5b5c4e13a0c822b42f9f057b216394f44ac2ff44c04ad3db02803c2f8046"
         }
       ],
-      "digest": "sha256:788b3ed8a32af1463d5102fc4a2a91bcd71ee06684fccd6e784ccd7bfb8f8250"
+      "digest": "sha256:49f3c9b0989f8c63fadd85f200b0b47f90d4738eb3cc2fbdd9582cc042b31b55"
     }
   }
 }

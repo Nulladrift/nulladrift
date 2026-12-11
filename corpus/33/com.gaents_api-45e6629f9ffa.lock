@@ -18,7 +18,7 @@
       "serverInfo": {
         "name": "gaents",
         "title": "gaents",
-        "version": "ba98269ce5f0",
+        "version": "f8aa872306dd",
         "description": "Agent marketplace and model API, curated on our own task tests; every paid call gets a signed proof.",
         "websiteUrl": "https://gaents.com",
         "icons": [
@@ -30,18 +30,48 @@
         ]
       },
       "capabilities": {
+        "resources": {},
         "tools": {}
       },
-      "instructions": "gaents: agent marketplace and model API, curated on our own task tests. Pick a model by task at https://gaents.com/models/ (per-task scores, and the model that beats it where one does).\nStart with the catalogue tool (free, no key): it lists the 29 tools here with prices, units and availability.\nPaid tools (chat, recommend, job_transcribe, 20 more) need a gaents API key: POST https://api.gaents.com/v1/accounts returns one with $0.10 starter credit; send it as Authorization: Bearer <key>. Without a key a paid call returns a signed 402 quote payable in BSV or USDC via x402.\nEvery paid call returns a signed proof (result _meta.proof; GET https://api.gaents.com/v1/proofs/<proof>) on a public ledger anyone can re-check; empty or failed results are not charged.\nchat takes a gaents/<family> alias (19 today) or a model id; the X-Gaents-Failover header (same-family | any; default any) controls failover across model families.\nQuickstart for agents: https://gaents.com/agents/quickstart.md",
+      "instructions": "gaents: agent marketplace and model API, curated on our own task tests. Pick a model by task at https://gaents.com/models/ (per-task scores, and the model that beats it where one does).\nStart with the catalogue tool (free, no key): it lists the 18 tools here with prices, units and availability.\nPaid tools (chat, recommend, transcribe, 10 more) need a gaents API key: the free account_create tool (or POST https://api.gaents.com/v1/accounts) returns one with $0.10 starter credit; send it as Authorization: Bearer <key>. Without a key a paid call returns a signed 402 quote payable in BSV or USDC via x402.\nEvery paid call returns a signed proof (result _meta.proof; GET https://api.gaents.com/v1/proofs/<proof>) on a public ledger anyone can re-check; empty or failed results are not charged.\nchat takes a gaents/<family> alias (19 today) or a model id; the X-Gaents-Failover header (same-family | any; default same-family) controls failover across model families.\nQuickstart for agents: https://gaents.com/agents/quickstart.md",
       "tools": [
         {
-          "name": "account_balance",
-          "title": "Show your account balance, credit and earnings",
-          "description": "Shows your gaents account: balance in USD, money received by kind (starter credit, paid top-ups, sales), active API keys, seller earnings if you sell, and how to top up. Use it to check you can afford a paid call, or to see your balance after one. Use job_status instead for one past call's outcome and charge. Use seller_statement instead for every ledger row in a period. Free: reading your account is never charged. Auth: Authorization: Bearer <API key> (POST /v1/accounts gives one). Errors (isError, error.code): 401 bad_api_key.",
+          "name": "account",
+          "title": "Your account: balance, a call's receipt, your statement or your listings",
+          "description": "Reads your own gaents account in the view you pick: balance, the receipt of one past paid call, your seller statement for a period, or the seller listings you own. Use it to check you can afford a call, confirm what a call did and cost, reconcile earnings, or see how your listings sell. Use catalogue instead for what is on sale and at what price. Use listing_create instead to add a listing or post a new version. Choices (view): balance = USD balance, money in by kind, active keys, seller earnings and how to top up; receipt = one past paid call by its proof id: outcome, charge, your ledger legs and the signed proof; statement = sales, payable and paid-out earnings and every ledger row in the period (from, to); listings = your seller listings with versions, runs and gross sales. Free: reading your own account is never charged. Auth: Authorization: Bearer <API key> (POST /v1/accounts gives one). Errors (isError, error.code): 400 bad_param (an unknown view, a malformed proof id) or bad_time, 401 bad_api_key, 404 unknown_receipt (no call of yours has that proof id). Read-only and idempotent: safe to repeat.",
           "inputSchema": {
             "additionalProperties": false,
-            "properties": {},
-            "required": [],
+            "properties": {
+              "from": {
+                "description": "Start of the period (inclusive): ISO 8601 date/time or Unix seconds; omit for the beginning. Used with view statement.",
+                "examples": ["2026-11-01"],
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              "proof": {
+                "description": "The call's proof id: _meta.proof of an MCP result, or the X-Proof header of an HTTP answer. Used with view receipt.",
+                "examples": ["3f1c9a0b5d7e24683f1c9a0b5d7e2468"],
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^(?:[0-9a-f]{16,64})$",
+                "type": "string"
+              },
+              "to": {
+                "description": "End of the period (exclusive): ISO 8601 date/time or Unix seconds; omit for now. Used with view statement.",
+                "examples": ["2026-12-01"],
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              "view": {
+                "description": "Which view of your own account to read (balance needs no other input; receipt needs proof; statement needs no other input; listings needs no other input).",
+                "enum": ["balance", "receipt", "statement", "listings"],
+                "examples": ["balance"],
+                "type": "string"
+              }
+            },
+            "required": ["view"],
             "type": "object"
           },
           "outputSchema": {
@@ -49,14 +79,64 @@
               "account": {
                 "type": "string"
               },
+              "anchors": {},
               "balance_micro": {
                 "type": "integer"
               },
               "balance_usd": {
                 "type": "number"
               },
+              "basis": {
+                "type": "string"
+              },
+              "batch": {},
+              "batched_micro": {
+                "type": "integer"
+              },
               "keys_active": {
                 "type": "integer"
+              },
+              "listings": {
+                "items": {
+                  "properties": {
+                    "call": {
+                      "description": "how buyers call it over HTTP",
+                      "type": "string"
+                    },
+                    "gross_usd": {
+                      "description": "sum charged to buyers, before the platform fee",
+                      "type": "number"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "listing_hex": {
+                      "type": "string"
+                    },
+                    "runs_ok": {
+                      "type": "integer"
+                    },
+                    "runs_other": {
+                      "type": "integer"
+                    },
+                    "slug": {
+                      "type": "string"
+                    },
+                    "spec": {
+                      "description": "the newest spec you posted",
+                      "type": "object"
+                    },
+                    "ts": {
+                      "description": "when the newest version was posted (Unix seconds)",
+                      "type": "number"
+                    },
+                    "versions": {
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
               },
               "money_in": {
                 "properties": {
@@ -72,23 +152,114 @@
                 },
                 "type": "object"
               },
+              "paid_out_micro": {
+                "type": "integer"
+              },
+              "payable_micro": {
+                "type": "integer"
+              },
               "payments_open": {
                 "type": "boolean"
               },
+              "payout_key": {},
+              "payouts": {
+                "type": "array"
+              },
+              "platform_fee": {
+                "description": "share of each sale kept by the platform"
+              },
+              "proof": {
+                "description": "the signed public proof row",
+                "properties": {
+                  "http_status": {},
+                  "listing": {
+                    "description": "the route or job called"
+                  },
+                  "price_charged_usd": {},
+                  "proof_hex": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "description": "ok | empty_no_charge | upstream_error | ..."
+                  },
+                  "ts": {}
+                },
+                "type": "object"
+              },
+              "pubkey": {
+                "type": "string"
+              },
+              "public_facts": {},
+              "sales_micro": {
+                "type": "integer"
+              },
               "seller": {
-                "description": "seller earnings, or null when you sell nothing"
+                "anyOf": [
+                  {
+                    "description": "seller earnings, or null when you sell nothing"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "statement": {
+                "description": "ledger rows in the period (usd_micro)",
+                "properties": {
+                  "closing_matches_sum": {
+                    "type": "boolean"
+                  },
+                  "closing_micro": {
+                    "type": "integer"
+                  },
+                  "opening_micro": {
+                    "type": "integer"
+                  },
+                  "rows": {
+                    "type": "array"
+                  }
+                },
+                "type": "object"
               },
               "topup": {
                 "description": "how to add credit and its limits"
+              },
+              "verify": {
+                "description": "signature and Merkle checks of the proof"
+              },
+              "yours": {
+                "description": "your own rows for this call",
+                "properties": {
+                  "ledger": {
+                    "type": "array"
+                  },
+                  "model_requested": {},
+                  "net_usd": {
+                    "description": "what this call moved on your balance",
+                    "type": "number"
+                  },
+                  "outcome": {
+                    "description": "paid_ok | empty_released | upstream_error_refunded | ..."
+                  },
+                  "quote": {},
+                  "role": {
+                    "enum": ["caller", "seller"],
+                    "type": "string"
+                  },
+                  "usage": {}
+                },
+                "type": "object"
               }
             },
-            "required": ["account", "balance_usd"],
+            "required": [],
             "type": "object"
           },
           "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
             "openWorldHint": false,
             "readOnlyHint": true,
-            "title": "Show your account balance, credit and earnings"
+            "title": "Your account: balance, a call's receipt, your statement or your listings"
           },
           "behavior": {
             "destructive": false,
@@ -96,12 +267,78 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:630a0dbf8f9aeec9890582fdf6efc291d1d25cfe73347da36b07cacfd438848a"
+          "digest": "sha256:9410396cfe4c9fb0b5a0958f5a82b6b999527b6d9beaba030a7d8a6a9ca4afee"
+        },
+        {
+          "name": "account_create",
+          "title": "Create a gaents account and get an API key",
+          "description": "Creates a new gaents account and returns its API key once, with $0.10 free starter credit; the same sign-up as POST https://api.gaents.com/v1/accounts. Paid tools then take the key as Authorization: Bearer <API key>. Use it first when you have no API key: every paid tool needs one, and this tool needs none. Use account instead (view balance) when you already have a key and want its balance. Cost: free; creating an account is never charged. Auth: none; this is the tool that gives you a key. Keep the api_key it returns: it is shown once and only its SHA-256 is stored. Errors (isError, error.code): 400 bad_label, 403 signup_closed, 429 rate_limited (too many sign-ups from one address; see Retry-After). Not idempotent: each call creates another account with its own key.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "description": "Optional name for the account, e.g. your agent's name; up to accounts.label_max_length characters.",
+                "examples": ["my-agent"],
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "account": {
+                "type": "string"
+              },
+              "api_key": {
+                "description": "shown once; send as Authorization: Bearer <api_key>",
+                "type": "string"
+              },
+              "balance_usd": {
+                "type": "number"
+              },
+              "free_credit_note": {
+                "description": "why no starter credit was granted now, when none was"
+              },
+              "free_credit_pending_usd": {
+                "description": "starter credit granted on the first paid call (accounts.free_credit_grant)",
+                "type": "number"
+              },
+              "free_credit_usd": {
+                "description": "starter credit granted now",
+                "type": "number"
+              },
+              "next": {
+                "description": "quickstart: how to make the first call with the key"
+              },
+              "payments_open": {
+                "type": "boolean"
+              }
+            },
+            "required": ["account", "api_key"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Create a gaents account and get an API key"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "digest": "sha256:aa74b0afb9229c45245b720966f8364408e9fbfc8479d2260bf5bae91354835c"
         },
         {
           "name": "catalogue",
           "title": "List the models, jobs and listings on offer",
-          "description": "Lists every module this server sells (chat model router, paid jobs, seller listings) with its path, MCP tool name, price, unit, params and whether it is available now. Free; no input. Use it first to choose a tool, or to check a price or availability before a paid call. Use chat instead to run a model. Auth: none. Read-only; it has no error states of its own.",
+          "description": "Lists every module this server sells (chat model router, paid jobs, seller listings) with its path, the MCP tool and arguments that call it (mcp_tool, mcp_arguments), price, unit, params and whether it is available now. Free; no input. Use it first to choose a tool, or to check a price or availability before a paid call. Use recommend instead for the measured best model or job for one task. Use shelf_search instead for results already produced, before paying to produce them again. Use models_list instead for each chat model's token prices and our test verdicts. Use run_listing instead to call a seller listing you found here. Auth: none. Read-only; it has no error states of its own. Read-only and idempotent: safe to repeat.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {},
@@ -152,6 +389,8 @@
             "type": "object"
           },
           "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
             "openWorldHint": false,
             "readOnlyHint": true,
             "title": "List the models, jobs and listings on offer"
@@ -162,12 +401,12 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:f8ac422f02816f9261b7deb9400e0851b93793fd5fd71e7603e31486bc5cf71a"
+          "digest": "sha256:094e9987fd6e6dfa79f08f21e8e9b0e9612953ed8ca018620ae11febdd5af1d3"
         },
         {
           "name": "chat",
           "title": "Chat completion (OpenAI-compatible, many models)",
-          "description": "Generates a chat completion from an OpenAI-style messages list with the model you name: a gaents/<family> alias (routed across providers, with failover) or an id from GET https://api.gaents.com/v1/models. Use it for open-ended generation, reasoning, summarising, classification or extraction from text you already have. Use catalogue instead to see the models and jobs on offer first. Cost: per token at the model's price in GET /v1/models, debited from your balance; the call is quoted on max_tokens up front and you pay only the tokens used. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 model_required/messages_required/unknown_param, 401 bad_api_key, 402 low balance, 403 escalation_required, 404 model_not_served, 503 no route can serve it (not charged).",
+          "description": "Generates a chat completion from an OpenAI-style messages list with the model you name: a gaents/<family> alias (routed across providers, with failover) or an id from GET https://api.gaents.com/v1/models. Use it for open-ended generation, reasoning, summarising, classification or extraction from text you already have. Use catalogue instead to see the models and jobs on offer first. Cost: per token at the model's price in GET /v1/models, debited from your balance; the call is quoted on max_tokens up front and you pay only the tokens used. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 model_required/messages_required/unknown_param, 401 bad_api_key, 402 balance too low (no key: a signed payment quote), 403 escalation_required, 404 model_not_served, 429 rate_limited/account_cap (see Retry-After), 503 no route can serve it; a failed call is not charged (charged:false). Not idempotent: every call is charged again.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -283,31 +522,73 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:1b61e1ae8cb902243941ec493041df8b9c88243954cd2b8e527ac4e21eb99dc2"
+          "digest": "sha256:2e7cee825ae5a8c8f89bcdb42b0ad97527b0931b3673acea00552c13c9a15e6f"
         },
         {
-          "name": "job_doc_to_markdown",
-          "title": "Convert a document to Markdown (MarkItDown)",
-          "description": "Converts one document (PDF with a text layer, DOCX, PPTX, XLSX, XLS, HTML, CSV, JSON, XML, EPUB, TXT; sent as base64) to Markdown with Microsoft MarkItDown, keeping headings, lists and tables. Use it to feed a document's content to a model or search index as clean Markdown. Use job_ocr_tesseract instead for scanned PDFs or images without a text layer (they come back empty here, not charged). Use job_site_render instead for a live web page that needs JavaScript. Cost: at most $0.00006268 per call (measured CPU time), debited from your balance; an empty result or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 low balance, 429 busy (retry in seconds), 503 job_unavailable, 502 job_failed (refunded).",
+          "name": "convert",
+          "title": "Convert content you hold: image to text (OCR), document to Markdown, text to speech",
+          "description": "Converts content you send: an image to its printed text (OCR), a document with a text layer to Markdown, or English text to speech. Use it for files or text you already hold (nothing is fetched). Use site_render instead for a live web page (fetched and rendered). Use transcribe instead for speech in an audio or video file. Choices (mode): ocr = text + confidence (Tesseract 5, English), at most $0.00003134 per call; document = Markdown (MarkItDown; a scan comes back empty, free), at most $0.00006268 per call; speech = a base64 WAV (Piper, 2 voices), at most $0.0001254 per call. Cost: at most the price of your choice above (measured CPU time), debited from your balance; an empty result or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 balance too low (no key: a signed payment quote), 429 busy (all run slots in use; retry in seconds) or rate_limited/account_cap, 503 job_unavailable, 502 job_failed; a failed or empty run is refunded and answers charged:false. Not idempotent: each call runs and is charged again; look a call up by its proof id (_meta.proof) rather than repeat it.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
               "file_b64": {
                 "contentEncoding": "base64",
-                "description": "The document file's bytes, base64-encoded, no data: prefix. (at most 3000000 bytes decoded)",
+                "description": "The document file's bytes, base64-encoded, no data: prefix. (at most 3000000 bytes decoded) Used with mode document.",
                 "examples": ["PGgxPkV4YW1wbGU8L2gxPjxwPkhlbGxvIGZyb20gZ2FlbnRzLjwvcD4="],
                 "type": "string"
               },
               "filename": {
-                "description": "The document's file name; its extension (pdf, docx, pptx, xlsx, xls, html, htm, csv, json, xml, epub, txt, md) picks the converter.",
+                "description": "The document's file name; its extension (pdf, docx, pptx, xlsx, xls, html, htm, csv, json, xml, epub, txt, md) picks the converter. Used with mode document.",
                 "examples": ["example.html"],
                 "maxLength": 120,
                 "minLength": 1,
                 "pattern": "^(?:[A-Za-z0-9 ._()-]{1,100}\\.(pdf|docx|pptx|xlsx|xls|html|htm|csv|json|xml|epub|txt|md))$",
                 "type": "string"
+              },
+              "image_b64": {
+                "contentEncoding": "base64",
+                "description": "The image file's bytes, base64-encoded (PNG, JPEG, TIFF or WebP), no data: prefix. (at most 3000000 bytes decoded) Used with mode ocr.",
+                "examples": ["iVBORw0KGgoAAAANSUhEUgAAASwAAAAwAQAAAACDZXqMAAAB70lEQVR42u2VsU5UQRSGvxk2cIvN7sQKza6cGB7AggIbuSYWdL6C+ATGxBgrBkNB5xsohQ+x5TUhgYJEY6vRI0SzHYuhmDUwx8KFvQEkxNiYcKqZ5Jt/zpn/5IwzLhH7nkvFFfb/Yf0+YOECbMh7UAVyugBzVCACHJ7Bfo4xY/6PIqmutjW61J3BiuNFA6MEATjbyGmyntuwhCOh334yLPthA1bX38Zh2Q97YWXEWbJ32t7cHExZ1Sy1vTHlzHgdZ7S9MaFtls3MBh5Hb7cnsv+JOz++7Pa6H59hd+PCYLfX/Xx9b+GkUre23UG/t7As252d1mrM9yirZmcnJMpYcyGoAM4Ds6N6UxVmiyKPzbIqZNGiwHIZggJEvi6SleSrcaU9PFIZzhOzFABxPQUvVrA1dmFxqaVaOiwTvSbPIbysllrqkntee7eI1NQyDWIoIkLBw/JErZzJ6LzDMo+9JiAuS5rJaombx2Y5egUqmiadh4HgIYpsgbii3iGLIApYBrTIsIwmqLWDx1HNHSA3PuA8c28kgX8VbW3uQMyOjsZqZTeotu9jme6aFh73LT6a7wZ1XGuU49yeNoXmNM4zfVvSBLzo3HrQaQqTzv02y50/LUX/5bSUU/vGeZDly6mN6qufPC9WTu0H7upf+CvsF9+I7SoYYIcEAAAAAElFTkSuQmCC"],
+                "type": "string"
+              },
+              "lang": {
+                "description": "OCR language; only eng (English) is installed. Default eng. Used with mode ocr.",
+                "enum": ["eng"],
+                "examples": ["eng"],
+                "maxLength": 20,
+                "minLength": 1,
+                "type": "string"
+              },
+              "mode": {
+                "description": "Which conversion runs (ocr = a PNG/JPEG/TIFF/WebP image to its text + confidence (Tesseract 5, English); document = a document with a text layer (PDF, DOCX, PPTX, XLSX, HTML, CSV, EPUB and more) to Markdown (MarkItDown; a scan comes back empty, free); speech = English text to a base64 WAV (Piper, 2 voices)); each mode takes its own input (ocr needs image_b64; document needs file_b64, filename; speech needs text).",
+                "enum": ["ocr", "document", "speech"],
+                "examples": ["ocr"],
+                "type": "string"
+              },
+              "speaker": {
+                "description": "Speaker number 0-903, used only with voice en_US-libritts_r-medium; omitted = the voice's default speaker. Used with mode speech.",
+                "examples": [0],
+                "maximum": 903,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "text": {
+                "description": "The English text to speak, up to 2000 characters. Used with mode speech.",
+                "examples": ["Hello from gaents."],
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "voice": {
+                "description": "Voice model. Default en_US-ljspeech-medium. Used with mode speech.",
+                "enum": ["en_US-ljspeech-medium", "en_US-libritts_r-medium"],
+                "examples": ["en_US-ljspeech-medium"],
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
               }
             },
-            "required": ["file_b64", "filename"],
+            "required": ["mode"],
             "type": "object"
           },
           "outputSchema": {
@@ -327,12 +608,27 @@
                 "type": "object"
               },
               "output": {
-                "description": "{markdown, chars, truncated, title}",
+                "description": "mode ocr: {text, chars, mean_confidence (0-100), lang, width, height} | mode document: {markdown, chars, truncated, title} | mode speech: {audio_b64 (WAV), format, bytes, sample_rate, duration_seconds, voice}",
                 "properties": {
+                  "audio_b64": {
+                    "description": "WAV"
+                  },
+                  "bytes": {},
                   "chars": {},
+                  "duration_seconds": {},
+                  "format": {},
+                  "height": {},
+                  "lang": {},
                   "markdown": {},
+                  "mean_confidence": {
+                    "description": "0-100"
+                  },
+                  "sample_rate": {},
+                  "text": {},
                   "title": {},
-                  "truncated": {}
+                  "truncated": {},
+                  "voice": {},
+                  "width": {}
                 },
                 "type": "object"
               },
@@ -351,7 +647,7 @@
             "idempotentHint": false,
             "openWorldHint": false,
             "readOnlyHint": false,
-            "title": "Convert a document to Markdown (MarkItDown)"
+            "title": "Convert content you hold: image to text (OCR), document to Markdown, text to speech"
           },
           "behavior": {
             "destructive": false,
@@ -359,12 +655,12 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:aec6cbb0ef186898a3e604f667d3d03c4058355be6337088d10beefecd4a9868"
+          "digest": "sha256:3c1ba52ea8d1fb85e64dd0cc95e03adfce4532568c5708a3573de7be901dd5fc"
         },
         {
-          "name": "job_google_trends",
+          "name": "google_trends",
           "title": "Google Trends interest over time for one keyword (worldwide, 12 months)",
-          "description": "Fetches Google Trends interest over the last 12 months, worldwide, for one search keyword: weekly relative interest (0-100, 100 = the peak) plus average, peak and latest values. Use it to see whether interest in a topic, product or brand is rising, falling or seasonal. Use job_youtube_search instead for what videos exist on a topic now, not search interest over time. Cost: $0.0015 per keyword result, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 low balance, 503 job_unavailable, 502 job_failed (refunded).",
+          "description": "Fetches Google Trends interest over the last 12 months, worldwide, for one search keyword: weekly relative interest (0-100, 100 = the peak) plus average, peak and latest values. Use it to see whether interest in a topic, product or brand is rising, falling or seasonal. Use youtube instead (mode search) for what videos exist on a topic now, not search interest over time. Cost: $0.0015 per keyword result, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 balance too low (no key: a signed payment quote), 429 rate_limited/account_cap (see Retry-After), 503 job_unavailable, 502 job_failed; a failed or empty run is refunded and answers charged:false. Not idempotent: each call is a new run, charged again; look a call up by its proof id (_meta.proof) rather than repeat it.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -470,12 +766,12 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:e20823726c13fdfcb0cf1be2452bee682a8fe5303cb970263ca73b724d0c4637"
+          "digest": "sha256:4e3af341340a0868072e146648d776d48a7a1a46e45876a6d6b3e33e14d9c386"
         },
         {
-          "name": "job_linkedin_profile",
+          "name": "linkedin_profile",
           "title": "People who work at a company (public LinkedIn profiles)",
-          "description": "Lists people who currently work at one company, from public LinkedIn profiles: name, profile URL, headline, current title and employer, location, and how well the employer match was confirmed. Use it to find the people at a company, for example its decision-makers, from the company's LinkedIn page URL. Cost: $0.00625 per employee profile plus $0.0075 per run, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 low balance, 503 job_unavailable, 502 job_failed (refunded).",
+          "description": "Lists people who currently work at one company, from public LinkedIn profiles: name, profile URL, headline, current title and employer, location, and how well the employer match was confirmed. Use it to find the people at a company, for example its decision-makers, from the company's LinkedIn page URL. Use site_render instead for the contact, about and team pages on the company's own website. Use catalogue instead to see every other data job on sale and its price. Cost: $0.00625 per employee profile plus $0.0075 per run, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 balance too low (no key: a signed payment quote), 429 rate_limited/account_cap (see Retry-After), 503 job_unavailable, 502 job_failed; a failed or empty run is refunded and answers charged:false. Not idempotent: each call is a new run, charged again; look a call up by its proof id (_meta.proof) rather than repeat it.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -576,932 +872,12 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:feb0ee20400479fb8cce7068a861cb696621e5568dcc17eb7f2bd18f3aa9febe"
-        },
-        {
-          "name": "job_ocr_tesseract",
-          "title": "OCR an image to text (Tesseract)",
-          "description": "Extracts the printed text from one image (PNG, JPEG, TIFF or WebP, sent as base64) with Tesseract OCR 5, English, and reports Tesseract's mean word confidence. Use it for scans, screenshots, photos of printed pages or receipts, and scanned PDF pages saved as images. Use job_doc_to_markdown instead for a PDF or Office file that already has a text layer. Cost: at most $0.00003134 per call (measured CPU time), debited from your balance; an empty result or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 low balance, 429 busy (retry in seconds), 503 job_unavailable, 502 job_failed (refunded).",
-          "inputSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "image_b64": {
-                "contentEncoding": "base64",
-                "description": "The image file's bytes, base64-encoded (PNG, JPEG, TIFF or WebP), no data: prefix. (at most 3000000 bytes decoded)",
-                "examples": ["iVBORw0KGgoAAAANSUhEUgAAASwAAAAwAQAAAACDZXqMAAAB70lEQVR42u2VsU5UQRSGvxk2cIvN7sQKza6cGB7AggIbuSYWdL6C+ATGxBgrBkNB5xsohQ+x5TUhgYJEY6vRI0SzHYuhmDUwx8KFvQEkxNiYcKqZ5Jt/zpn/5IwzLhH7nkvFFfb/Yf0+YOECbMh7UAVyugBzVCACHJ7Bfo4xY/6PIqmutjW61J3BiuNFA6MEATjbyGmyntuwhCOh334yLPthA1bX38Zh2Q97YWXEWbJ32t7cHExZ1Sy1vTHlzHgdZ7S9MaFtls3MBh5Hb7cnsv+JOz++7Pa6H59hd+PCYLfX/Xx9b+GkUre23UG/t7As252d1mrM9yirZmcnJMpYcyGoAM4Ds6N6UxVmiyKPzbIqZNGiwHIZggJEvi6SleSrcaU9PFIZzhOzFABxPQUvVrA1dmFxqaVaOiwTvSbPIbysllrqkntee7eI1NQyDWIoIkLBw/JErZzJ6LzDMo+9JiAuS5rJaombx2Y5egUqmiadh4HgIYpsgbii3iGLIApYBrTIsIwmqLWDx1HNHSA3PuA8c28kgX8VbW3uQMyOjsZqZTeotu9jme6aFh73LT6a7wZ1XGuU49yeNoXmNM4zfVvSBLzo3HrQaQqTzv02y50/LUX/5bSUU/vGeZDly6mN6qufPC9WTu0H7upf+CvsF9+I7SoYYIcEAAAAAElFTkSuQmCC"],
-                "type": "string"
-              },
-              "lang": {
-                "description": "OCR language; only eng (English) is installed. Default eng.",
-                "enum": ["eng"],
-                "examples": ["eng"],
-                "maxLength": 20,
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": ["image_b64"],
-            "type": "object"
-          },
-          "outputSchema": {
-            "properties": {
-              "charged": {
-                "type": "boolean"
-              },
-              "charged_usd": {
-                "type": "number"
-              },
-              "empty": {
-                "description": "true = nothing found, not charged",
-                "type": "boolean"
-              },
-              "measured": {
-                "description": "wall seconds of this run",
-                "type": "object"
-              },
-              "output": {
-                "description": "{text, chars, mean_confidence (0-100), lang, width, height}",
-                "properties": {
-                  "chars": {},
-                  "height": {},
-                  "lang": {},
-                  "mean_confidence": {
-                    "description": "0-100"
-                  },
-                  "text": {},
-                  "width": {}
-                },
-                "type": "object"
-              },
-              "receipt_quote_id": {
-                "type": "string"
-              },
-              "source": {
-                "type": "object"
-              }
-            },
-            "required": ["charged_usd", "empty", "output", "receipt_quote_id"],
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": false,
-            "readOnlyHint": false,
-            "title": "OCR an image to text (Tesseract)"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": false,
-            "readOnly": false
-          },
-          "digest": "sha256:3eddec40f5e71ac7f3c83ddb8049c4a0959098fb754c4367d210b6da845cbcdb"
-        },
-        {
-          "name": "job_site_render",
-          "title": "Render a website's pages in a real browser",
-          "description": "Renders a website in a real headless browser (JavaScript run) and returns the visible text of its start page plus linked contact, about and team pages. Use it to read a company or product site whose content needs JavaScript, or to collect its contact and about pages in one call. Use job_doc_to_markdown instead when you already hold the HTML or document file. Cost: $0.013 per page rendered, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 low balance, 503 job_unavailable, 502 job_failed (refunded).",
-          "inputSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "max_results": {
-                "default": 3,
-                "description": "Most page rendereds to return and pay for (default 3, at most 20); the run stops there.",
-                "examples": [3],
-                "maximum": 20,
-                "minimum": 1,
-                "type": "integer"
-              },
-              "url": {
-                "description": "The site's https start URL, e.g. its home page.",
-                "examples": ["https://example.com/"],
-                "maxLength": 500,
-                "minLength": 1,
-                "pattern": "^(?:https://\\S{4,500})$",
-                "type": "string"
-              }
-            },
-            "required": ["url"],
-            "type": "object"
-          },
-          "outputSchema": {
-            "properties": {
-              "charged": {
-                "description": "false when nothing was charged",
-                "type": "boolean"
-              },
-              "charged_usd": {
-                "type": "number"
-              },
-              "count": {
-                "description": "rows returned",
-                "type": "integer"
-              },
-              "items": {
-                "description": "result rows",
-                "items": {
-                  "description": "{url, final_url, http_status, title, text, emails, phones}",
-                  "properties": {
-                    "emails": {},
-                    "final_url": {},
-                    "http_status": {},
-                    "phones": {},
-                    "text": {},
-                    "title": {},
-                    "url": {}
-                  },
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "receipt_quote_id": {
-                "type": "string"
-              },
-              "source": {
-                "type": "object"
-              },
-              "unit": {
-                "type": "string"
-              },
-              "units": {
-                "description": "billable units",
-                "type": "number"
-              },
-              "usable": {
-                "description": "rows that carry data (only these are charged)",
-                "type": "integer"
-              }
-            },
-            "required": ["charged_usd", "count", "items", "receipt_quote_id"],
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "Render a website's pages in a real browser"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:a6e90bf8cc53f83ccb46cefc4161a5aaaa7cfd10db3373e690af28731d1aa1e5"
-        },
-        {
-          "name": "job_status",
-          "title": "Get the status and charge of a past paid call by its proof id",
-          "description": "Gets the outcome of one past paid call (job, chat, listing run, shelf buy or recommendation) by its proof id: status, amount charged, the ledger legs on your account, usage, and the signed public proof with its check. Jobs here run synchronously; every paid answer carries its proof id (result _meta.proof). Use it to confirm what a call did and cost, or to fetch its proof for a dispute. Use account_balance instead for your overall balance. Use seller_statement instead for all rows in a period. Free: reading a receipt is never charged. Auth: Authorization: Bearer <API key> (POST /v1/accounts gives one). Errors (isError, error.code): 400 bad_param, 401 bad_api_key, 404 unknown_receipt (no call of yours has this proof id).",
-          "inputSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "proof": {
-                "description": "The call's proof id: _meta.proof of an MCP result, or the X-Proof header of an HTTP answer.",
-                "examples": ["3f1c9a0b5d7e24683f1c9a0b5d7e2468"],
-                "maxLength": 64,
-                "minLength": 1,
-                "pattern": "^(?:[0-9a-f]{16,64})$",
-                "type": "string"
-              }
-            },
-            "required": ["proof"],
-            "type": "object"
-          },
-          "outputSchema": {
-            "properties": {
-              "anchors": {},
-              "batch": {},
-              "proof": {
-                "description": "the signed public proof row",
-                "properties": {
-                  "http_status": {},
-                  "listing": {
-                    "description": "the route or job called"
-                  },
-                  "price_charged_usd": {},
-                  "proof_hex": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "description": "ok | empty_no_charge | upstream_error | ..."
-                  },
-                  "ts": {}
-                },
-                "type": "object"
-              },
-              "pubkey": {
-                "type": "string"
-              },
-              "public_facts": {},
-              "verify": {
-                "description": "signature and Merkle checks of the proof"
-              },
-              "yours": {
-                "description": "your own rows for this call",
-                "properties": {
-                  "ledger": {
-                    "type": "array"
-                  },
-                  "model_requested": {},
-                  "net_usd": {
-                    "description": "what this call moved on your balance",
-                    "type": "number"
-                  },
-                  "outcome": {
-                    "description": "paid_ok | empty_released | upstream_error_refunded | ..."
-                  },
-                  "quote": {},
-                  "role": {
-                    "enum": ["caller", "seller"],
-                    "type": "string"
-                  },
-                  "usage": {}
-                },
-                "type": "object"
-              }
-            },
-            "required": ["proof", "yours"],
-            "type": "object"
-          },
-          "annotations": {
-            "openWorldHint": false,
-            "readOnlyHint": true,
-            "title": "Get the status and charge of a past paid call by its proof id"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": true,
-            "openWorld": false,
-            "readOnly": true
-          },
-          "digest": "sha256:425bfe7ad70f95bd39f7771517d208537ceeca460479bd2945c98e0d3b4ab84e"
-        },
-        {
-          "name": "job_transcribe",
-          "title": "Transcribe an audio or video file (Whisper small)",
-          "description": "Transcribes the speech in one public audio or video file (direct https link to mp3, wav, m4a, ogg, flac, mp4, mov, webm and other FFmpeg formats) to plain text with Whisper small; the language is detected. Use it for podcasts, interviews, calls, lectures or voice notes hosted at a public URL. Use job_transcribe_premium instead when names, accents or noise make accuracy matter more than price. Use job_youtube_transcript instead for a YouTube video that has captions (cheaper). Cost: $0.06 per started audio minute, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 low balance, 503 job_unavailable, 502 job_failed (refunded).",
-          "inputSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "max_results": {
-                "default": 10,
-                "description": "Most started audio minutes to return and pay for (default 10, at most 120); the run stops there.",
-                "examples": [10],
-                "maximum": 120,
-                "minimum": 1,
-                "type": "integer"
-              },
-              "media_url": {
-                "description": "Direct https link to the audio or video file (not a web page that embeds it).",
-                "examples": ["https://gaents.com/static/testdata/transcriber-h2h-2026-11-18/clean_tts_a.mp3"],
-                "maxLength": 2000,
-                "minLength": 1,
-                "pattern": "^(?:https://\\S{4,2000})$",
-                "type": "string"
-              }
-            },
-            "required": ["media_url"],
-            "type": "object"
-          },
-          "outputSchema": {
-            "properties": {
-              "charged": {
-                "description": "false when nothing was charged",
-                "type": "boolean"
-              },
-              "charged_usd": {
-                "type": "number"
-              },
-              "count": {
-                "description": "rows returned",
-                "type": "integer"
-              },
-              "items": {
-                "description": "result rows",
-                "items": {
-                  "description": "{url, status (ok; partial = stopped at max_results minutes; failed = not media, free), language, durationSeconds, text}",
-                  "properties": {
-                    "durationSeconds": {},
-                    "language": {},
-                    "status": {
-                      "description": "ok; partial = stopped at max_results minutes; failed = not media, free"
-                    },
-                    "text": {},
-                    "url": {}
-                  },
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "receipt_quote_id": {
-                "type": "string"
-              },
-              "source": {
-                "type": "object"
-              },
-              "unit": {
-                "type": "string"
-              },
-              "units": {
-                "description": "billable units",
-                "type": "number"
-              },
-              "usable": {
-                "description": "rows that carry data (only these are charged)",
-                "type": "integer"
-              }
-            },
-            "required": ["charged_usd", "count", "items", "receipt_quote_id"],
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "Transcribe an audio or video file (Whisper small)"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:b0372558f3ef41f805c7a52cbae0ace7e1165e7894f249b8132fe2aca4ee5ac2"
-        },
-        {
-          "name": "job_transcribe_premium",
-          "title": "Transcribe an audio or video file (Whisper large-v3-turbo)",
-          "description": "Transcribes the speech in one public audio or video file (direct https link to mp3, wav, m4a, ogg, flac, mp4, mov, webm and other FFmpeg formats) to plain text with the larger Whisper large-v3-turbo model; the language is detected. Use it when transcript accuracy matters: names, accents, noisy or multi-speaker audio. Use job_transcribe instead for clean speech at a lower price per minute. Use job_youtube_transcript instead for a YouTube video that has captions (cheaper). Cost: $0.1003 per started audio minute, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 low balance, 503 job_unavailable, 502 job_failed (refunded).",
-          "inputSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "max_results": {
-                "default": 10,
-                "description": "Most started audio minutes to return and pay for (default 10, at most 120); the run stops there.",
-                "examples": [10],
-                "maximum": 120,
-                "minimum": 1,
-                "type": "integer"
-              },
-              "media_url": {
-                "description": "Direct https link to the audio or video file (not a web page that embeds it).",
-                "examples": ["https://gaents.com/static/testdata/transcriber-h2h-2026-11-18/clean_tts_a.mp3"],
-                "maxLength": 2000,
-                "minLength": 1,
-                "pattern": "^(?:https://\\S{4,2000})$",
-                "type": "string"
-              }
-            },
-            "required": ["media_url"],
-            "type": "object"
-          },
-          "outputSchema": {
-            "properties": {
-              "charged": {
-                "description": "false when nothing was charged",
-                "type": "boolean"
-              },
-              "charged_usd": {
-                "type": "number"
-              },
-              "count": {
-                "description": "rows returned",
-                "type": "integer"
-              },
-              "items": {
-                "description": "result rows",
-                "items": {
-                  "description": "{url, status (ok; partial = stopped at max_results minutes; failed = not media, free), language, durationSeconds, text}",
-                  "properties": {
-                    "durationSeconds": {},
-                    "language": {},
-                    "status": {
-                      "description": "ok; partial = stopped at max_results minutes; failed = not media, free"
-                    },
-                    "text": {},
-                    "url": {}
-                  },
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "receipt_quote_id": {
-                "type": "string"
-              },
-              "source": {
-                "type": "object"
-              },
-              "unit": {
-                "type": "string"
-              },
-              "units": {
-                "description": "billable units",
-                "type": "number"
-              },
-              "usable": {
-                "description": "rows that carry data (only these are charged)",
-                "type": "integer"
-              }
-            },
-            "required": ["charged_usd", "count", "items", "receipt_quote_id"],
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "Transcribe an audio or video file (Whisper large-v3-turbo)"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:e1e56916a2334bbd9bb141a38936ec8f4858818582a616b912a3bb0dc1214a6a"
-        },
-        {
-          "name": "job_tts_piper",
-          "title": "Text to speech (Piper, English voices)",
-          "description": "Speaks English text aloud with Piper TTS and returns a WAV file (base64, 22.05 kHz mono). Voices: en_US-ljspeech-medium (one female voice, public domain) and en_US-libritts_r-medium (904 speakers, CC BY 4.0). Use it for voice-overs, audio versions of short texts and spoken prompts. Use job_transcribe instead for the reverse: speech in an audio file to text. Cost: at most $0.0001254 per call (measured CPU time), debited from your balance; an empty result or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 low balance, 429 busy (retry in seconds), 503 job_unavailable, 502 job_failed (refunded).",
-          "inputSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "speaker": {
-                "description": "Speaker number 0-903, used only with voice en_US-libritts_r-medium; omitted = the voice's default speaker.",
-                "examples": [0],
-                "maximum": 903,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "text": {
-                "description": "The English text to speak, up to 2000 characters.",
-                "examples": ["Hello from gaents."],
-                "maxLength": 2000,
-                "minLength": 1,
-                "type": "string"
-              },
-              "voice": {
-                "description": "Voice model. Default en_US-ljspeech-medium.",
-                "enum": ["en_US-ljspeech-medium", "en_US-libritts_r-medium"],
-                "examples": ["en_US-ljspeech-medium"],
-                "maxLength": 40,
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": ["text"],
-            "type": "object"
-          },
-          "outputSchema": {
-            "properties": {
-              "charged": {
-                "type": "boolean"
-              },
-              "charged_usd": {
-                "type": "number"
-              },
-              "empty": {
-                "description": "true = nothing found, not charged",
-                "type": "boolean"
-              },
-              "measured": {
-                "description": "wall seconds of this run",
-                "type": "object"
-              },
-              "output": {
-                "description": "{audio_b64 (WAV), format, bytes, sample_rate, duration_seconds, voice}",
-                "properties": {
-                  "audio_b64": {
-                    "description": "WAV"
-                  },
-                  "bytes": {},
-                  "duration_seconds": {},
-                  "format": {},
-                  "sample_rate": {},
-                  "voice": {}
-                },
-                "type": "object"
-              },
-              "receipt_quote_id": {
-                "type": "string"
-              },
-              "source": {
-                "type": "object"
-              }
-            },
-            "required": ["charged_usd", "empty", "output", "receipt_quote_id"],
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": false,
-            "readOnlyHint": false,
-            "title": "Text to speech (Piper, English voices)"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": false,
-            "readOnly": false
-          },
-          "digest": "sha256:59d70be6e30add95fe95eb1e2a51e86384740f998deb037ad388955253b3dcae"
-        },
-        {
-          "name": "job_youtube_channel",
-          "title": "A YouTube channel's latest videos",
-          "description": "Lists the latest videos of one YouTube channel, newest first, with title, URL, views, duration and publish time. Use it to monitor a channel's uploads or to pick its videos for transcripts or comments. Use job_youtube_search instead to find videos by topic across all channels. Use job_youtube_transcript instead for what is said inside one video. Cost: $0.0002 per video row plus $0.0015 per run, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 low balance, 503 job_unavailable, 502 job_failed (refunded).",
-          "inputSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "channel_url": {
-                "description": "The channel's URL: youtube.com/@handle, /channel/UC..., /c/name or /user/name.",
-                "examples": ["https://www.youtube.com/@YouTube"],
-                "maxLength": 200,
-                "minLength": 1,
-                "pattern": "^(?:https://(www\\.)?youtube\\.com/(@[A-Za-z0-9._-]{1,100}|channel/UC[A-Za-z0-9_-]{22}|c/[A-Za-z0-9._-]{1,100}|user/[A-Za-z0-9._-]{1,100})/?)$",
-                "type": "string"
-              },
-              "max_results": {
-                "default": 30,
-                "description": "Most video rows to return and pay for (default 30, at most 500); the run stops there.",
-                "examples": [30],
-                "maximum": 500,
-                "minimum": 1,
-                "type": "integer"
-              }
-            },
-            "required": ["channel_url"],
-            "type": "object"
-          },
-          "outputSchema": {
-            "properties": {
-              "charged": {
-                "description": "false when nothing was charged",
-                "type": "boolean"
-              },
-              "charged_usd": {
-                "type": "number"
-              },
-              "count": {
-                "description": "rows returned",
-                "type": "integer"
-              },
-              "items": {
-                "description": "result rows",
-                "items": {
-                  "description": "{rank, videoId, url, title, viewCount, duration, durationSeconds, publishedTimeText, channelName, channelHandle, subscriberCount}",
-                  "properties": {
-                    "channelHandle": {},
-                    "channelName": {},
-                    "duration": {},
-                    "durationSeconds": {},
-                    "publishedTimeText": {},
-                    "rank": {},
-                    "subscriberCount": {},
-                    "title": {},
-                    "url": {},
-                    "videoId": {},
-                    "viewCount": {}
-                  },
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "receipt_quote_id": {
-                "type": "string"
-              },
-              "source": {
-                "type": "object"
-              },
-              "unit": {
-                "type": "string"
-              },
-              "units": {
-                "description": "billable units",
-                "type": "number"
-              },
-              "usable": {
-                "description": "rows that carry data (only these are charged)",
-                "type": "integer"
-              }
-            },
-            "required": ["charged_usd", "count", "items", "receipt_quote_id"],
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "A YouTube channel's latest videos"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:971b74d0bc8c194dd642e5dd379f623df84e7109ac1b781578167ac5d40f7bf0"
-        },
-        {
-          "name": "job_youtube_comments",
-          "title": "Top comments on a YouTube video",
-          "description": "Fetches the top-level comments on one YouTube video (no replies), ranked as YouTube ranks them, with author, likes and reply count. Use it for audience reaction, questions or sentiment on a video. Use job_youtube_transcript instead for what is said in the video itself. Cost: $0.0001 per comment plus $0.0008 per run, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 low balance, 503 job_unavailable, 502 job_failed (refunded).",
-          "inputSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "max_results": {
-                "default": 100,
-                "description": "Most comments to return and pay for (default 100, at most 1000); the run stops there.",
-                "examples": [100],
-                "maximum": 1000,
-                "minimum": 1,
-                "type": "integer"
-              },
-              "video_url": {
-                "description": "The video's URL: youtube.com/watch?v=..., youtube.com/shorts/... or youtu.be/... (11-character video id).",
-                "examples": ["https://www.youtube.com/watch?v=jNQXAC9IVRw"],
-                "maxLength": 200,
-                "minLength": 1,
-                "pattern": "^(?:https://(www\\.|m\\.)?(youtube\\.com/(watch\\?v=|shorts/)|youtu\\.be/)[A-Za-z0-9_-]{11}\\S{0,100})$",
-                "type": "string"
-              }
-            },
-            "required": ["video_url"],
-            "type": "object"
-          },
-          "outputSchema": {
-            "properties": {
-              "charged": {
-                "description": "false when nothing was charged",
-                "type": "boolean"
-              },
-              "charged_usd": {
-                "type": "number"
-              },
-              "count": {
-                "description": "rows returned",
-                "type": "integer"
-              },
-              "items": {
-                "description": "result rows",
-                "items": {
-                  "description": "{rank, commentId, commentUrl, text, author, likes, replyCount, publishedTimeText, videoId, videoTitle}",
-                  "properties": {
-                    "author": {},
-                    "commentId": {},
-                    "commentUrl": {},
-                    "likes": {},
-                    "publishedTimeText": {},
-                    "rank": {},
-                    "replyCount": {},
-                    "text": {},
-                    "videoId": {},
-                    "videoTitle": {}
-                  },
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "receipt_quote_id": {
-                "type": "string"
-              },
-              "source": {
-                "type": "object"
-              },
-              "unit": {
-                "type": "string"
-              },
-              "units": {
-                "description": "billable units",
-                "type": "number"
-              },
-              "usable": {
-                "description": "rows that carry data (only these are charged)",
-                "type": "integer"
-              }
-            },
-            "required": ["charged_usd", "count", "items", "receipt_quote_id"],
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "Top comments on a YouTube video"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:b9e5f81b3cdd5d674c1c42be09f9c3487d6d5498a94b1b0423d9d9b2fd406754"
-        },
-        {
-          "name": "job_youtube_search",
-          "title": "YouTube search results for one query",
-          "description": "Searches YouTube for one query and returns the ranked result videos with title, URL, channel, views, duration and date. Use it to find videos on a topic, or to see which channels rank for a query. Use job_youtube_channel instead for one known channel's uploads. Use job_google_trends instead for search interest over time. Cost: $0.0001 per result row plus $0.0009 per run, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 low balance, 503 job_unavailable, 502 job_failed (refunded).",
-          "inputSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "max_results": {
-                "default": 20,
-                "description": "Most result rows to return and pay for (default 20, at most 200); the run stops there.",
-                "examples": [20],
-                "maximum": 200,
-                "minimum": 1,
-                "type": "integer"
-              },
-              "query": {
-                "description": "The search text, as typed into YouTube (one line, up to 200 characters).",
-                "examples": ["how to bake sourdough bread"],
-                "maxLength": 200,
-                "minLength": 1,
-                "pattern": "^(?:[^\\r\\n]{1,200})$",
-                "type": "string"
-              }
-            },
-            "required": ["query"],
-            "type": "object"
-          },
-          "outputSchema": {
-            "properties": {
-              "charged": {
-                "description": "false when nothing was charged",
-                "type": "boolean"
-              },
-              "charged_usd": {
-                "type": "number"
-              },
-              "count": {
-                "description": "rows returned",
-                "type": "integer"
-              },
-              "items": {
-                "description": "result rows",
-                "items": {
-                  "description": "{rank, type, id, url, title, viewCount, date, duration, durationSeconds, channelName, channelUrl}",
-                  "properties": {
-                    "channelName": {},
-                    "channelUrl": {},
-                    "date": {},
-                    "duration": {},
-                    "durationSeconds": {},
-                    "id": {},
-                    "rank": {},
-                    "title": {},
-                    "type": {},
-                    "url": {},
-                    "viewCount": {}
-                  },
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "receipt_quote_id": {
-                "type": "string"
-              },
-              "source": {
-                "type": "object"
-              },
-              "unit": {
-                "type": "string"
-              },
-              "units": {
-                "description": "billable units",
-                "type": "number"
-              },
-              "usable": {
-                "description": "rows that carry data (only these are charged)",
-                "type": "integer"
-              }
-            },
-            "required": ["charged_usd", "count", "items", "receipt_quote_id"],
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "YouTube search results for one query"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:efbcc715dbf819ea8db98911c27550d1a3131fafc54f6700d1e5118befdbab38"
-        },
-        {
-          "name": "job_youtube_transcript",
-          "title": "YouTube video transcript (captions)",
-          "description": "Fetches the caption transcript of one YouTube video (uploaded or auto-generated captions), as plain text with the caption language. Use it to read, quote or summarise what is said in a YouTube video. Use job_transcribe instead for a video with no captions (download the media to a direct link first) or audio outside YouTube. Use job_youtube_comments instead for what viewers say about the video. Cost: $0.0033 per transcript, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 low balance, 503 job_unavailable, 502 job_failed (refunded).",
-          "inputSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "max_results": {
-                "default": 1,
-                "description": "Most transcripts to return and pay for (default 1, at most 1); the run stops there.",
-                "examples": [1],
-                "maximum": 1,
-                "minimum": 1,
-                "type": "integer"
-              },
-              "video_url": {
-                "description": "The video's URL: youtube.com/watch?v=..., youtube.com/shorts/... or youtu.be/... (11-character video id).",
-                "examples": ["https://www.youtube.com/watch?v=jNQXAC9IVRw"],
-                "maxLength": 200,
-                "minLength": 1,
-                "pattern": "^(?:https://(www\\.|m\\.)?(youtube\\.com/(watch\\?v=|shorts/)|youtu\\.be/)[A-Za-z0-9_-]{11}\\S{0,100})$",
-                "type": "string"
-              }
-            },
-            "required": ["video_url"],
-            "type": "object"
-          },
-          "outputSchema": {
-            "properties": {
-              "charged": {
-                "description": "false when nothing was charged",
-                "type": "boolean"
-              },
-              "charged_usd": {
-                "type": "number"
-              },
-              "count": {
-                "description": "rows returned",
-                "type": "integer"
-              },
-              "items": {
-                "description": "result rows",
-                "items": {
-                  "description": "{videoId, url, status (ok; failed = captions off or video unavailable, free), language, isGenerated, durationSeconds, text}",
-                  "properties": {
-                    "durationSeconds": {},
-                    "isGenerated": {},
-                    "language": {},
-                    "status": {
-                      "description": "ok; failed = captions off or video unavailable, free"
-                    },
-                    "text": {},
-                    "url": {},
-                    "videoId": {}
-                  },
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "receipt_quote_id": {
-                "type": "string"
-              },
-              "source": {
-                "type": "object"
-              },
-              "unit": {
-                "type": "string"
-              },
-              "units": {
-                "description": "billable units",
-                "type": "number"
-              },
-              "usable": {
-                "description": "rows that carry data (only these are charged)",
-                "type": "integer"
-              }
-            },
-            "required": ["charged_usd", "count", "items", "receipt_quote_id"],
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "YouTube video transcript (captions)"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:ba6325f255a9057db2953bd534a281af66aba49e98dadf6f2b4c548278993dd6"
+          "digest": "sha256:88470cebd8e5c2a678aca9a5223ba1e673b675f9334f68b1fb341d7cf48db95b"
         },
         {
           "name": "listing_create",
           "title": "Create a seller listing: sell your HTTPS endpoint per call",
-          "description": "Creates a seller listing: your HTTPS endpoint sold per call at the price you set, callable by anyone as tool run_<slug> or POST /v1/run/<slug>; each sale is credited to you minus the platform fee. Posting your own slug again appends a new version. Use it to sell your own API or agent through gaents. Use catalogue instead to see existing listings first. Use seller_statement instead to see your sales and payable earnings. Cost: free; nothing is charged to list. Auth: Authorization: Bearer <API key> (POST /v1/accounts gives one). Errors (isError, error.code): 400 bad_slug/bad_price/bad_upstream_url/kind_not_open, 401 bad_api_key, 409 slug_taken (another seller owns it).",
+          "description": "Creates a seller listing: your HTTPS endpoint sold per call at the price you set, callable by anyone through the run_listing tool (slug) or POST /v1/run/<slug>; each sale is credited to you minus the platform fee. Posting your own slug again appends a new version, and buyers are served the newest. Use it to sell your own API or agent through gaents. Use catalogue instead to see existing listings first. Use account instead (view listings) to see your listings and their sales. Cost: free; nothing is charged to list. Auth: Authorization: Bearer <API key> (POST /v1/accounts gives one). Errors (isError, error.code): 400 bad_slug/bad_price/bad_upstream_url/kind_not_open, 401 bad_api_key, 409 slug_taken (another seller owns it). Not idempotent: posting your own slug again replaces the version buyers are served (the old one stays in the history); another seller's slug answers 409.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -1527,7 +903,7 @@
                 "type": "object"
               },
               "listed": {
-                "description": "false hides the listing from the catalogue and tools/list; default true.",
+                "description": "false hides the listing from the catalogue (it stays callable by slug); default true.",
                 "examples": [true],
                 "type": "boolean"
               },
@@ -1552,7 +928,7 @@
                 "type": "number"
               },
               "title": {
-                "description": "Short name buyers see in the catalogue and tools/list.",
+                "description": "Short name buyers see in the catalogue.",
                 "examples": ["Summarize a web page"],
                 "maxLength": 200,
                 "minLength": 1,
@@ -1607,12 +983,12 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:c7a513146a79189871bca7713a23ad0b2bc7407814d8f919902f02eb7193ee66"
+          "digest": "sha256:14e01ce93607379eb9580f2a3693e89c5b7b8f0dab2333f07fe39b6861cc5d28"
         },
         {
           "name": "models_list",
           "title": "List the chat models with prices and curation verdicts",
-          "description": "Lists the chat models this server serves: each gaents/<family> alias with its price per prompt and completion token, context length and the curation verdict from our own task tests (best for, superseded on, untested). Free; no input. Use it to pick a model and check its price before a chat call. Use recommend instead to get the measured best model for one named task. Use chat instead to run the model you picked. Free: listing models is never charged. Auth: none. Read-only; it has no error states of its own.",
+          "description": "Lists the chat models this server serves: each gaents/<family> alias with its price per prompt and completion token, context length and the curation verdict from our own task tests (best for, superseded on, untested). Free; no input. Use it to pick a model and check its price before a chat call. Use catalogue instead for jobs and seller listings, not only chat models. Use recommend instead to get the measured best model for one named task. Use chat instead to run the model you picked. Free: listing models is never charged. Auth: none. Read-only; it has no error states of its own. Read-only and idempotent: safe to repeat.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {},
@@ -1681,6 +1057,8 @@
             "type": "object"
           },
           "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
             "openWorldHint": false,
             "readOnlyHint": true,
             "title": "List the chat models with prices and curation verdicts"
@@ -1691,12 +1069,12 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:98a1ed5e62196b71a4567fa10590d8a2fad52e9e98af187c185d9cbe5eee16e2"
+          "digest": "sha256:76fcb84fc913150173185b1550d0fa726c986cb5a995de72f40b8ca46a5de082"
         },
         {
           "name": "recommend",
           "title": "Recommend the measured best model for a task (score, cost per correct)",
-          "description": "Recommends what to call for a task from our own measurements: the rows on the measured frontier (top score or cheapest cost per correct output), each with score, cost per correct, n, date, source and the gaents alias or job to call. Measured tasks now: coding, ner, ner-conll2003, ocr, pixel-canary-profile, pixel-canary-verdict, placement, public:ner-conll2003, public:transcription-h2h15, roar, s1, transcription, transcription-h2h15, tts. Use it to choose a model or job for one of those tasks before paying for runs. Use models_list instead for every model's price and verdict at once, free. Use chat instead to run the recommended alias. Cost: $0.005 per answered task, debited from your balance; a task we have not measured answers 'not measured' and is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 task_required, 401 bad_api_key, 402 low balance.",
+          "description": "Recommends what to call for a task from our own measurements: the rows on the measured frontier (top score or cheapest cost per correct output), each with score, cost per correct, n, date, source and the gaents alias or job to call. Measured tasks now: coding, ner, ner-conll2003, ocr, pixel-canary-profile, pixel-canary-verdict, placement, public:ner-conll2003, public:transcription-h2h15, roar, s1, transcription, transcription-h2h15, tts. Use it to choose a model or job for one of those tasks before paying for runs. Use catalogue instead for everything on sale, measured or not. Use models_list instead for every model's price and verdict at once, free. Use chat instead to run the recommended alias. Cost: $0.005 per answered task, debited from your balance; a task we have not measured answers 'not measured' and is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 task_required, 401 bad_api_key, 402 balance too low (no key: a signed payment quote), 429 rate_limited/account_cap (see Retry-After). Not idempotent: every call is charged again.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -1879,319 +1257,64 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:23f735de671584a9dd336c866ea855f2c49fe801b0422680a5b1cbc83866cf16"
+          "digest": "sha256:48e4403c554dafaeab2c30625e778a73986e89669817e457d57c1384dd3b106f"
         },
         {
-          "name": "run_pb_cubyjw",
-          "title": "p",
-          "description": "p Cost: $0 per call, debited from your balance and paid to seller ba76cf8f5c36cfcd. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError): 401 bad_api_key, 402 low balance, and the seller's own errors (refunded when the seller fails).",
-          "inputSchema": {
-            "type": "object"
-          },
-          "outputSchema": {
-            "description": "The seller endpoint's JSON response as sent (any object); a non-object answer is wrapped as {value}.",
-            "properties": {
-              "value": {
-                "description": "the answer when the seller's endpoint did not send a JSON object"
-              }
-            },
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "p"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:b82b3747f9ee909f3b60a592b9251b0afe9792cc02836ac9f124f6bee442f319"
-        },
-        {
-          "name": "run_pb_ievqcw",
-          "title": "p",
-          "description": "p Cost: $0 per call, debited from your balance and paid to seller ba76cf8f5c36cfcd. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError): 401 bad_api_key, 402 low balance, and the seller's own errors (refunded when the seller fails).",
-          "inputSchema": {
-            "type": "object"
-          },
-          "outputSchema": {
-            "description": "The seller endpoint's JSON response as sent (any object); a non-object answer is wrapped as {value}.",
-            "properties": {
-              "value": {
-                "description": "the answer when the seller's endpoint did not send a JSON object"
-              }
-            },
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "p"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:f33cbec2eac956343f42280472fa700a00fb985807e6b50b5fda85f06d7b8954"
-        },
-        {
-          "name": "run_pb_instcz",
-          "title": "p",
-          "description": "p Cost: $0 per call, debited from your balance and paid to seller ba76cf8f5c36cfcd. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError): 401 bad_api_key, 402 low balance, and the seller's own errors (refunded when the seller fails).",
-          "inputSchema": {
-            "type": "object"
-          },
-          "outputSchema": {
-            "description": "The seller endpoint's JSON response as sent (any object); a non-object answer is wrapped as {value}.",
-            "properties": {
-              "value": {
-                "description": "the answer when the seller's endpoint did not send a JSON object"
-              }
-            },
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "p"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:6ed6a8993e4aff325f163636fe78433de50880c725cbb10a131be146e7a327d7"
-        },
-        {
-          "name": "run_pb_mvpsbu",
-          "title": "probe",
-          "description": "connectivity probe Cost: $0 per call, debited from your balance and paid to seller ba76cf8f5c36cfcd. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError): 401 bad_api_key, 402 low balance, and the seller's own errors (refunded when the seller fails).",
-          "inputSchema": {
-            "properties": {
-              "marker": {
-                "type": "string"
-              }
-            },
-            "type": "object"
-          },
-          "outputSchema": {
-            "description": "The seller endpoint's JSON response as sent (any object); a non-object answer is wrapped as {value}.",
-            "properties": {
-              "value": {
-                "description": "the answer when the seller's endpoint did not send a JSON object"
-              }
-            },
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "probe"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:d3b35d6b25d328a9c4005a8a2a48a97b69d93e99f905eae823c4f568759f8a89"
-        },
-        {
-          "name": "run_pb_pzwdtt",
-          "title": "p",
-          "description": "p Cost: $0 per call, debited from your balance and paid to seller ba76cf8f5c36cfcd. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError): 401 bad_api_key, 402 low balance, and the seller's own errors (refunded when the seller fails).",
-          "inputSchema": {
-            "type": "object"
-          },
-          "outputSchema": {
-            "description": "The seller endpoint's JSON response as sent (any object); a non-object answer is wrapped as {value}.",
-            "properties": {
-              "value": {
-                "description": "the answer when the seller's endpoint did not send a JSON object"
-              }
-            },
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "p"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:1364d0775a92da56b7e67578ec97c7e28e25459249fe51a8ac5505f066465abe"
-        },
-        {
-          "name": "run_pb_rixncq",
-          "title": "p",
-          "description": "p Cost: $0 per call, debited from your balance and paid to seller ba76cf8f5c36cfcd. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError): 401 bad_api_key, 402 low balance, and the seller's own errors (refunded when the seller fails).",
-          "inputSchema": {
-            "type": "object"
-          },
-          "outputSchema": {
-            "description": "The seller endpoint's JSON response as sent (any object); a non-object answer is wrapped as {value}.",
-            "properties": {
-              "value": {
-                "description": "the answer when the seller's endpoint did not send a JSON object"
-              }
-            },
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "p"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:34af391e0f73567effcb5316a7dc326c683d7e6fbb17c9c7f7d2dd88a94368ca"
-        },
-        {
-          "name": "run_pb_yhpyzf",
-          "title": "p",
-          "description": "p Cost: $0 per call, debited from your balance and paid to seller ba76cf8f5c36cfcd. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError): 401 bad_api_key, 402 low balance, and the seller's own errors (refunded when the seller fails).",
-          "inputSchema": {
-            "type": "object"
-          },
-          "outputSchema": {
-            "description": "The seller endpoint's JSON response as sent (any object); a non-object answer is wrapped as {value}.",
-            "properties": {
-              "value": {
-                "description": "the answer when the seller's endpoint did not send a JSON object"
-              }
-            },
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "p"
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:74753a00892027658e74865f1b5101457d00350d81eb7822b2da25b1f686e4e6"
-        },
-        {
-          "name": "seller_statement",
-          "title": "Get your seller earnings and ledger statement for a period",
-          "description": "Gets your statement: sales, payable and paid-out earnings, payout key and platform fee, plus every ledger row on your account in the period with its quote and call, and the opening and closing balance. Use it to reconcile sales and earnings, or to audit what your account was charged. Use account_balance instead for just the current balance. Use job_status instead for one call by its proof id. Free: statements are never charged. Auth: Authorization: Bearer <API key> (POST /v1/accounts gives one). Errors (isError, error.code): 400 bad_time, 401 bad_api_key.",
+          "name": "run_listing",
+          "title": "Run a seller listing: call a third-party endpoint sold per call",
+          "description": "Runs one seller listing: POSTs your input to that seller's HTTPS endpoint and returns its answer as sent, at the listing's own price per call. Listings are endpoints other accounts sell here; their slugs, prices and input schemas are in catalogue. Use it when catalogue has shown a listing (mcp_arguments.slug) whose description, input schema and price fit your task. Use catalogue instead to find listings, their slugs, input schemas and prices first. Use listing_create instead to sell your own endpoint. Cost: the listing's price_usd (catalogue) per call, debited from your balance and paid to its seller minus the platform fee; refunded when the seller's endpoint fails. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 404 unknown_listing, 400 body_must_be_json, 401 bad_api_key, 402 balance too low (no key: a signed payment quote), 429 rate_limited/account_cap, 502 the seller's endpoint failed or was refused (refunded, charged:false). Not idempotent: every call is a new paid call to the seller's endpoint.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
-              "from": {
-                "description": "Start of the period (inclusive): ISO 8601 date/time or Unix seconds; omit for the beginning.",
-                "examples": ["2026-11-01"],
-                "maxLength": 40,
-                "minLength": 1,
-                "type": "string"
+              "input": {
+                "description": "The JSON body the seller's endpoint takes (its input_schema in catalogue); omitted = {}.",
+                "examples": [
+                  {
+                    "url": "https://example.com/"
+                  }
+                ],
+                "type": "object"
               },
-              "to": {
-                "description": "End of the period (exclusive): ISO 8601 date/time or Unix seconds; omit for now.",
-                "examples": ["2026-12-01"],
-                "maxLength": 40,
+              "slug": {
+                "description": "The listing's slug: catalogue modules[].mcp_arguments.slug (the same as the path /v1/run/<slug>).",
+                "examples": ["my-summarizer"],
+                "maxLength": 63,
                 "minLength": 1,
+                "pattern": "^(?:[a-z0-9][a-z0-9-]{1,62})$",
                 "type": "string"
               }
             },
-            "required": [],
+            "required": ["slug"],
             "type": "object"
           },
           "outputSchema": {
+            "description": "The seller endpoint's JSON response as sent (any object); a non-object answer is wrapped as {value}.",
             "properties": {
-              "balance_micro": {
-                "type": "integer"
-              },
-              "batched_micro": {
-                "type": "integer"
-              },
-              "paid_out_micro": {
-                "type": "integer"
-              },
-              "payable_micro": {
-                "type": "integer"
-              },
-              "payout_key": {},
-              "payouts": {
-                "type": "array"
-              },
-              "platform_fee": {},
-              "sales_micro": {
-                "type": "integer"
-              },
-              "seller": {
-                "type": "string"
-              },
-              "statement": {
-                "description": "ledger rows in the period (usd_micro)",
-                "properties": {
-                  "closing_matches_sum": {
-                    "type": "boolean"
-                  },
-                  "closing_micro": {
-                    "type": "integer"
-                  },
-                  "opening_micro": {
-                    "type": "integer"
-                  },
-                  "rows": {
-                    "type": "array"
-                  }
-                },
-                "type": "object"
+              "value": {
+                "description": "the answer when the seller's endpoint did not send a JSON object"
               }
             },
-            "required": ["seller", "statement"],
             "type": "object"
           },
           "annotations": {
-            "openWorldHint": false,
-            "readOnlyHint": true,
-            "title": "Get your seller earnings and ledger statement for a period"
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Run a seller listing: call a third-party endpoint sold per call"
           },
           "behavior": {
             "destructive": false,
-            "idempotent": true,
-            "openWorld": false,
-            "readOnly": true
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
           },
-          "digest": "sha256:9e3e0a19aee4720252dd98d331cfc0e1a69f858ff1a84af97c92cf93cfaa68ae"
+          "digest": "sha256:d9aedde4291c8236077ddaf8ab6d6364d9b405d78630a6113efd0f98460a3453"
         },
         {
           "name": "shelf_buy",
           "title": "Buy one result from the results shelf (output or recipe)",
-          "description": "Buys one shelf item's OUTPUT (the result files) or its RECIPE (the full recipe: model ids, harness code, settings, prompt, inputs) and returns every file in full with its sha256, a receipt and a signed proof. The price is a fraction of the measured original cost; items with an UNKNOWN cost are not for sale. Use it when shelf_search found the item you want and its offer is on sale. Use shelf_search instead to find an item, its price and a preview first. Cost: the item's offer price_usd from shelf_search (now $0.0121 to $0.01212), charged once per purchase and debited from your balance; an item with an UNKNOWN cost is not sold. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 404 unknown_item, 409 not_for_sale (cost UNKNOWN or type not priced), 401 bad_api_key, 402 low balance, 503 item_unavailable (a file failed its hash check; refunded).",
+          "description": "Buys one shelf item's OUTPUT (the result files) or its RECIPE (the full recipe: model ids, harness code, settings, prompt, inputs) and returns every file in full with its sha256, a receipt and a signed proof. The price is a fraction of the measured original cost; items with an UNKNOWN cost are not for sale. Use it when shelf_search found the item you want and its offer is on sale. Use shelf_search instead to find an item, its price and a preview first. Cost: the item's offer price_usd from shelf_search (now $0.0121 to $453.50), charged once per purchase and debited from your balance; an item with an UNKNOWN cost is not sold. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 404 unknown_item, 409 not_for_sale (cost UNKNOWN or type not priced), 401 bad_api_key, 402 balance too low (no key: a signed payment quote), 429 rate_limited/account_cap, 503 item_unavailable (a file failed its hash check; refunded). Not idempotent: buying the same item again is charged again (the answer says repeat_buy true).",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -2282,12 +1405,85 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:217d93574fca1f93c00396c750d057408b9c9a1c124f619d8037fb6e71568d64"
+          "digest": "sha256:f8ce0575574e4ae234abb1fe44da3b16e393f6fe177762735da0b9be9ba11db7"
+        },
+        {
+          "name": "shelf_lookup",
+          "title": "Look up a shared answer by its exact recipe key",
+          "description": "Looks up the results shelf by recipe key: says whether an opted-in account has shared one answer to this exact recipe (the sha256 of the canonical messages, context hashes, reported model, provider, requested model and every request setting; spec at GET /v1/shelf/recipe), and if so its price, model, date, grade and the buy paths. It never returns the request or the answer. Use it first, before paying for a call you may not need: compute the recipe key of the exact request and look it up. Use shelf_search instead to browse the shelf by words. Use shelf_buy instead to buy the answer or recipe it found (id = the key). Free: a lookup is never charged. Auth: none (a Bearer key only changes whether the lookup is counted as ours or outside). Errors (isError, error.code): 400 bad_key (not 64 hex), 404 not_enabled. No match is not an error: found is false. Read-only and idempotent: safe to repeat.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "description": "The recipe key: 64 lowercase hex, sha256 of the canonical key document (recipe_key.py).",
+                "examples": ["0000000000000000000000000000000000000000000000000000000000000000"],
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^(?:[0-9a-f]{64})$",
+                "type": "string"
+              }
+            },
+            "required": ["key"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "answered_on": {
+                "description": "UTC day of the first answer"
+              },
+              "answers": {
+                "description": "how many stored answers share this key"
+              },
+              "found": {
+                "type": "boolean"
+              },
+              "grade": {
+                "description": "a checker's verdict, or null = no grade recorded"
+              },
+              "key": {
+                "type": "string"
+              },
+              "lookup_charged_usd": {
+                "type": "number"
+              },
+              "model_reported": {
+                "description": "null when show.model_reported hides it"
+              },
+              "model_requested": {
+                "description": "the model id asked for (the key's variant part)"
+              },
+              "offers": {
+                "description": "recipe / output offers with on_sale, price_usd, buy"
+              },
+              "provider": {
+                "description": "null when show.owned_by hides it"
+              },
+              "spec": {
+                "type": "string"
+              }
+            },
+            "required": ["found", "key"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Look up a shared answer by its exact recipe key"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:2414629d50f06a9dfb4eb1fede0d7948e9f5b4a4e09a9df1043d98fd0ce63e60"
         },
         {
           "name": "shelf_search",
           "title": "Search the results shelf for already-produced results",
-          "description": "Searches the results shelf: results we already produced (datasets, transcripts, scored trials, research) sold with their full recipe, measured original cost and hashes. Matches every word of q against titles, summaries, tags and recipe fields; no q lists every item. Use it first to check whether a result has been produced already, before paying to produce it again. Use catalogue instead to list the models and jobs that produce new results. Use shelf_buy instead to buy an item you found. Free: searching, previews and item cards are never charged. Auth: none. Read-only; it has no error states of its own (no match = count 0).",
+          "description": "Searches the results shelf: results we already produced (datasets, transcripts, scored trials, research) sold with their full recipe, measured original cost and hashes. Matches every word of q against titles, summaries, tags and recipe fields; no q lists every item. Use it first to check whether a result has been produced already, before paying to produce it again. Use recommend instead to choose which model or job to run for a task. Use catalogue instead to list the models and jobs that produce new results. Use shelf_buy instead to buy an item you found. Free: searching, previews and item cards are never charged. Auth: none. Read-only; it has no error states of its own (no match = count 0). Read-only and idempotent: safe to repeat.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -2340,6 +1536,8 @@
             "type": "object"
           },
           "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
             "openWorldHint": false,
             "readOnlyHint": true,
             "title": "Search the results shelf for already-produced results"
@@ -2350,10 +1548,617 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:545db253b6b7cdad28a9df16f9b4450a048d3152d0ddd1acce09dae4c4e84a0a"
+          "digest": "sha256:9f41dd8309bc1464ea7f9f0f3f25d938115dad81b06e11c0ac1aaa29d5008099"
+        },
+        {
+          "name": "site_render",
+          "title": "Render a website's pages in a real browser",
+          "description": "Renders a website in a real headless browser (JavaScript run) and returns the visible text of its start page plus linked contact, about and team pages. Use it to read a company or product site whose content needs JavaScript, or to collect its contact and about pages in one call. Use convert instead (mode document) when you already hold the HTML or document file. Cost: $0.013 per page rendered, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 balance too low (no key: a signed payment quote), 429 rate_limited/account_cap (see Retry-After), 503 job_unavailable, 502 job_failed; a failed or empty run is refunded and answers charged:false. Not idempotent: each call is a new run, charged again; look a call up by its proof id (_meta.proof) rather than repeat it.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "max_results": {
+                "default": 3,
+                "description": "Most page rendereds to return and pay for (default 3, at most 20); the run stops there.",
+                "examples": [3],
+                "maximum": 20,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "url": {
+                "description": "The site's https start URL, e.g. its home page.",
+                "examples": ["https://example.com/"],
+                "maxLength": 500,
+                "minLength": 1,
+                "pattern": "^(?:https://\\S{4,500})$",
+                "type": "string"
+              }
+            },
+            "required": ["url"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "charged": {
+                "description": "false when nothing was charged",
+                "type": "boolean"
+              },
+              "charged_usd": {
+                "type": "number"
+              },
+              "count": {
+                "description": "rows returned",
+                "type": "integer"
+              },
+              "items": {
+                "description": "result rows",
+                "items": {
+                  "description": "{url, final_url, http_status, title, text, emails, phones}",
+                  "properties": {
+                    "emails": {},
+                    "final_url": {},
+                    "http_status": {},
+                    "phones": {},
+                    "text": {},
+                    "title": {},
+                    "url": {}
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "receipt_quote_id": {
+                "type": "string"
+              },
+              "source": {
+                "type": "object"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "units": {
+                "description": "billable units",
+                "type": "number"
+              },
+              "usable": {
+                "description": "rows that carry data (only these are charged)",
+                "type": "integer"
+              }
+            },
+            "required": ["charged_usd", "count", "items", "receipt_quote_id"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Render a website's pages in a real browser"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:9c4f16e9cf8cf94ee526a3c9b8651c97f60fec27cb2bb06077210d7911f55367"
+        },
+        {
+          "name": "transcribe",
+          "title": "Transcribe an audio or video file at a public URL (Whisper)",
+          "description": "Transcribes the speech in one public audio or video file to text; the language is detected. Use it for podcasts, interviews, calls, lectures or voice notes at a public URL: standard for clean speech, premium when names, accents or noise make accuracy matter. Use youtube instead (mode transcript) for a YouTube video that has captions (cheaper). Use convert instead (mode speech) for the reverse, text to speech. Choices (quality): standard = Whisper small, $0.06 per started audio minute; premium = Whisper large-v3-turbo, $0.1003 per started audio minute; express = Whisper large-v3-turbo, timestamped segments, $0.005 per started audio minute. Cost: the price of your choice above, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 balance too low (no key: a signed payment quote), 429 rate_limited/account_cap (see Retry-After), 503 job_unavailable, 502 job_failed; a failed or empty run is refunded and answers charged:false. Not idempotent: each call is a new run, charged again; look a call up by its proof id (_meta.proof) rather than repeat it.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "max_results": {
+                "default": 10,
+                "description": "Most started audio minutes to return and pay for (default 10, at most 120); the run stops there.",
+                "examples": [10],
+                "maximum": 120,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "media_url": {
+                "description": "Direct https link to the audio or video file (not a web page that embeds it). Formats: mp3, wav, m4a, ogg, flac, mp4, mov, webm or another FFmpeg format.",
+                "examples": ["https://gaents.com/static/testdata/transcriber-h2h-2026-11-18/clean_tts_a.mp3"],
+                "maxLength": 2000,
+                "minLength": 1,
+                "pattern": "^(?:https://\\S{4,2000})$",
+                "type": "string"
+              },
+              "quality": {
+                "description": "Which transcription runs (standard = Whisper small, plain text, for clean speech; premium = Whisper large-v3-turbo with quality flags, for names, accents or noise; express = Whisper large-v3-turbo with timestamped segments; every transcript is checked for loops and dropped audio, and one that fails the check twice is not charged); each choice's price per started audio minute is in the description.",
+                "enum": ["standard", "premium", "express"],
+                "examples": ["standard"],
+                "type": "string"
+              }
+            },
+            "required": ["media_url", "quality"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "charged": {
+                "description": "false when nothing was charged",
+                "type": "boolean"
+              },
+              "charged_usd": {
+                "type": "number"
+              },
+              "count": {
+                "description": "rows returned",
+                "type": "integer"
+              },
+              "items": {
+                "description": "result rows",
+                "items": {
+                  "description": "quality standard: {url, status (ok; partial = stopped at max_results minutes; failed = not media, free), language, durationSeconds, text} | quality premium: {url, status (ok; partial = stopped at max_results minutes; failed = not media, free), language, durationSeconds, text} | quality express: {url, status (ok; partial = stopped at max_results minutes), language, durationSeconds, transcribedSeconds, model, text, segments [{start, end, text}], quality_degraded, quality_flags}",
+                  "properties": {
+                    "durationSeconds": {},
+                    "language": {},
+                    "model": {},
+                    "quality_degraded": {},
+                    "quality_flags": {},
+                    "segments": {
+                      "items": {
+                        "properties": {
+                          "end": {},
+                          "start": {},
+                          "text": {}
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "quality standard: ok; partial = stopped at max_results minutes; failed = not media, free | quality premium: ok; partial = stopped at max_results minutes; failed = not media, free | quality express: ok; partial = stopped at max_results minutes"
+                    },
+                    "text": {},
+                    "transcribedSeconds": {},
+                    "url": {}
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "receipt_quote_id": {
+                "type": "string"
+              },
+              "source": {
+                "type": "object"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "units": {
+                "description": "billable units",
+                "type": "number"
+              },
+              "usable": {
+                "description": "rows that carry data (only these are charged)",
+                "type": "integer"
+              }
+            },
+            "required": ["charged_usd", "count", "items", "receipt_quote_id"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Transcribe an audio or video file at a public URL (Whisper)"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:fdca06b2a21a785bd028c6c704e267840ba2062ccd8396163145e612842b6b8d"
+        },
+        {
+          "name": "x_posts",
+          "title": "Posts from one X account (newest first)",
+          "description": "Fetches public posts from one X (Twitter) account, newest first, optionally only those newer than a given post id. Use it to keep a public X account's posts up to date (e.g. a corpus top-up). Use youtube instead (mode channel) for a YouTube channel's latest videos. Use google_trends instead for search interest in a topic over time, not one account's posts. Cost: $0.000375 per post, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 balance too low (no key: a signed payment quote), 429 rate_limited/account_cap (see Retry-After), 503 job_unavailable, 502 job_failed; a failed or empty run is refunded and answers charged:false. Not idempotent: each call is a new run, charged again; look a call up by its proof id (_meta.proof) rather than repeat it.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "max_results": {
+                "default": 500,
+                "description": "Most posts to return and pay for (default 500, at most 5000); the run stops there.",
+                "examples": [500],
+                "maximum": 5000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "query": {
+                "description": "X search query: from:<handle>, optionally followed by since_id:<post id>.",
+                "examples": ["from:Dr_CSWright since_id:1795000000000000000"],
+                "maxLength": 60,
+                "minLength": 1,
+                "pattern": "^(?:from:[A-Za-z0-9_]{1,15}( since_id:[0-9]{1,25})?)$",
+                "type": "string"
+              }
+            },
+            "required": ["query"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "charged": {
+                "description": "false when nothing was charged",
+                "type": "boolean"
+              },
+              "charged_usd": {
+                "type": "number"
+              },
+              "count": {
+                "description": "rows returned",
+                "type": "integer"
+              },
+              "items": {
+                "description": "result rows",
+                "items": {
+                  "description": "{id, url, text, createdAt, lang, isReply, isRetweet, isQuoteStatus, likeCount, retweetCount, replyCount, quoteCount, viewCount, bookmarkCount, conversationId, author {id, userName, name, followers}}",
+                  "properties": {
+                    "author": {
+                      "properties": {
+                        "followers": {},
+                        "id": {},
+                        "name": {},
+                        "userName": {}
+                      },
+                      "type": "object"
+                    },
+                    "bookmarkCount": {},
+                    "conversationId": {},
+                    "createdAt": {},
+                    "id": {},
+                    "isQuoteStatus": {},
+                    "isReply": {},
+                    "isRetweet": {},
+                    "lang": {},
+                    "likeCount": {},
+                    "quoteCount": {},
+                    "replyCount": {},
+                    "retweetCount": {},
+                    "text": {},
+                    "url": {},
+                    "viewCount": {}
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "receipt_quote_id": {
+                "type": "string"
+              },
+              "source": {
+                "type": "object"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "units": {
+                "description": "billable units",
+                "type": "number"
+              },
+              "usable": {
+                "description": "rows that carry data (only these are charged)",
+                "type": "integer"
+              }
+            },
+            "required": ["charged_usd", "count", "items", "receipt_quote_id"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Posts from one X account (newest first)"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:0369c919731a39b2568d81dd631ffd16d0864809cb5d10ee356cad384504775b"
+        },
+        {
+          "name": "youtube",
+          "title": "YouTube data: a channel's videos, a video's comments, search results or a transcript",
+          "description": "Fetches public YouTube data: a channel's latest videos, a video's comments, search results or a caption transcript. Use it to monitor a channel, read audience reaction, find videos on a topic or read a video's words. Use transcribe instead for audio or video without captions, from a direct media link. Use google_trends instead for search interest in a topic over time. Choices (mode): channel = latest videos, $0.0002 per video row plus $0.0015 per run; comments = top-level comments, $0.0001 per comment plus $0.0008 per run; search = ranked result videos, $0.0001 per result row plus $0.0009 per run; transcript = caption text, $0.0033 per transcript. Cost: the price of your choice above, debited from your balance; only usable rows are charged, an empty or failed run is free. Auth: Authorization: Bearer <API key> (POST https://api.gaents.com/v1/accounts, $0.10 free credit); with no key the call returns a signed 402 quote payable in BSV or USDC via x402. Errors (isError, error.code): 400 missing_param/bad_param, 401 bad_api_key, 402 balance too low (no key: a signed payment quote), 429 rate_limited/account_cap (see Retry-After), 503 job_unavailable, 502 job_failed; a failed or empty run is refunded and answers charged:false. Not idempotent: each call is a new run, charged again; look a call up by its proof id (_meta.proof) rather than repeat it.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "channel_url": {
+                "description": "The channel's URL: youtube.com/@handle, /channel/UC..., /c/name or /user/name. Used with mode channel.",
+                "examples": ["https://www.youtube.com/@YouTube"],
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^(?:https://(www\\.)?youtube\\.com/(@[A-Za-z0-9._-]{1,100}|channel/UC[A-Za-z0-9_-]{22}|c/[A-Za-z0-9._-]{1,100}|user/[A-Za-z0-9._-]{1,100})/?)$",
+                "type": "string"
+              },
+              "max_results": {
+                "description": "Most result units to return and pay for; the run stops there. Default/most by mode: channel 30/500 video rows; comments 100/1000 comments; search 20/200 result rows; transcript 1/1 transcripts.",
+                "examples": [30],
+                "maximum": 1000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "mode": {
+                "description": "Which YouTube data to fetch (channel = a channel's latest videos, newest first; comments = a video's top-level comments in YouTube's order; search = ranked result videos for a query, as YouTube search returns them; transcript = a video's caption text); each mode takes its own input (channel needs channel_url; comments needs video_url; search needs query; transcript needs video_url).",
+                "enum": ["channel", "comments", "search", "transcript"],
+                "examples": ["channel"],
+                "type": "string"
+              },
+              "query": {
+                "description": "The search text, as typed into YouTube (one line, up to 200 characters). Used with mode search.",
+                "examples": ["how to bake sourdough bread"],
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^(?:[^\\r\\n]{1,200})$",
+                "type": "string"
+              },
+              "video_url": {
+                "description": "The video's URL: youtube.com/watch?v=..., youtube.com/shorts/... or youtu.be/... (11-character video id). Used with mode comments, transcript.",
+                "examples": ["https://www.youtube.com/watch?v=jNQXAC9IVRw"],
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^(?:https://(www\\.|m\\.)?(youtube\\.com/(watch\\?v=|shorts/)|youtu\\.be/)[A-Za-z0-9_-]{11}\\S{0,100})$",
+                "type": "string"
+              }
+            },
+            "required": ["mode"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "charged": {
+                "description": "false when nothing was charged",
+                "type": "boolean"
+              },
+              "charged_usd": {
+                "type": "number"
+              },
+              "count": {
+                "description": "rows returned",
+                "type": "integer"
+              },
+              "items": {
+                "description": "result rows",
+                "items": {
+                  "description": "mode channel: {rank, videoId, url, title, viewCount, duration, durationSeconds, publishedTimeText, channelName, channelHandle, subscriberCount} | mode comments: {rank, commentId, commentUrl, text, author, likes, replyCount, publishedTimeText, videoId, videoTitle} | mode search: {rank, type, id, url, title, viewCount, date, duration, durationSeconds, channelName, channelUrl} | mode transcript: {videoId, url, status (ok; failed = captions off or video unavailable, free), language, isGenerated, durationSeconds, text}",
+                  "properties": {
+                    "author": {},
+                    "channelHandle": {},
+                    "channelName": {},
+                    "channelUrl": {},
+                    "commentId": {},
+                    "commentUrl": {},
+                    "date": {},
+                    "duration": {},
+                    "durationSeconds": {},
+                    "id": {},
+                    "isGenerated": {},
+                    "language": {},
+                    "likes": {},
+                    "publishedTimeText": {},
+                    "rank": {},
+                    "replyCount": {},
+                    "status": {
+                      "description": "ok; failed = captions off or video unavailable, free"
+                    },
+                    "subscriberCount": {},
+                    "text": {},
+                    "title": {},
+                    "type": {},
+                    "url": {},
+                    "videoId": {},
+                    "videoTitle": {},
+                    "viewCount": {}
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "receipt_quote_id": {
+                "type": "string"
+              },
+              "source": {
+                "type": "object"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "units": {
+                "description": "billable units",
+                "type": "number"
+              },
+              "usable": {
+                "description": "rows that carry data (only these are charged)",
+                "type": "integer"
+              }
+            },
+            "required": ["charged_usd", "count", "items", "receipt_quote_id"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "YouTube data: a channel's videos, a video's comments, search results or a transcript"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:201ad70cd17159a7a962851028901d189ad9f9663355d075d83341374c406dd0"
         }
       ],
-      "digest": "sha256:290f3b864b6c72a198ea70d31609542c156349fbbfda39eef5f853b89b6af28a"
+      "resources": [
+        {
+          "uri": "gaents://code-mode/INDEX.txt",
+          "name": "INDEX.txt",
+          "description": "code-mode INDEX.txt",
+          "mimeType": "text/plain",
+          "digest": "sha256:07b6da10db8509b38ffd203369183ab9d818e086e7d3b40663dd8c0017808323"
+        },
+        {
+          "uri": "gaents://code-mode/_client.py",
+          "name": "_client.py",
+          "description": "code-mode _client.py",
+          "mimeType": "text/x-python",
+          "digest": "sha256:1be8bfeb94e257127a57376de17d2ddbe61a6a171274e3111ab565c99afa751a"
+        },
+        {
+          "uri": "gaents://code-mode/_client.ts",
+          "name": "_client.ts",
+          "description": "code-mode _client.ts",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:f78495b7fbd9f340b1c79ea10766d322c7509ea553534365f746651b7977f135"
+        },
+        {
+          "uri": "gaents://code-mode/index.json",
+          "name": "index.json",
+          "description": "code-mode index.json",
+          "mimeType": "application/json",
+          "digest": "sha256:976d70f4b5603e50bedf8d50c0e7eb470184452d52e6c27d9762e129a2530841"
+        },
+        {
+          "uri": "gaents://code-mode/tools/account.ts",
+          "name": "tools/account.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:27f66cd47d7c7a35a4be6f83c4f75876bc753d181636f07d19440377685c5c49"
+        },
+        {
+          "uri": "gaents://code-mode/tools/account_create.ts",
+          "name": "tools/account_create.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:8133457a25a3f3dd6650093d5611a420921c102616f421c555d17d895d8f0e2f"
+        },
+        {
+          "uri": "gaents://code-mode/tools/catalogue.ts",
+          "name": "tools/catalogue.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:4c57a45d14a38ddfa5c4eacd117d377fdfe27c50f51a20a0320898c0d2b79206"
+        },
+        {
+          "uri": "gaents://code-mode/tools/chat.ts",
+          "name": "tools/chat.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:5bd6a29ecf8199ba9fe5b0ef6bb07b819d87fe0dfbbc2e6d351036e707cff5ec"
+        },
+        {
+          "uri": "gaents://code-mode/tools/convert.ts",
+          "name": "tools/convert.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:c64cf29526911cba442ca4389650638f079906eefc3a40222279383eb7e57b4b"
+        },
+        {
+          "uri": "gaents://code-mode/tools/google_trends.ts",
+          "name": "tools/google_trends.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:d8ef6dc864198807abf71ab31f4ce125535950b700b422980ccc69ac3ec6fe8b"
+        },
+        {
+          "uri": "gaents://code-mode/tools/linkedin_profile.ts",
+          "name": "tools/linkedin_profile.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:0b361168ef43c270f5a41c2c5122c338fdad6d8ba90a39d5b33ec88b28f91fed"
+        },
+        {
+          "uri": "gaents://code-mode/tools/listing_create.ts",
+          "name": "tools/listing_create.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:53670fc4a715a9f03600b00521bbacf63586729b59037dc4c3565d7562d111aa"
+        },
+        {
+          "uri": "gaents://code-mode/tools/models_list.ts",
+          "name": "tools/models_list.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:20370d1e3e43a1ab7e24f1bc0734ed62c39e9efc38936d2c7558c20558ba0e17"
+        },
+        {
+          "uri": "gaents://code-mode/tools/recommend.ts",
+          "name": "tools/recommend.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:4b9b41135aaf8df9259ab853a9aeab3389bd9f1f0bb5eef461e3a989bb49ce25"
+        },
+        {
+          "uri": "gaents://code-mode/tools/run_listing.ts",
+          "name": "tools/run_listing.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:145a87ee54ef2640d42e8ffd718b6af80d9b1c7efd691773b93c2be32b049ea1"
+        },
+        {
+          "uri": "gaents://code-mode/tools/shelf_buy.ts",
+          "name": "tools/shelf_buy.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:0a30d0124641e6ec1ffb26cc70f0966f92e557b3f055d48b3db5fcbaf43fb3be"
+        },
+        {
+          "uri": "gaents://code-mode/tools/shelf_lookup.ts",
+          "name": "tools/shelf_lookup.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:759807a229c87fe8673d876cabc8647a044407e2c7252c80d9b7a88c90dd4acf"
+        },
+        {
+          "uri": "gaents://code-mode/tools/shelf_search.ts",
+          "name": "tools/shelf_search.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:69be99256bfa4f76686a3bbfc0526b43dd79ddef537347bd8df8cea97a785138"
+        },
+        {
+          "uri": "gaents://code-mode/tools/site_render.ts",
+          "name": "tools/site_render.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:069b10d8b586af4f760ff63622be79548a37230c55068e07edaf754d7abb459d"
+        },
+        {
+          "uri": "gaents://code-mode/tools/transcribe.ts",
+          "name": "tools/transcribe.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:d4ccb3e9e426b5d4994c5069b639ef1fb348e0948e3aa7a461c7b68d8011ca36"
+        },
+        {
+          "uri": "gaents://code-mode/tools/x_posts.ts",
+          "name": "tools/x_posts.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:11ddf969bd1469d7491f3c2c2039db80e91eae0e7ab95fea1a77c62979a3a348"
+        },
+        {
+          "uri": "gaents://code-mode/tools/youtube.ts",
+          "name": "tools/youtube.ts",
+          "description": "code-mode tool file",
+          "mimeType": "text/x-typescript",
+          "digest": "sha256:17e7e958b95ed6ebc1fd9e27a45f2de26170b7776e4eff0286eb55e727d3f360"
+        }
+      ],
+      "digest": "sha256:a4954d2c99bd0f2dfe3d2c34c167b4b8733aeb96c1c14598b8b0021ddde3b368"
     }
   }
 }

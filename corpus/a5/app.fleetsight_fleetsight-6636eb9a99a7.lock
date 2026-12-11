@@ -1,0 +1,1782 @@
+{
+  "lockfileVersion": 2,
+  "subjects": {
+    "app.fleetsight/fleetsight": {
+      "kind": "mcp-server",
+      "source": {
+        "client": "manual",
+        "file": "registry.modelcontextprotocol.io"
+      },
+      "transport": {
+        "type": "http",
+        "url": "https://app.fleetsight.app/v1/mcp"
+      },
+      "protocol": {
+        "era": "legacy",
+        "version": "2025-11-25"
+      },
+      "serverInfo": {
+        "name": "fleetsight",
+        "version": "0.1.0"
+      },
+      "capabilities": {
+        "resources": {
+          "listChanged": true
+        },
+        "tools": {
+          "listChanged": true
+        }
+      },
+      "instructions": "# FleetSight\n\nA fleet of vehicles with dashcams. Every tool here reads or writes the same data the console shows,\nso a number you report is the number the owner sees on screen.\n\n## The question, and the tool that answers it\n\n| What is asked | Tool |\n| --- | --- |\n| What fields do these tools answer with? | describe_schema |\n| Where is everything, what is moving, what is off the air? | list_units |\n| Which units are the vans, the trucks, the depot's? | list_unit_groups |\n| What happened — harsh braking, a blocked lens, a speeding alert? | list_events |\n| Which units are burning fuel standing still? | get_idling |\n| Who is closest to this address or incident? | find_nearest_units |\n| How did the fleet do this week, in one answer? | get_fleet_digest |\n| Everything about one card — its clips, its thread, its verdict | get_event |\n| Everything about one unit — its camera, its SIM, its open cards | get_unit |\n| Where did this unit go on that day? | list_trips |\n| Everything about one trip — what it was for, its thread, the cards during it | get_trip_thread |\n| What do this unit's sensors read, now or over a window? | read_sensors |\n| Who has an account here, and what may each of them do? | list_people |\n| What is this install set to — zone, units, retention, sharing? | get_settings |\n| What report templates does this install keep? | list_saved_reports |\n| Who did what here, and when? | list_audit |\n| Run a saved report, or a spec, over a window and units | run_report |\n| Keep this report template under a name | save_report |\n| What screens has this install saved? | list_dashboards |\n| Answer a whole screen, over its window or one you pick | run_dashboard |\n| Keep a screen of cards under a name | save_dashboard |\n| This card is handled — here is who and why | review_event |\n| Get the footage for this window off the camera | request_footage |\n| Send this clip to somebody outside | share_clip |\n| Add a line to a card's thread | comment_on_event |\n| Add a note to a trip | comment_on_trip |\n| Drop a saved question nobody asks any more | delete_saved_report |\n| Rename a saved report, or change what it asks | update_saved_report |\n| Rename a screen, or replace its cards | update_dashboard |\n| Drop a saved screen | delete_dashboard |\n| Register a new unit against the ident its camera reports | add_unit |\n| Bring in a fleet from a list, or correct many units at once (dry run first) | import_units |\n| Change a unit's name, plate, VIN or channels | update_unit |\n| Remove a unit from the fleet | remove_unit |\n| Make a unit group, rename one, or change who is in it | save_unit_group |\n| Drop a unit group | delete_unit_group |\n| Change the install itself — zone, units, retention, intake, sharing | update_settings |\n\n## Rules\n\n- **Read before you write.** A card's id comes from `list_events`, a unit's from `list_units`.\n  Never build an id out of a name or a plate.\n- **Walk a list, do not swallow it.** Lists answer `{rows, total, nextCursor}`. Pass `nextCursor`\n  back unread to get the next page, and ask for `fields` when you only need two of them.\n- **A window is days.** Dates are `YYYY-MM-DD` in the install's time zone, and a list with no window covers the last\n  seven days.\n- **An error is data.** A refusal carries `{error, code, hint}`: read the hint and fix the call\n  rather than retrying the same one.\n- **A dashboard is a question too.** `run_dashboard` answers every report card and note of a saved\n  screen at once, and `from`, `to`, `unitIds` and `groupIds` override what the screen was saved with. A card\n  that will not run carries its own `error` and the rest of the screen still answers. To write one,\n  send `widgets` (a report spec and a view each) and the server lays them out as cards.\n- **Retry a write with the same `idempotencyKey`.** `request_footage`, `share_clip`,\n  `save_report` and `save_dashboard` keep what they answered under the key you sent, so a lost reply costs nothing. A\n  share's password is answered once, to the first call, and never again.\n- **Video never comes through here.** Footage is handed over as a link with an end date, not as bytes.\n- **A write takes what it says it takes.** `delete_saved_report`, `delete_dashboard` and\n  `remove_unit` take something away and say so in their annotations: ask the person first. A removed\n  unit leaves its events and clips behind, unclaimed under the ident its camera reports.\n- **Not on any key's list.** Minting keys, people and their roles, deleting footage and live control\n  of a camera are the console's business, whatever role the key carries. Of the rest, a key reaches\n  only what its own list names: a refusal says which of those two said no.\n",
+      "tools": [
+        {
+          "name": "add_unit",
+          "title": "Register a unit",
+          "description": "Register a unit against the ident its camera reports.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "cameraChannels": {
+                "description": "How many camera channels the unit has, 1 to 16. Two by default.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "idempotencyKey": {
+                "description": "Your own id for this write. Send the same one to retry without writing twice.",
+                "maxLength": 200,
+                "type": "string"
+              },
+              "ident": {
+                "description": "The terminal id the camera authenticates with. One device, one unit.",
+                "type": "string"
+              },
+              "model": {
+                "description": "Vehicle model, as it is written on the fleet list.",
+                "type": "string"
+              },
+              "name": {
+                "description": "What the fleet will call it.",
+                "type": "string"
+              },
+              "plate": {
+                "description": "Registration plate.",
+                "type": "string"
+              }
+            },
+            "required": ["ident", "name"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Register a unit"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:71f23a349a14cfbf7c314ea2301b13e3e8cd0608c0c9cae3830ffe7b7d2cf6ef"
+        },
+        {
+          "name": "comment_on_event",
+          "title": "Comment on a card",
+          "description": "Add a line to a card’s thread.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "eventId": {
+                "description": "The card, from `list_events`.",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "description": "Your own id for this write. Send the same one to retry without writing twice.",
+                "maxLength": 200,
+                "type": "string"
+              },
+              "text": {
+                "description": "What to add to the thread, as somebody will read it.",
+                "type": "string"
+              }
+            },
+            "required": ["eventId", "text"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Comment on a card"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:c7be554cfc7e216bf78891cbdc45ceb1a24f8dfd73a9a9445af2b97b76dc961d"
+        },
+        {
+          "name": "comment_on_trip",
+          "title": "Comment on a trip",
+          "description": "Add a note to a trip.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "begin": {
+                "description": "The trip start, exactly as `list_trips` answers it.",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "description": "Your own id for this write. Send the same one to retry without writing twice.",
+                "maxLength": 200,
+                "type": "string"
+              },
+              "text": {
+                "description": "What to add to the thread, as somebody will read it.",
+                "type": "string"
+              },
+              "unitId": {
+                "description": "The unit, from `list_units`.",
+                "type": "string"
+              }
+            },
+            "required": ["begin", "text", "unitId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Comment on a trip"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:b113226b1749f1932eb66acabb64160367cd2d40bfd562cf81f49824960d819a"
+        },
+        {
+          "name": "delete_dashboard",
+          "title": "Drop a dashboard",
+          "description": "Drop a saved screen.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "dashboardId": {
+                "description": "The dashboard, from `list_dashboards`.",
+                "type": "string"
+              }
+            },
+            "required": ["dashboardId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Drop a dashboard"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:0f66f594fbcc06c86c28e518b73369483dc4dcd4d061b57dd50034ec89ec815d"
+        },
+        {
+          "name": "delete_saved_report",
+          "title": "Drop a saved question",
+          "description": "Drop a saved question nobody asks any more.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "reportId": {
+                "description": "The saved report, from `list_saved_reports`.",
+                "type": "string"
+              }
+            },
+            "required": ["reportId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Drop a saved question"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:930416f693546e6cb7f38fb43fad8620ba3050c8ef59292675abab6fd3d9edc8"
+        },
+        {
+          "name": "delete_unit_group",
+          "title": "Drop a unit group",
+          "description": "Drop a unit group; its units stay.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "groupId": {
+                "description": "The group, from `list_unit_groups`.",
+                "type": "string"
+              }
+            },
+            "required": ["groupId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Drop a unit group"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:c299c74543e15643089d244bdcad8d1f2f28c8e77e262da6da65af0c399f0fa5"
+        },
+        {
+          "name": "describe_schema",
+          "title": "Describe the fields",
+          "description": "The fields every other tool answers with.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "of": {
+                "description": "One shape, or every shape when absent.",
+                "enum": ["unit", "event", "report"],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Describe the fields"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:905459e4f884db96a6df1975b8272a7e2b0cb3a14f0d2f0a66ddb2c72abb0f04"
+        },
+        {
+          "name": "find_nearest_units",
+          "title": "Find the nearest units",
+          "description": "The units closest to a point on the map.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "cursor": {
+                "description": "The nextCursor from the previous page, passed back unread.",
+                "type": "string"
+              },
+              "lat": {
+                "description": "Latitude of the point.",
+                "type": "number"
+              },
+              "limit": {
+                "description": "Rows per page, 1 to 500, 50 by default.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "lon": {
+                "description": "Longitude of the point.",
+                "type": "number"
+              },
+              "withinKm": {
+                "description": "Only units within this many kilometres.",
+                "type": "number"
+              }
+            },
+            "required": ["lat", "lon"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Find the nearest units"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:c174c342c18e851be38d3c15c3e4151c71b1089a5ad1460b13d737ae1389341d"
+        },
+        {
+          "name": "get_event",
+          "title": "Read one card",
+          "description": "One card whole: its clips, its thread and its verdict.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "eventId": {
+                "description": "The card, from `list_events`.",
+                "type": "string"
+              }
+            },
+            "required": ["eventId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Read one card"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:c25a59798511727b553e30195319022d6a29ca00f33029e977eae9e272e4b509"
+        },
+        {
+          "name": "get_fleet_digest",
+          "title": "The morning digest",
+          "description": "The whole morning question: fleet, attention, cards and driving in one call.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "days": {
+                "description": "How many days back the digest looks, 7 by default.",
+                "maximum": 31,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "The morning digest"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:718b12309ad56b287f64f97edf804f0bbe5bfa538f4170a7a08e946903ee21de"
+        },
+        {
+          "name": "get_idling",
+          "title": "Where the fleet idles",
+          "description": "Where the fleet stands still with the engine on, worst first.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "cursor": {
+                "description": "The nextCursor from the previous page, passed back unread.",
+                "type": "string"
+              },
+              "from": {
+                "description": "First day of the window. Seven days back when absent.",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "limit": {
+                "description": "Rows per page, 1 to 500, 50 by default.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "to": {
+                "description": "Last day of the window, inclusive. Today when absent.",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "unit": {
+                "description": "A unit id from list_units.",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Where the fleet idles"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:210345fcba9346b201d6d868b2f5e0577916af7846bfbbaf80c80f7df4ecf67c"
+        },
+        {
+          "name": "get_settings",
+          "title": "Read the settings",
+          "description": "The install’s own settings: name, zone, units, retention, intake and sharing.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {},
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Read the settings"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:6f471af4c653a1c5513c30fb52779d81b27b0f192fe3844ed39e8c1685c822be"
+        },
+        {
+          "name": "get_trip_thread",
+          "title": "Read one trip",
+          "description": "One trip whole: its purpose, its notes and the cards that happened during it.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "begin": {
+                "description": "The trip start, exactly as `list_trips` answers it.",
+                "type": "string"
+              },
+              "unitId": {
+                "description": "The unit, from `list_units`.",
+                "type": "string"
+              }
+            },
+            "required": ["begin", "unitId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Read one trip"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:861c9bd9f33d5ec7e922b8b6d1e943acb8a53e0e342d5d8e80ce67eb7c982f56"
+        },
+        {
+          "name": "get_unit",
+          "title": "Read one unit",
+          "description": "One unit's profile, its camera and the SIM's bytes per day.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "unitId": {
+                "description": "The unit, from `list_units`.",
+                "type": "string"
+              }
+            },
+            "required": ["unitId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Read one unit"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:281e8b3f2107c77586ef26651d9ae323e3e30c512389ec4d0a629eec5a3e14cb"
+        },
+        {
+          "name": "import_units",
+          "title": "Import units from a list",
+          "description": "Add and update many units from a list by ident; a dry run says what it would do.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "dryRun": {
+                "description": "Say what each row would do and write nothing.",
+                "type": "boolean"
+              },
+              "idempotencyKey": {
+                "description": "Your own id for this write. Send the same one to retry without writing twice.",
+                "maxLength": 200,
+                "type": "string"
+              },
+              "rows": {
+                "description": "One row per camera. A missing field leaves the unit as it is.",
+                "items": {
+                  "properties": {
+                    "cameraChannels": {
+                      "description": "1 to 16.",
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "group": {
+                      "description": "A unit group by name, made when missing.",
+                      "type": "string"
+                    },
+                    "ident": {
+                      "description": "The terminal id the camera authenticates with.",
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "The plate, then the ident, for a new unit.",
+                      "type": "string"
+                    },
+                    "plate": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["ident"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["rows"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Import units from a list"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:243fea4862fc3a342046a449feb6eb1561545067c350687b21b186a1e5638f88"
+        },
+        {
+          "name": "list_audit",
+          "title": "Read the audit log",
+          "description": "The audit log, newest first, filtered by action, text and window.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "action": {
+                "description": "An action or its prefix: `media.share`, or `auth`.",
+                "type": "string"
+              },
+              "cursor": {
+                "description": "The nextCursor from the previous page, passed back unread.",
+                "type": "string"
+              },
+              "from": {
+                "description": "First day of the window. No bound when absent.",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "limit": {
+                "description": "Rows per page, 1 to 500, 50 by default.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "q": {
+                "description": "Free text over the actor, the action and the target.",
+                "type": "string"
+              },
+              "to": {
+                "description": "Last day of the window, inclusive. No bound when absent.",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Read the audit log"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:fd7289946d5e536dd56de64a6c6631cda490ba0593ee538b8c3391235920e938"
+        },
+        {
+          "name": "list_dashboards",
+          "title": "List the dashboards",
+          "description": "The saved screens this install has.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "cursor": {
+                "description": "The nextCursor from the previous page, passed back unread.",
+                "type": "string"
+              },
+              "limit": {
+                "description": "Rows per page, 1 to 500, 50 by default.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "List the dashboards"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:3487155ca2cf95e77a522c8d20954a067ee4567b422522009504751592d006b9"
+        },
+        {
+          "name": "list_events",
+          "title": "List the cards",
+          "description": "Cards, filtered the way the board filters them.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "cursor": {
+                "description": "The nextCursor from the previous page, passed back unread.",
+                "type": "string"
+              },
+              "fields": {
+                "description": "Only these fields on every row.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "from": {
+                "description": "First day of the window. Seven days back when absent.",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "limit": {
+                "description": "Rows per page, 1 to 500, 50 by default.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "q": {
+                "description": "Free text over the type, the unit name, the plate and the street address.",
+                "type": "string"
+              },
+              "review": {
+                "description": "Only cards in this review state.",
+                "enum": ["new", "in_review", "action_needed", "done"],
+                "type": "string"
+              },
+              "severity": {
+                "description": "This severity and above.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "to": {
+                "description": "Last day of the window, inclusive. Today when absent.",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "type": {
+                "description": "An event type, exactly as list_events answers it.",
+                "type": "string"
+              },
+              "unit": {
+                "description": "A unit id from list_units.",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "List the cards"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:17cb501deda3d6821e787f723692964aefa22db90d95335c47eef895ce62ceeb"
+        },
+        {
+          "name": "list_people",
+          "title": "Who holds an account",
+          "description": "Who holds an account here, and what each may do.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "cursor": {
+                "description": "The nextCursor from the previous page, passed back unread.",
+                "type": "string"
+              },
+              "fields": {
+                "description": "Only these fields on every row.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "limit": {
+                "description": "Rows per page, 1 to 500, 50 by default.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Who holds an account"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:d377e03972f92765e5047c8793aee57f543eabe5492afff869fe48d1114034fa"
+        },
+        {
+          "name": "list_saved_reports",
+          "title": "The saved questions",
+          "description": "The report templates this install keeps, each a spec with no window.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "cursor": {
+                "description": "The nextCursor from the previous page, passed back unread.",
+                "type": "string"
+              },
+              "fields": {
+                "description": "Only these fields on every row.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "limit": {
+                "description": "Rows per page, 1 to 500, 50 by default.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "The saved questions"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:037720ac54e1959743c821a58058c3e4438221a9d419f7edf0fe551faa7916a7"
+        },
+        {
+          "name": "list_trips",
+          "title": "A unit's day",
+          "description": "A unit’s trips on one day, with where each went.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "cursor": {
+                "description": "The nextCursor from the previous page, passed back unread.",
+                "type": "string"
+              },
+              "day": {
+                "description": "The day the trips began on. Today in the install's zone when absent.",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "limit": {
+                "description": "Rows per page, 1 to 500, 50 by default.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "unitId": {
+                "description": "The unit, from `list_units`.",
+                "type": "string"
+              }
+            },
+            "required": ["unitId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "A unit's day"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:d45bac39a92b8e165b806e10c767d59ad4dc55d3faaefe623b0eda40ff231a61"
+        },
+        {
+          "name": "list_unit_groups",
+          "title": "List the unit groups",
+          "description": "The named groups of units, and who is in each.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "cursor": {
+                "description": "The nextCursor from the previous page, passed back unread.",
+                "type": "string"
+              },
+              "fields": {
+                "description": "Only these fields on every row.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "limit": {
+                "description": "Rows per page, 1 to 500, 50 by default.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "List the unit groups"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:b5c5ef436c256b3b9479756bc748cb62b92b95b38c4781691067dafdcb4c3667"
+        },
+        {
+          "name": "list_units",
+          "title": "List the units",
+          "description": "Every unit with where it is and what it is doing.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "cursor": {
+                "description": "The nextCursor from the previous page, passed back unread.",
+                "type": "string"
+              },
+              "fields": {
+                "description": "Only these fields on every row.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "limit": {
+                "description": "Rows per page, 1 to 500, 50 by default.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "status": {
+                "description": "Only units in this state.",
+                "enum": ["moving", "idle", "stopped", "offline"],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "List the units"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:5ba2dde09e9b773e3f6c712ab3ee8a535d5682971431919c1f273ebd0247e4c7"
+        },
+        {
+          "name": "read_sensors",
+          "title": "Read a unit’s sensors",
+          "description": "The last reading of every sensor on a unit, or a series over a window.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "from": {
+                "description": "ISO start of a window. The last reading alone when absent.",
+                "type": "string"
+              },
+              "to": {
+                "description": "ISO end of that window. Now when absent.",
+                "type": "string"
+              },
+              "unitId": {
+                "description": "The unit, from `list_units`.",
+                "type": "string"
+              }
+            },
+            "required": ["unitId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Read a unit’s sensors"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:560e791669a5b015bb1748f0da0395243a5861afb25a918d5b4642c911a3691d"
+        },
+        {
+          "name": "remove_unit",
+          "title": "Remove a unit",
+          "description": "Remove a unit, with its trip notes, comments and card pulls; its events and clips stay, unclaimed.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "unitId": {
+                "description": "The unit, from `list_units`.",
+                "type": "string"
+              }
+            },
+            "required": ["unitId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Remove a unit"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:48cfa478c8c4bd3325f7ca65b4972752c896bb021f9a6c3c4c961cf186866a0c"
+        },
+        {
+          "name": "request_footage",
+          "title": "Pull footage off a unit",
+          "description": "Pull a window off a unit's card.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "channels": {
+                "description": "Camera channels, 1 to 16.",
+                "items": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "from": {
+                "description": "Start of the window, ISO. Six hours at the most in one pull.",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "description": "Your own id for this write. Send the same one to retry without writing twice.",
+                "maxLength": 200,
+                "type": "string"
+              },
+              "mode": {
+                "description": "`now` wakes the link and costs data; `when_online` waits for wifi.",
+                "enum": ["now", "when_online"],
+                "type": "string"
+              },
+              "quality": {
+                "description": "`sd` (default) is the light sub stream; `hd` the main one, about five times the data.",
+                "enum": ["sd", "hd"],
+                "type": "string"
+              },
+              "to": {
+                "description": "End of the window, ISO.",
+                "type": "string"
+              },
+              "vehicleId": {
+                "description": "The unit, from `list_units`.",
+                "type": "string"
+              }
+            },
+            "required": ["channels", "from", "to", "vehicleId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Pull footage off a unit"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:b9cd8a7bc8ecfe73ae8d794dc2d21b13542887a8664eda8cd735c2c9cbd555af"
+        },
+        {
+          "name": "review_event",
+          "title": "Review a card",
+          "description": "Judge a card and say why.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "assigneeId": {
+                "description": "Whose it is. Null hands it back.",
+                "type": ["string", "null"]
+              },
+              "eventId": {
+                "description": "The card, from `list_events`.",
+                "type": "string"
+              },
+              "outcome": {
+                "description": "Why, in a sentence somebody will read.",
+                "type": ["string", "null"]
+              },
+              "status": {
+                "description": "Where the card stands now.",
+                "enum": ["new", "in_review", "action_needed", "done"],
+                "type": "string"
+              }
+            },
+            "required": ["eventId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Review a card"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:40e1c729fd8eac0151b00d5a45894c97dc37fcd2b45c8febc14b13acc79177c3"
+        },
+        {
+          "name": "run_dashboard",
+          "title": "Run a dashboard",
+          "description": "Every report card and note of a saved screen, over a window you may override.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "dashboardId": {
+                "description": "The dashboard, from `list_dashboards`.",
+                "type": "string"
+              },
+              "from": {
+                "description": "Override the window the screen was saved with.",
+                "type": "string"
+              },
+              "groupIds": {
+                "description": "Only the members of these unit groups, from `list_unit_groups`, joined with `unitIds`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "to": {
+                "description": "Override the end of that window.",
+                "type": "string"
+              },
+              "unitIds": {
+                "description": "Only these units, whatever the screen says.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "widgetId": {
+                "description": "One card of it, by the card's key, instead of the whole screen.",
+                "type": "string"
+              }
+            },
+            "required": ["dashboardId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Run a dashboard"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:7078545f72648e621776aea1203c5cf816b20161a9ce3bdc569c8fcb691d29ef"
+        },
+        {
+          "name": "run_report",
+          "title": "Run a report",
+          "description": "A saved report template, or a spec, over a window and units.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "from": {
+                "description": "YYYY-MM-DD, the first day.",
+                "type": "string"
+              },
+              "groupIds": {
+                "description": "Unit groups from `list_unit_groups`, read as their members and joined with `unitIds`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "reportId": {
+                "description": "A saved template, from `list_saved_reports`.",
+                "type": "string"
+              },
+              "spec": {
+                "additionalProperties": {},
+                "description": "A template of your own instead of a saved one.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "to": {
+                "description": "YYYY-MM-DD, the last day, inclusive.",
+                "type": "string"
+              },
+              "unitIds": {
+                "description": "Only these units. All of them by default.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["from", "to"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Run a report"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:c51f1c7dc9b939fff3ac5221c839bdba24a838ba7561bb3de48aaad7e196789a"
+        },
+        {
+          "name": "save_dashboard",
+          "title": "Keep a dashboard under a name",
+          "description": "Keep a screen of cards under a name.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "definition": {
+                "additionalProperties": {},
+                "description": "The screen: `parameters` (from, to, unitIds, groupBy day|week|month), and either `cards` (key, x, y, w, h on a 12-column grid, config {data, show, fields, only, title, widget, text}) or, shorter, `widgets`, each with a `layout` (x, y, w, h), a `view` (number, table, bar, line, pie or text) and the `query` spec it answers — the same spec `run_report` takes. Each widget is kept as a report card; a `text` view as a note.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "idempotencyKey": {
+                "description": "Your own id for this write. Send the same one to retry without writing twice.",
+                "maxLength": 200,
+                "type": "string"
+              },
+              "name": {
+                "description": "What to call it on the Reports screen.",
+                "type": "string"
+              }
+            },
+            "required": ["definition", "name"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Keep a dashboard under a name"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:3cfa9760d7d9ea9b627c4d7e49ec94c0cbea8517a5e6278474bfd717845ebfa8"
+        },
+        {
+          "name": "save_report",
+          "title": "Keep a report under a name",
+          "description": "Keep a report template somebody will want again.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "idempotencyKey": {
+                "description": "Your own id for this write. Send the same one to retry without writing twice.",
+                "maxLength": 200,
+                "type": "string"
+              },
+              "name": {
+                "description": "What to call it on the Reports screen.",
+                "type": "string"
+              },
+              "spec": {
+                "additionalProperties": {},
+                "description": "source, filter, groupBy, metrics, columns, sort, limit, totals — no window. `describe_schema` lists what each source can answer with.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            },
+            "required": ["name", "spec"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Keep a report under a name"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:58078bf173a37abc13483330ace7b666b825f0a676b860cd40cc68495e7803dc"
+        },
+        {
+          "name": "save_unit_group",
+          "title": "Make or change a unit group",
+          "description": "Make a unit group, or rename one or replace its members.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "groupId": {
+                "description": "The group to change, from `list_unit_groups`. A new group when absent.",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "description": "Your own id for this write. Send the same one to retry without writing twice.",
+                "maxLength": 200,
+                "type": "string"
+              },
+              "name": {
+                "description": "Unique in the install. Needed for a new group.",
+                "type": "string"
+              },
+              "unitIds": {
+                "description": "Its members, from `list_units`, in place of the ones before. A unit may be in many groups.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Make or change a unit group"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:df6e09ba3fb098b529ec7162a211423da6ac2c28d622fc96c18683f019616faf"
+        },
+        {
+          "name": "share_clip",
+          "title": "Share a clip by link",
+          "description": "Make a link with a password and an end date.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "days": {
+                "description": "How long the link lasts, 1 to 30. 7 by default.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "idempotencyKey": {
+                "description": "Your own id for this write. Send the same one to retry without writing twice.",
+                "maxLength": 200,
+                "type": "string"
+              },
+              "mediaId": {
+                "description": "The clip, from a card or `get_fleet_digest`.",
+                "type": "string"
+              }
+            },
+            "required": ["mediaId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Share a clip by link"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:f99f128b9d0bb318459891a49a48725a07975e29740ae763f79eedcb08bd5860"
+        },
+        {
+          "name": "update_dashboard",
+          "title": "Change a dashboard",
+          "description": "Rename a screen, or replace its cards.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "dashboardId": {
+                "description": "The dashboard, from `list_dashboards`.",
+                "type": "string"
+              },
+              "definition": {
+                "additionalProperties": {},
+                "description": "The whole screen again, in the shape `save_dashboard` takes. Replaces the cards.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "name": {
+                "description": "A new name for it.",
+                "type": "string"
+              }
+            },
+            "required": ["dashboardId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Change a dashboard"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:6087fc9d7860e1d1834ba5d298adfa6b3ed5fcf8de69826bc099ab1a91755823"
+        },
+        {
+          "name": "update_saved_report",
+          "title": "Rename a saved report, or replace its question",
+          "description": "Rename a saved report, or replace its question; cards showing it follow.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "name": {
+                "description": "A new name.",
+                "type": "string"
+              },
+              "reportId": {
+                "description": "The saved report, from `list_saved_reports`.",
+                "type": "string"
+              },
+              "spec": {
+                "additionalProperties": {},
+                "description": "A new question in place of the old one.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            },
+            "required": ["reportId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Rename a saved report, or replace its question"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:0aad02dc78ffa9621bded34d639a6b74cbe698fd1b9ef642e61a35e7748ebcf7"
+        },
+        {
+          "name": "update_settings",
+          "title": "Change the settings",
+          "description": "Change what the owner changes: name, zone, units, retention, intake, sharing.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "distance": {
+                "description": "Which unit distances are shown in.",
+                "enum": ["km", "mi"],
+                "type": "string"
+              },
+              "fleetName": {
+                "description": "What the fleet is called on the screens.",
+                "type": "string"
+              },
+              "installName": {
+                "description": "What this install calls itself.",
+                "type": "string"
+              },
+              "intake": {
+                "additionalProperties": {},
+                "description": "Which alarms become cards: `types` (empty means all), `minSeverity`, `defaultAssigneeId`, and `levels`, a type pinned to low, medium, high or critical and carded at that level whatever the camera said.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "letters": {
+                "additionalProperties": {},
+                "description": "The alert letters: `digestSubject`, `digestBody`, `line`, `more`, `singleSubject`, `singleBody`, and `names`, a type renamed in letters. `{name}` is filled in; `get_settings` answers the current set.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "sharing": {
+                "additionalProperties": {},
+                "description": "`defaultExpiryDays` and `whoMayShare`, which can only narrow what the roles allow.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "timezone": {
+                "description": "An IANA zone: the days every report is drawn in.",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Change the settings"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:3169943fcf6578ca17be25b82bee1a5999dfff8a4c6dca01e4cf75c9a79170c4"
+        },
+        {
+          "name": "update_unit",
+          "title": "Change a unit",
+          "description": "Change a unit's name, plate, VIN, map icon, colour or channels.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "properties": {
+              "channels": {
+                "description": "The camera channels: each with a `number`, a `label` and whether it is `on`.",
+                "items": {},
+                "type": "array"
+              },
+              "color": {
+                "description": "The paint the map draws it in.",
+                "enum": ["white", "silver", "black", "red", "orange", "yellow", "green", "teal", "blue", "navy", "purple", "brown"],
+                "type": "string"
+              },
+              "icon": {
+                "description": "The vehicle the map draws it as.",
+                "enum": ["van", "car", "pickup", "truck", "flatbed", "pickup-flat", "hatchback", "sports", "suv", "suv-luxury", "taxi", "police", "ambulance", "firetruck", "garbage-truck", "race", "race-future", "tractor", "tractor-police", "loader"],
+                "type": "string"
+              },
+              "name": {
+                "description": "What the fleet calls it.",
+                "type": "string"
+              },
+              "plate": {
+                "description": "Registration plate.",
+                "type": "string"
+              },
+              "unitId": {
+                "description": "The unit, from `list_units`.",
+                "type": "string"
+              },
+              "vin": {
+                "description": "Vehicle identification number.",
+                "type": "string"
+              }
+            },
+            "required": ["unitId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Change a unit"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:213ed7ba0f932afad728d1449f2b3420ba658eb5b7e7cfdeac7a07c33710000d"
+        }
+      ],
+      "resourceTemplates": [
+        {
+          "uriTemplate": "fleetsight://event/{id}",
+          "name": "event",
+          "title": "A card",
+          "description": "One card on the board, with the unit it happened on.",
+          "digest": "sha256:e2cee5f233be15f7358bc9eea9473770a0104a27476b77b052999f7f02c77e22"
+        },
+        {
+          "uriTemplate": "fleetsight://unit/{id}",
+          "name": "unit",
+          "title": "A unit",
+          "description": "One vehicle with where it is and what it is doing.",
+          "digest": "sha256:be0e94fc42dcbaeca9e74161d502ef7a3ac2f1f72ffd7717659937fe32d486f9"
+        }
+      ],
+      "digest": "sha256:99afd2c39c6c4b86c2d10c14f9a9b35ba41279567a775676b5e928653e28cf0d"
+    }
+  }
+}

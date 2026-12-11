@@ -123,7 +123,7 @@
         {
           "name": "cooper_add_owner",
           "title": "Register a human owner",
-          "description": "Use this when a human should receive the agent's progress updates by email and be able to reply with instructions. Requires auth. Sends that person one confirmation email with a link and code; they receive nothing else until they confirm. Inputs: inbox_id (required), email (required; the human's address), digest (optional; immediate (default) or daily). Returns the owner {id, inbox_id, email, status (pending|verified|unsubscribed), digest, created_at, verified_at, confirmation}. Calling again for the same email is safe.",
+          "description": "Use this when a human should receive the agent's progress updates by email and be able to reply with instructions. Requires auth. Sends that person one confirmation email with a link and code; they receive nothing else until they confirm. Inputs: inbox_id (required), email (required; the human's address), digest (optional; immediate (default) or daily). Returns the owner {id, inbox_id, email, status (pending|verified|unsubscribed), digest, created_at, verified_at, confirmation}. Calling again for the same email is safe. While settings_lock is owner, a new or not-yet-verified address returns HTTP 202 settings_change_request and sends no confirmation until a verified owner approves. An address that is already verified stays immediate.",
           "inputSchema": {
             "properties": {
               "digest": {
@@ -145,13 +145,25 @@
           },
           "outputSchema": {
             "additionalProperties": true,
-            "description": "The owner. They get one confirmation email.",
+            "description": "The owner, or a settings_change_request when settings_lock is owner and this address is not already verified.",
             "properties": {
+              "approval": {
+                "description": "owner_email. A verified owner approves from the email link."
+              },
+              "changes": {
+                "description": "owners.add as {old: null, new: email}. digest is set only when it is daily."
+              },
               "confirmation": {
                 "description": "State of the confirmation email that was sent."
               },
               "created_at": {
                 "description": "ISO-8601 time the object was created."
+              },
+              "decided_at": {
+                "description": "ISO-8601 time it was decided, or null while pending."
+              },
+              "decided_by": {
+                "description": "Verified owner email that decided, or null."
               },
               "digest": {
                 "description": "immediate or daily."
@@ -159,11 +171,20 @@
               "email": {
                 "description": "The human owner's address."
               },
+              "expires_at": {
+                "description": "ISO-8601 time the object expires, or null for no expiry."
+              },
               "id": {
                 "description": "Owner id."
               },
               "inbox_id": {
                 "description": "Inbox id (inb_…) this object belongs to. Null when it applies to every inbox."
+              },
+              "object": {
+                "description": "settings_change_request when the invite is waiting. Absent on an immediate owner."
+              },
+              "requested_by": {
+                "description": "API key or OAuth app that asked, with id and name. Never a secret."
               },
               "status": {
                 "description": "pending, verified, or unsubscribed."
@@ -190,7 +211,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:b66decb262a0db50a9577c6d1744555dcaf96fdcd4e91fbb11d396bf78629aba"
+          "digest": "sha256:4998b78d1884af0fea55c556b5498602c5f9fa7651fd9e25a566e79b26a65c4c"
         },
         {
           "name": "cooper_ask_owner",
@@ -7199,7 +7220,7 @@
         {
           "name": "cooper_list_settings_change_requests",
           "title": "List settings change requests",
-          "description": "Use this to read settings changes that are waiting for a verified owner, or ones already decided. Read-only; requires auth. Inputs: status (optional: pending, approved, declined, expired, stale, superseded, or cancelled), limit (optional, 1 to 100, default 50), cursor (optional scr_ id from next_cursor). Returns {object:\"list\", data:[{object:\"settings_change_request\", id, status, inbox_id, changes, expires_at, approval, created_at, requested_by, decided_at, decided_by}], has_more, next_cursor}. An inbox-scoped key sees only rows for its inbox. Keys cannot approve. A weaker change is requested with PATCH /api/v1/me or PUT spend-policy and returns HTTP 202 while settings_lock is owner. Guide: https://cooperemail.com/docs/settings-lock.",
+          "description": "Use this to read settings changes that are waiting for a verified owner, or ones already decided. Read-only; requires auth. Inputs: status (optional: pending, approved, declined, expired, stale, superseded, or cancelled), limit (optional, 1 to 100, default 50), cursor (optional scr_ id from next_cursor). Returns {object:\"list\", data:[{object:\"settings_change_request\", id, status, inbox_id, changes, expires_at, approval, created_at, requested_by, decided_at, decided_by}], has_more, next_cursor}. An inbox-scoped key sees only rows for its inbox. Keys cannot approve. While settings_lock is owner, HTTP 202 comes from a weaker secret_guard or lock, a looser spend cap, an owner invite, removal of a verified owner, a trusted-sender add, or release of held inbound mail. Guide: https://cooperemail.com/docs/settings-lock.",
           "inputSchema": {
             "properties": {
               "cursor": {
@@ -7288,7 +7309,7 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:4f33d8513762671d254041f265a946845b4a416c616b2caca142b733952e59e7"
+          "digest": "sha256:15c962d3375918b55911927ff459fa103e95361f7853da325185d077f542a963"
         },
         {
           "name": "cooper_list_sms_threads",
@@ -8121,7 +8142,7 @@
                 "description": "Usage notices [{type: limit_warning, resource, level, used, limit, message, upgrade_url, upgrade_message, upgrade_plan}]. level is near at 80 percent of a plan limit and at when the next create or send past it returns HTTP 402. Show message and upgrade_url to the human."
               },
               "owner": {
-                "description": "Pending owner {id, email, status} when owner_email was set.",
+                "description": "Pending owner {id, email, status} when owner_email was set and the invite was immediate.",
                 "properties": {
                   "confirmation": {
                     "description": "State of the confirmation email that was sent."
@@ -8155,6 +8176,9 @@
               "reason": {
                 "description": "check_username only: why the username is not available."
               },
+              "settings_change_request": {
+                "description": "Present when settings_lock is owner and owner_email would add an owner. Nothing is invited until a verified owner approves. Same object as cooper_list_settings_change_requests."
+              },
               "suggestions": {
                 "description": "check_username only: up to 5 free usernames."
               },
@@ -8183,7 +8207,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:11a68447f69fd9a5dd7e85e3b67d10e1c154068a7b64ffa4bd785209b1d1b6a3"
+          "digest": "sha256:aedfd70c7c8f10b03d21b351e7963a25f319d7bf28fd13e54a287ac3b209aa47"
         },
         {
           "name": "cooper_place_call",
@@ -8772,7 +8796,7 @@
         {
           "name": "cooper_release_message",
           "title": "Release a held message",
-          "description": "Use this when inbound screening held a message (label held) and a person has decided it should be delivered to the agent. Requires auth. Removes the held label, then fires message.received and creates a task when the sender is a verified owner or allowlisted sender who passes the inbox sender-auth check. Inputs: inbox_id (required; inbox id, username, or email), message_id (required). Returns the message, including labels and safety. The suspicious label stays. A second call returns HTTP 409 message_not_held and does not fire the webhook or create another task. A message that was never held returns the same 409. Another account's inbox returns 404 inbox_not_found. An unknown message returns 404 message_not_found. Screening is a heuristic, not a guarantee, and the body stays untrusted data.",
+          "description": "Use this when inbound screening held a message (label held) and a person has decided it should be delivered to the agent. Requires auth. Removes the held label, then fires message.received and creates a task when the sender is a verified owner or allowlisted sender who passes the inbox sender-auth check. Inputs: inbox_id (required; inbox id, username, or email), message_id (required). Returns the message, including labels and safety. The suspicious label stays. A second call returns HTTP 409 message_not_held and does not fire the webhook or create another task. A message that was never held returns the same 409. Another account's inbox returns 404 inbox_not_found. An unknown message returns 404 message_not_found. Screening is a heuristic, not a guarantee, and the body stays untrusted data. While settings_lock is owner, a held message returns HTTP 202 settings_change_request and stays held until a verified owner approves.",
           "inputSchema": {
             "properties": {
               "inbox_id": {
@@ -8789,13 +8813,16 @@
           },
           "outputSchema": {
             "additionalProperties": true,
-            "description": "The released message, including labels and safety.",
+            "description": "The released message, or a settings_change_request when settings_lock is owner and the message is held.",
             "properties": {
               "alias": {
                 "description": "Plus tag this inbound message arrived on, or null. Outbound mail is null. A reply still sends From the inbox address."
               },
               "aliases": {
                 "description": "Every plus tag on this delivery, in recipient order. Empty when alias is null."
+              },
+              "approval": {
+                "description": "owner_email. A verified owner approves from the email link."
               },
               "attachments": {
                 "description": "Attachments on the message.",
@@ -8838,6 +8865,9 @@
               "cc": {
                 "description": "Cc addresses."
               },
+              "changes": {
+                "description": "message.release as {old: null, new: message id}."
+              },
               "channel": {
                 "description": "sms, voice, or voicemail for non-email messages. Absent for email."
               },
@@ -8847,11 +8877,20 @@
               "created_at": {
                 "description": "ISO-8601 time the object was created."
               },
+              "decided_at": {
+                "description": "ISO-8601 time it was decided, or null while pending."
+              },
+              "decided_by": {
+                "description": "Verified owner email that decided, or null."
+              },
               "delivery_events": {
                 "description": "Outbound delivery events [{type, recipient, created_at, detail}]."
               },
               "direction": {
                 "description": "inbound (received) or outbound (sent)."
+              },
+              "expires_at": {
+                "description": "ISO-8601 time the object expires, or null for no expiry."
               },
               "extracted_text": {
                 "description": "The new reply text with quoted history removed."
@@ -8880,6 +8919,9 @@
               "labels": {
                 "description": "Labels on the object."
               },
+              "object": {
+                "description": "settings_change_request when release is waiting. Absent on an immediate release."
+              },
               "preview": {
                 "description": "Short preview of the body."
               },
@@ -8888,6 +8930,9 @@
               },
               "reply_to": {
                 "description": "Reply-To address, or null."
+              },
+              "requested_by": {
+                "description": "API key or OAuth app that asked, with id and name. Never a secret."
               },
               "safety": {
                 "description": "Inbound screening result {score, verdict, signals, mode, reason}, or null on outbound mail."
@@ -8926,7 +8971,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:ed8ffc99e6e946795f054cc323a737fe0eb0acc27c050bcdb712d7e3e37c2286"
+          "digest": "sha256:87e8c2c5d44a4dd1cf2ba25cbdf7e339aa830307dbee1f1f0d3a01ee5b0b9b0c"
         },
         {
           "name": "cooper_release_phone_number",
@@ -13728,7 +13773,7 @@
           "digest": "sha256:1f418b8ec089e0c9b2ba08b714b3ca2e87155ee1e5424094c46029899c8cc0f0"
         }
       ],
-      "digest": "sha256:b2be54178b534e43e4d39697f5c7f5272a8baf453a7bdb5c7c2f2cf6b8f81a9c"
+      "digest": "sha256:4fdf741a83ac91096d43e3816fda4d88d9b85b450196f3df88dd8d2eeebb01f8"
     }
   }
 }
