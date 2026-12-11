@@ -37,6 +37,27 @@ export type { Capability, CapabilityKind, CapabilitySeverity } from "./risk/capa
 export { INVISIBLE_CHARACTERS, STEERING_KINDS, steeringSignals } from "./risk/steering";
 export type { SteeringKind, SteeringSignal } from "./risk/steering";
 export { capabilityViolations } from "./risk/policy";
+export {
+  ADVISORY_FAIL_LEVELS,
+  ADVISORY_SEVERITIES,
+  advisoryUrl,
+  compareVersions,
+  cvss3BaseScore,
+  fixedAfter,
+  isAdvisoryId,
+  isIgnoreDate,
+  judgeAdvisories,
+  MAX_SUMMARY,
+  meetsFailLevel,
+  mergeAdvisories,
+  OSV_API,
+  OSV_SITE,
+  osvQuery,
+  osvSeverity,
+  readOsvRecord,
+  severityRank,
+} from "./risk/advisories";
+export type { Advisory, AdvisoryFailLevel, AdvisoryIgnore, AdvisoryPolicy, AdvisorySeverity, JudgedAdvisory, PinnedRelease } from "./risk/advisories";
 export type { CapabilityViolation } from "./risk/policy";
 export { newSteering } from "./risk/arrival";
 export type { ServerSteering } from "./risk/arrival";

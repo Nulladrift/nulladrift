@@ -13,6 +13,7 @@
  */
 import { visibleControls } from "../lib/ui";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
+import { advisoryLine, releaseSpec } from "./advisories";
 
 /**
  * XML-escaped, with controls and invisible characters shown as the terminal shows them, and what
@@ -57,11 +58,19 @@ export function renderJunitReport(report: AuditReport, lockFile = "mcp.lock"): s
   const add = (server: string, line: string) => byServer.set(server, [...(byServer.get(server) ?? []), line]);
   for (const change of report.changes) add(change.server, `${change.severity} ${change.kind}${change.member ? ` ${change.member}` : ""}: ${change.summary}`);
   for (const violation of report.violations ?? []) add(violation.server, `policy ${violation.kind} ${violation.tool}: not permitted here (${violation.evidence})`);
+  // An advisory the lock's policy fails on fails its server's case; any other is a note, below.
+  const advisories = report.advisories?.found ?? [];
+  for (const advisory of advisories.filter((entry) => entry.fails)) add(advisory.server, `advisory ${releaseSpec(advisory)}: ${advisoryLine(advisory)}`);
   for (const [server, lines] of byServer) {
     const changes = report.changes.filter((change) => change.server === server).length;
     const violations = (report.violations ?? []).filter((violation) => violation.server === server).length;
-    const parts = [changes > 0 ? `${changes} change(s) since mcp.lock was approved` : "", violations > 0 ? `${violations} capability the policy forbids` : ""].filter(Boolean);
-    at(server).failure = { type: changes > 0 ? "drift" : "policy", message: parts.join("; "), body: lines.join("\n") };
+    const failing = advisories.filter((advisory) => advisory.fails && advisory.server === server).length;
+    const parts = [
+      changes > 0 ? `${changes} change(s) since mcp.lock was approved` : "",
+      violations > 0 ? `${violations} capability the policy forbids` : "",
+      failing > 0 ? `${failing} known advisory(ies) at or above policy.advisories.failOn` : "",
+    ].filter(Boolean);
+    at(server).failure = { type: changes > 0 ? "drift" : violations > 0 ? "policy" : "advisory", message: parts.join("; "), body: lines.join("\n") };
   }
 
   for (const failure of report.unreachable) {
@@ -76,6 +85,7 @@ export function renderJunitReport(report: AuditReport, lockFile = "mcp.lock"): s
     for (const signal of signals) at(server).notes.push(`steering ${signal.kind} in ${signal.field}: ${signal.quote}`);
   }
   for (const server of report.unverified ?? []) at(server).notes.push("what this server runs could not be checked on this run");
+  for (const advisory of advisories.filter((entry) => !entry.fails)) at(advisory.server).notes.push(`advisory ${releaseSpec(advisory)}: ${advisoryLine(advisory)}`);
 
   const all = [...cases.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const failures = all.filter((entry) => entry.failure && !entry.error).length;

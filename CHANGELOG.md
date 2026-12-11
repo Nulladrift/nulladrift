@@ -10,7 +10,26 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Known advisories for the pinned release.** `check` and `review` look up each npm or PyPI
+  release the lock pins on OSV.dev, by exact name and version, and list what it holds under the
+  server it applies to: the advisory's id, its rating, its summary, the first release that fixes
+  it, and a link to the record. It looks up the release, never its dependencies. It warns by
+  default; `policy.advisories.failOn` in `mcp.lock` (`critical`, `high`, `medium`, `low` or `any`)
+  fails `check` with exit 1 on an advisory at or above it, and `policy.advisories.ignore` accepts
+  one by id or alias, with a required reason and an optional `expires` date. A lookup that cannot
+  finish (offline, OSV.dev down, a timeout) prints `advisories not checked: <reason>` and never
+  fails the check, whatever `failOn` says. Only a release this run read from the public registry
+  is sent: a scoped npm package read from another registry, a Python package read from another
+  index and a pin carried forward are not looked up, and container images, remote servers and
+  local files have nothing to look up; each is listed as not looked up. `--json` carries it as
+  `advisories`, SARIF as `server.artifact.advisory`, JUnit and GitLab Code Quality as findings,
+  and the pull request comment as a table when it fails the check. `--no-advisories`,
+  `NULLADRIFT_ADVISORIES=off` or `policy.advisories.lookup: false` turns it off. OSV.dev is a new
+  host the CLI reaches; the README's "What this is not" lists it. The schema in `schema/` accepts
+  `policy.advisories`, and `@nulladrift/core` exports the model (`readOsvRecord`,
+  `judgeAdvisories` and the types) so the control plane can read records the same way.
 
 ## [0.29.0] - 2026-12-11
 

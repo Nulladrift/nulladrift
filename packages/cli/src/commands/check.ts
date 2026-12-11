@@ -20,6 +20,8 @@ import type { AuditReport } from "../report/types";
 import { undeclaredServers } from "../report/undeclared";
 import { reportIfChanged } from "../telemetry";
 import type { CommonOptions } from "./options";
+import { adviseOn } from "../advisories";
+import { failingAdvisories, notCheckedLine } from "../report/advisories";
 
 export async function buildReport(options: CommonOptions): Promise<{ report: AuditReport; exitCode: ExitCode }> {
   const committed = await readLockfile(options.lockPath, { projectRoot: options.projectRoot });
@@ -46,6 +48,20 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
   const unrecorded = unrecordedLaunch(committed, result);
   if (unrecorded.length > 0) process.stderr.write(`${yellow("note:")} ${unrecordedLine(unrecorded)}\n`);
 
+  /*
+   * Known advisories for the releases this run read, judged by the committed policy. A lookup that
+   * does not finish is said and fails nothing, whatever `failOn` asks: osv.dev being down, or out of
+   * reach, says nothing about the servers. Said on stderr for a report on stdout that is not the
+   * readable one, which says it itself.
+   */
+  const advisories = await adviseOn(result, {
+    policy: committed.policy?.advisories,
+    off: options.advisories === false,
+    timeoutMs: options.timeoutMs,
+    ...(options.advisoryFetch ? { fetch: options.advisoryFetch } : {}),
+  });
+  if (advisories.status === "not-checked" && options.format !== "human") process.stderr.write(`${yellow("advisories not checked:")} ${notCheckedLine(advisories)}\n`);
+
   const changes = compareWithLock(committed, result);
   const allowUnreachable = options.allowUnreachable || committed.policy?.allowUnreachable === true;
   const allowPartial = options.allowPartial === true || committed.policy?.allowPartial === true;
@@ -70,6 +86,7 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
      */
     violations: capabilityViolations(result.lock, committed.policy?.deniedCapabilities),
     unreachable,
+    advisories,
     // Reported beside the verdict and never part of it; see `AuditReport.unverified`.
     unverified: result.unverified,
     unverifiedReasons: result.unverifiedReasons,
@@ -107,9 +124,10 @@ export async function buildReport(options: CommonOptions): Promise<{ report: Aud
       /*
        * A forbidden capability fails the build like drift does. It is not drift -- nothing moved
        * -- but the surface is not one the project permits, and `review --accept-all` must not be
-       * able to make it pass: policy is the thing acceptance cannot overrule.
+       * able to make it pass: policy is the thing acceptance cannot overrule. An advisory at or
+       * above `policy.advisories.failOn` is the same kind of rule, about the release that runs.
        */
-      driftCount: changes.length + (report.violations?.length ?? 0),
+      driftCount: changes.length + (report.violations?.length ?? 0) + failingAdvisories(advisories).length,
       /*
        * A surface only partly read is neither drift nor clean: the audit did not finish, which is
        * what an unreachable server already means, for the same reason.

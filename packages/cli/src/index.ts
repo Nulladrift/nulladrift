@@ -57,6 +57,8 @@ ${bold("Options")}
   --allow-unreachable    a server or plugin that could not be audited warns instead of failing
   --allow-partial        a server whose tool list could not be read in full warns instead of failing
   --no-provenance        do not look up what each stdio server runs (air-gapped runs)
+  --no-advisories        check, review: do not look up known advisories for the pinned npm and PyPI
+                         releases on osv.dev (or NULLADRIFT_ADVISORIES=off, or policy.advisories.lookup)
   --user-configs         also pin servers from your own configs (~/.claude.json, Claude Desktop, ...)
   --no-sandbox           init, review: start no plugin's own server in a Docker sandbox to read its tools
   --start-servers        init, review: start the servers mcp.lock does not pin as they start now without asking,
@@ -93,7 +95,8 @@ ${bold("Options")}
 
 ${bold("Exit codes")}
   0  everything matches the lock
-  1  drift detected
+  1  drift detected, or mcp.lock's policy fails the check (a denied capability, or a known
+     advisory at or above policy.advisories.failOn)
   2  the audit could not be completed: a server or plugin was not audited and mcp.lock does not
      agree to leave it unaudited, a plugin's server was not started, or config/lockfile unreadable;
      or init or review started nothing, because a server mcp.lock does not pin was not agreed to
@@ -128,6 +131,7 @@ async function main(): Promise<ExitCode> {
       "allow-unreachable": { type: "boolean", default: false },
       "allow-partial": { type: "boolean", default: false },
       "no-provenance": { type: "boolean", default: false },
+      "no-advisories": { type: "boolean", default: false },
       "user-configs": { type: "boolean", default: false },
       "no-sandbox": { type: "boolean", default: false },
       "start-servers": { type: "boolean", default: false },
@@ -194,6 +198,7 @@ async function main(): Promise<ExitCode> {
     sarifSteering: values["sarif-steering"] === true,
     comment: values.comment,
     provenance: values["no-provenance"] !== true,
+    advisories: values["no-advisories"] !== true,
     userConfigs: values["user-configs"] === true,
     noSandbox: values["no-sandbox"] === true,
     startServers: values["start-servers"] === true,

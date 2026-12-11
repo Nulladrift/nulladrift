@@ -65,6 +65,27 @@ describe("conformance to the published JSON Schema", () => {
     expect(validate(JSON.parse(serializeLockfile({ ...RICH, policy: { ...RICH.policy, deniedCapabilities: ["process-exec"] } }))), errorsOf()).toBe(true);
   });
 
+  it("validates a lockfile with an advisory policy, and both readers refuse one that is not in force", () => {
+    const advisories = { failOn: "high", ignore: [{ id: "GHSA-hc55-p739-j48w", reason: "Given one root, and no path from the model reaches it.", expires: "2027-03-01" }] };
+    const text = serializeLockfile({ ...RICH, policy: { ...RICH.policy, advisories } } as Lockfile);
+    expect(validate(JSON.parse(text)), errorsOf()).toBe(true);
+    // Read back as written, reason and all: the lock is rewritten from what was read.
+    expect(parseLockfile(text, "mcp.lock").policy?.advisories).toEqual(advisories);
+    for (const wrong of [
+      { failOn: "severe" },
+      { failon: "high" },
+      { ignore: [{ id: "GHSA-hc55-p739-j48w" }] },
+      { ignore: [{ id: "GHSA-hc55-p739-j48w", reason: "   " }] },
+      { ignore: [{ id: "GHSA-hc55-p739-j48w", reason: "Accepted.", expires: "2027-02-30" }] },
+      { ignore: [{ id: "not an id", reason: "Accepted." }] },
+    ]) {
+      const lock = JSON.stringify({ ...JSON.parse(serializeLockfile(RICH)), policy: { advisories: wrong } });
+      expect(() => parseLockfile(lock, "mcp.lock"), JSON.stringify(wrong)).toThrow(LockfileError);
+      // The published schema refuses the same, but for a date that matches its pattern and is not a day.
+      if (!JSON.stringify(wrong).includes("2027-02-30")) expect(validate(JSON.parse(lock)), JSON.stringify(wrong)).toBe(false);
+    }
+  });
+
   it("validates a lockfile with a credential profile, and refuses a profile that holds a value", () => {
     const [name, subject] = Object.entries(RICH.subjects)[0]!;
     const profiled = {

@@ -20,6 +20,9 @@ import { hasOutsideSources, outsideSourceFiles } from "./outside";
 import { undeclaredLine } from "./undeclared";
 import { checkedLine, isPluginName } from "./subjects";
 import { codeReadLines, sandboxLines } from "./plugin-code";
+import { advisoryUrl, isAdvisoryId } from "@nulladrift/core";
+import { ADVISORY_ATTRIBUTION, failingAdvisories, notCheckedLine, notLookedUpLine, releaseSpec } from "./advisories";
+import type { ServerAdvisory } from "./types";
 
 const MARK: Record<Severity, string> = { high: "🔴", medium: "🟠", low: "⚪" };
 
@@ -97,6 +100,23 @@ function row(change: Change): string {
   return `| ${MARK[change.severity]} ${change.severity} | ${code(where)} | ${plain(change.kind)} | ${plain(change.summary)} |`;
 }
 
+/*
+ * An advisory's id, linked to its record. The link is built here from an id of the shape OSV
+ * writes, never taken from the report, which `comment --report` reads from a file the audited
+ * servers could write to.
+ */
+function advisoryLink(advisory: ServerAdvisory): string {
+  return isAdvisoryId(advisory.id) ? `[${advisory.id}](${advisoryUrl(advisory.id)})` : code(advisory.id);
+}
+
+function advisoryRow(advisory: ServerAdvisory): string {
+  const note = advisory.ignored !== undefined ? `; ignored in mcp.lock${advisory.ignored.expires !== undefined ? ` until ${plain(advisory.ignored.expires)}` : ""}: ${plain(advisory.ignored.reason)}` : "";
+  const lapsed = advisory.ignoreExpired !== undefined ? `; its ignore in mcp.lock expired on ${plain(advisory.ignoreExpired)}` : "";
+  return `| ${code(advisory.server)} | ${code(releaseSpec(advisory))} | ${advisoryLink(advisory)} | ${plain(advisory.severity)} | ${plain(advisory.summary ?? "no summary given")}${note}${lapsed} | ${advisory.fixed !== undefined ? code(advisory.fixed) : "none named"} |`;
+}
+
+const ADVISORY_HEAD = ["| Server | Release | Advisory | Rating | Summary | Fixed in |", "| --- | --- | --- | --- | --- | --- |"];
+
 /**
  * What replaces the comment once a run has nothing to report.
  *
@@ -122,13 +142,17 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
   const violations = report.violations ?? [];
   // A build that fails on policy alone says why where the pull request is read, too.
   const partial = report.partial ?? [];
-  if (report.changes.length === 0 && report.unreachable.length === 0 && violations.length === 0 && partial.length === 0) return null;
+  // An advisory the lock's policy fails on fails the build, so it is said here like a denied capability.
+  const failing = failingAdvisories(report.advisories);
+  if (report.changes.length === 0 && report.unreachable.length === 0 && violations.length === 0 && partial.length === 0 && failing.length === 0) return null;
 
   const lines: string[] = [];
   const high = report.changes.filter((change) => change.severity === "high").length;
 
   if (report.changes.length === 0 && violations.length > 0) {
     lines.push(`### ${violations.length} capabilit${violations.length === 1 ? "y" : "ies"} this project does not permit`, "");
+  } else if (report.changes.length === 0 && failing.length > 0) {
+    lines.push(`### ${failing.length} known advisor${failing.length === 1 ? "y" : "ies"} this project's policy does not accept`, "");
   } else {
     lines.push(
       high > 0
@@ -165,6 +189,18 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
       "| Where | Capability | Evidence |",
       "| --- | --- | --- |",
       ...violations.map((violation) => `| ${code(`${violation.server}/${violation.tool}`)} | ${plain(violation.kind)} | ${code(violation.evidence)} |`),
+      "",
+    );
+  }
+
+  if (failing.length > 0) {
+    lines.push(
+      `**${failing.length} known advisor${failing.length === 1 ? "y" : "ies"} at or above \`policy.advisories.failOn\` (${plain(report.advisories?.failOn ?? "")}) in the lockfile.** Move the server to the fixed release, or accept the advisory in \`policy.advisories.ignore\` with its reason.`,
+      "",
+      ...ADVISORY_HEAD,
+      ...failing.map(advisoryRow),
+      "",
+      ADVISORY_ATTRIBUTION,
       "",
     );
   }
@@ -289,6 +325,34 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
       "",
     );
   }
+
+  /*
+   * The rest of the advisories, collapsed like everything beside the verdict, and only in a comment
+   * that has something else to say: a new advisory is published on its own day, not the pull
+   * request's, and on its own it would comment on every pull request until the release changes.
+   */
+  const advisories = report.advisories;
+  const others = (advisories?.found ?? []).filter((advisory) => advisory.fails !== true);
+  if (others.length > 0) {
+    lines.push(
+      `<details><summary>${others.length} known advisor${others.length === 1 ? "y" : "ies"} for the release${new Set(others.map((advisory) => advisory.server)).size === 1 ? " a server runs" : "s the servers run"}</summary>`,
+      "",
+      advisories?.failOn !== undefined
+        ? `Below \`policy.advisories.failOn\` (${plain(advisories.failOn)}), or ignored in the lockfile with a reason. It did not affect the result.`
+        : "Looked up on osv.dev for the exact release mcp.lock pins, not its dependencies. It did not affect the result; `policy.advisories.failOn` in the lockfile can make it.",
+      "",
+      ...ADVISORY_HEAD,
+      ...others.map(advisoryRow),
+      "",
+      ...(advisories !== undefined && advisories.notLookedUp.length > 0 ? [`Not looked up: ${plain(notLookedUpLine(advisories.notLookedUp))}.`, ""] : []),
+      ADVISORY_ATTRIBUTION,
+      "",
+      "</details>",
+      "",
+    );
+  }
+  // Said, so a reviewer does not read the absence of advisories as none known.
+  if (advisories?.status === "not-checked") lines.push(`Advisories were not checked: ${plain(notCheckedLine(advisories))}.`, "");
 
   // The same rule.
   const floatingDependencies = report.floatingDependencies ?? [];
