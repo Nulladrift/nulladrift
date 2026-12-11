@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 const manifest = JSON.parse(await readFile(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as {
   name: string;
+  license: string;
   bin: Record<string, string>;
   files: string[];
   scripts: Record<string, string>;
@@ -41,12 +42,12 @@ describe("the published package", () => {
   });
 
   it("ships the files it says it ships", async () => {
-    expect(manifest.files).toEqual(expect.arrayContaining(["dist", "README.md", "LICENSE"]));
-    // Both live at the repo root and are copied in by prepack.
-    expect(manifest.scripts["prepack"]).toContain("README.md");
-    expect(manifest.scripts["prepack"]).toContain("LICENSE");
-    expect(await exists("../../../README.md")).toBe(true);
-    expect(await exists("../../../LICENSE")).toBe(true);
+    expect(manifest.files).toEqual(expect.arrayContaining(["dist", "README.md", "LICENSE", "NOTICE"]));
+    // All three live at the repo root and are copied in by prepack.
+    for (const file of ["README.md", "LICENSE", "NOTICE"]) {
+      expect(manifest.scripts["prepack"]).toContain(file);
+      expect(await exists(`../../../${file}`)).toBe(true);
+    }
   });
 
   /*
@@ -65,9 +66,16 @@ describe("the published package", () => {
     expect(config).toContain("THIRD-PARTY-LICENSES");
   });
 
-  it("declares the MIT licence the README promises", async () => {
+  /*
+   * Apache 2.0 from 0.29.0; releases up to 0.28.0 were MIT. The manifest, the text that ships and
+   * the README have to name the same licence, and the NOTICE section 4(d) asks for goes with it.
+   */
+  it("declares the Apache 2.0 licence the README promises", async () => {
+    expect(manifest.license).toBe("Apache-2.0");
     const license = await readFile(fileURLToPath(new URL("../../../LICENSE", import.meta.url)), "utf8");
-    expect(license).toContain("MIT License");
-    expect(await readFile(fileURLToPath(new URL("../../../README.md", import.meta.url)), "utf8")).toContain("MIT");
+    expect(license).toContain("Apache License");
+    expect(license).toContain("Version 2.0, January 2004");
+    expect(await readFile(fileURLToPath(new URL("../../../NOTICE", import.meta.url)), "utf8")).toContain("Copyright 2026 The Nulladrift Authors");
+    expect(await readFile(fileURLToPath(new URL("../../../README.md", import.meta.url)), "utf8")).toContain("Apache License 2.0");
   });
 });
