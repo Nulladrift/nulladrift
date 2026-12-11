@@ -320,7 +320,9 @@ describe("check and review", () => {
       const url = input instanceof Request ? input.url : String(input);
       if (url === `https://registry.npmjs.org/@modelcontextprotocol%2Fserver-filesystem/0.6.2`) return Response.json({ version: "0.6.2", dist: { integrity: "sha512-filesystem-0.6.2" } });
       if (url === "https://pypi.org/pypi/example-mcp-server/1.4.1/json") return Response.json({ info: { version: "1.4.1" }, urls: [] });
-      if (url.includes("registry.npmjs.org") || url.includes("pypi.org")) return new Response(null, { status: 404 });
+      // Anything else at the two registries is not found; by host, so no other address is taken for one.
+      const host = new URL(url).hostname;
+      if (host === "registry.npmjs.org" || host === "pypi.org") return new Response(null, { status: 404 });
       return real(input, init);
     }) as typeof fetch);
   }
