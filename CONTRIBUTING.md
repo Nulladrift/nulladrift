@@ -126,7 +126,7 @@ including its own.
 
 Contributions come in under the [Developer Certificate of Origin](https://developercertificate.org)
 (DCO) 1.1. Signing off a commit certifies that you wrote it, or otherwise have the right to
-submit it under this repository's MIT licence, and that you understand the contribution and your
+submit it under this repository's licence, the Apache License 2.0, and that you understand the contribution and your
 sign-off are kept in the public history.
 
 ```sh
@@ -145,9 +145,11 @@ sign off the commits already on a branch, `git rebase --signoff develop` and pus
 with `git merge --signoff`. Branches pushed to this repository itself, by the maintainers and the
 release app, are not checked.
 
-**A DCO, not a CLA.** You keep the copyright in what you write and license it under MIT like the
-rest of the code; nobody is asked to assign anything. It also means the licence cannot be changed
-later without every contributor agreeing, which is the point: what you contribute stays MIT.
+**A DCO, not a CLA.** You keep the copyright in what you write and license it under the Apache
+License 2.0 like the rest of the code, which is also what the licence's section 5 says of anything
+submitted to the project; nobody is asked to assign anything. It also means the licence cannot be
+changed later without every contributor agreeing, which is the point: what you contribute stays
+under Apache 2.0.
 
 ## Before you push
 

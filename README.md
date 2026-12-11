@@ -344,7 +344,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.28.0
+      - uses: Nulladrift/nulladrift@v0.29.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -358,7 +358,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.28.0
+      - uses: Nulladrift/nulladrift@v0.29.0
         with:
           args: --comment
         env:
@@ -369,7 +369,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.28.0
+      - uses: Nulladrift/nulladrift@v0.29.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -415,7 +415,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.28.0
+      - uses: Nulladrift/nulladrift@v0.29.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif
@@ -454,7 +454,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.28.0
+      - uses: Nulladrift/nulladrift@v0.29.0
         id: check
         with:
           report: nulladrift-report.json
@@ -474,7 +474,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: nulladrift-report
-      - uses: Nulladrift/nulladrift@v0.28.0
+      - uses: Nulladrift/nulladrift@v0.29.0
         with:
           command: comment
           args: --report nulladrift-report.json
@@ -524,7 +524,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.28.0
+      - uses: Nulladrift/nulladrift@v0.29.0
         id: check
         with:
           report: nulladrift-report.json
@@ -544,7 +544,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: nulladrift-report
-      - uses: Nulladrift/nulladrift@v0.28.0
+      - uses: Nulladrift/nulladrift@v0.29.0
         with:
           command: issue
           args: --report nulladrift-report.json
@@ -586,7 +586,7 @@ nulladrift-drift:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.28.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.29.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" check --json > nulladrift-report.json'
   artifacts:
     when: always
@@ -602,7 +602,7 @@ nulladrift-issue:
     action: prepare
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.28.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.29.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" issue --report nulladrift-report.json'
 ```
 
@@ -632,7 +632,7 @@ nulladrift:
   script:
     # From registry.npmjs.org into a fresh directory, with no .npmrc and no install scripts
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.28.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.29.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - nulladrift="$tool/node_modules/.bin/nulladrift"
     - '"$nulladrift" check --code-quality > gl-code-quality.json || status=$?'
     - '"$nulladrift" check --junit > nulladrift.xml || true'
@@ -851,7 +851,7 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "--prefix=/", "nulladrift@0.28.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+  "args": ["-y", "--prefix=/", "nulladrift@0.29.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
@@ -1579,7 +1579,7 @@ nulladrift:
       aud: https://nulladrift.example.com # your control plane's address, as push is given it
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.28.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.29.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" push'
 ```
 
@@ -1673,7 +1673,7 @@ What a report contains, in full:
   "schema": 2,
   "installId": "3f9c2a7e-...",
   "runId": "9f3c1b80-...",
-  "auditVersion": "0.28.0",
+  "auditVersion": "0.29.0",
   "context": "ci",
   "serverCount": 7,
   "driftedServerCount": 1,
@@ -1793,14 +1793,15 @@ Requires Node 22+.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Releases up to and including
+0.28.0 were published under the MIT License, and stay under it.
 
 **The licence covers the code, not the name.** "Nulladrift" and the pin mark identify this
-project, and the MIT licence grants no rights to either. You are welcome to say a fork or a
+project, and the licence grants no rights to either; its section 6 says so. You are welcome to say a fork or a
 product is based on Nulladrift, to write about it, and to link to it. Please do not name a fork, a
 package or a hosted service "Nulladrift", or use the mark in a way that suggests it is this
 project or that we endorse it. The mark, and how to use it when you write about the project, is
 at [nulladrift.com/brand](https://nulladrift.com/brand).
 
-Contributions come in under the same MIT licence, signed off under the Developer Certificate of
+Contributions come in under the same Apache 2.0 licence, signed off under the Developer Certificate of
 Origin; [CONTRIBUTING.md](CONTRIBUTING.md#sign-off-every-commit) says how.
