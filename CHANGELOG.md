@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.29.0] - 2026-12-11
+
 ### Changed
 
 - **The licence is now the Apache License 2.0.** Releases up to and including 0.28.0 were published
@@ -17,7 +21,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   who contributes and says plainly that it grants no rights to the name. Both packages now ship a
   `NOTICE` file beside the licence. Every commit until this one was the maintainer's own, so no
   one else's contribution changed terms.
-
 ## [0.28.0] - 2026-12-09
 
 ### Changed
