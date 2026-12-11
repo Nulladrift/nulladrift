@@ -7,7 +7,7 @@ import { diffLockfiles } from "./diff";
 import type { Change } from "./diff/types";
 import { buildLockedServer, lockTransport } from "./lock/build";
 import { launchOf } from "./lock/launch";
-import { carriedForward, fileArtifact, floatingRequest, launchPinned, referenceOf, resolveArtifact } from "./lock/provenance";
+import { carriedForward, fileArtifact, floatingRequest, launchPinned, referenceOf, resolveArtifact, resolverRegistry } from "./lock/provenance";
 import { fetchedElsewhere, installedCopy, machineSettings } from "./lock/source";
 import type { Lockfile, LockedLaunch, LockedMcpServer, LockedPlugin, LockedProvenance, LockedStdioTransport, LockedSubject, LockedUnaudited, LockPolicy } from "./lock/types";
 import type { ConfiguredServer } from "./config/types";
@@ -183,6 +183,14 @@ export interface CaptureResult {
    * never drift. Only for a release this run read from its registry.
    */
   floatingDependencies: FloatingDependencies[];
+  /**
+   * Where this run read each npm or PyPI pin from, by server: the registry or index the resolver
+   * asked, as `resolverRegistry` names it. Absent for a pin carried forward from the previous lock
+   * (the registry did not answer, or `--no-provenance`) and for anything else. Never written to the
+   * lock, which records what a release is and not where it was read; the advisory lookup reads it
+   * to tell a release the public registry vouched for from one that may be private.
+   */
+  pinsReadFrom: Record<string, string>;
   /** Steering signals in each pinned plugin's files that reach the model, by plugin key and then path. */
   pluginSignals: Record<string, Record<string, SteeringSignal[]>>;
   /** What each plugin's pin does not cover, such as a submodule or a link out of the plugin. Reported, never failed. */
@@ -210,6 +218,8 @@ interface Established {
   displaced?: { previous: LockedProvenance; why: string };
   /** How many of the release's dependencies resolve at launch, when this run read the release; see `ResolvedArtifact`. */
   floatingDependencies?: number;
+  /** The registry or index this run read an npm or PyPI pin from; see `CaptureResult.pinsReadFrom`. */
+  readFrom?: string;
 }
 
 /** A server pinned under this name in the previous lock, or nothing: a plugin there is not one. */
@@ -267,7 +277,8 @@ async function provenanceOf(server: ConfiguredServer, options: CaptureOptions): 
   const resolved = await resolveArtifact(reference, { timeoutMs: options.timeoutMs });
   if (resolved) {
     const floats = resolved.floatingDependencies === undefined ? {} : { floatingDependencies: resolved.floatingDependencies };
-    return { provenance: resolved.provenance, unverified: false, reasons: [], ...floats };
+    const readFrom = reference.ecosystem === "npm" || reference.ecosystem === "pypi" ? { readFrom: resolverRegistry(reference.ecosystem) } : {};
+    return { provenance: resolved.provenance, unverified: false, reasons: [], ...floats, ...readFrom };
   }
   const kept = carriedForward(previous, reference);
   return { ...(kept ? { provenance: kept } : {}), unverified: true, reasons: [] };
@@ -396,6 +407,7 @@ type Captured =
       displaced: Established["displaced"];
       floating: FloatingServer | undefined;
       floatingDependencies: FloatingDependencies | undefined;
+      readFrom: string | undefined;
     }
   | {
       name: string;
@@ -405,6 +417,7 @@ type Captured =
       displaced: Established["displaced"];
       floating: FloatingServer | undefined;
       floatingDependencies: FloatingDependencies | undefined;
+      readFrom: string | undefined;
     };
 
 /** What `establish` found for a server, or why it could not: read before any server starts, when launches are asked about. */
@@ -431,7 +444,7 @@ async function captureOne(server: ConfiguredServer, options: CaptureOptions, rea
     const entry = buildLockedServer(server, surface, options.policy);
     options.onServerDone?.(server.name, "captured");
     const pinned = { ...entry, ...(provenance ? { provenance } : {}), ...(launch ? { launch } : {}) };
-    return { name: server.name, entry: pinned, unverified, reasons, displaced, floating, floatingDependencies };
+    return { name: server.name, entry: pinned, unverified, reasons, displaced, floating, floatingDependencies, readFrom: established.readFrom };
   } catch (error) {
     options.onServerDone?.(server.name, "failed");
     // Cleaned first: a key cut in half by the bound would no longer match the key.
@@ -446,6 +459,7 @@ async function captureOne(server: ConfiguredServer, options: CaptureOptions, rea
       displaced: established?.displaced,
       floating,
       floatingDependencies,
+      readFrom: established?.readFrom,
     };
   }
 }
@@ -597,10 +611,12 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   const unauditedLaunch: Record<string, LockedLaunch> = {};
   const floating: FloatingServer[] = [];
   const floatingDependencies: FloatingDependencies[] = [];
+  const pinsReadFrom: Record<string, string> = {};
   const configured = new Map([...servers, ...(pluginServers?.start ?? []), ...pluginProfiles.servers].map((server) => [server.name, server]));
   for (const result of [...captured, ...pluginCaptured]) {
     if (result.floating) floating.push(result.floating);
     if (result.floatingDependencies) floatingDependencies.push(result.floatingDependencies);
+    if (result.readFrom !== undefined) setOwn(pinsReadFrom, result.name, result.readFrom);
     if ("entry" in result && result.entry) {
       setOwn(subjects, result.name, result.entry);
       if (result.unverified) unverified.push(result.name);
@@ -705,6 +721,7 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
       .sort((a, b) => a.server.localeCompare(b.server)),
     floating: floating.sort((a, b) => a.server.localeCompare(b.server)),
     floatingDependencies: floatingDependencies.sort((a, b) => a.server.localeCompare(b.server)),
+    pinsReadFrom,
     // The code a plugin's own servers run is read for passages as its skills are, and listed with them.
     pluginSignals: withCodeSignals(plugins?.signals ?? {}, pluginServers?.codeSignals ?? {}),
     pluginGaps: plugins?.gaps ?? {},

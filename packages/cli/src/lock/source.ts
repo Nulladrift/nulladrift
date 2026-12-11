@@ -61,7 +61,7 @@ export function userNpmRegistry(home: string = homedir()): string {
 }
 
 /** `registry.yarnpkg.com` serves npm's packages; trailing slashes and host case are not a different registry. */
-function canonicalRegistry(url: string): string {
+export function canonicalRegistry(url: string): string {
   const trimmed = url.trim().replace(/\/+$/, "");
   try {
     const parsed = new URL(trimmed);

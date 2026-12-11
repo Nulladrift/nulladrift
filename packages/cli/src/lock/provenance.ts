@@ -441,6 +441,17 @@ export function pypiFloatingDependencies(requiresDist: unknown): number {
   return requiresDist.filter((requirement) => typeof requirement === "string" && !/\bextra\s*==/.test(marker(requirement))).length;
 }
 
+/**
+ * The registry or index `resolveArtifact` asks about an npm or PyPI reference, without a trailing
+ * slash: the one the person running the audit configured, or the public one. Where a pin read on
+ * this run came from, which the lock does not record.
+ */
+export function resolverRegistry(ecosystem: "npm" | "pypi", options: Pick<ResolveOptions, "npmRegistry" | "pypiIndex"> = {}): string {
+  return ecosystem === "npm"
+    ? (options.npmRegistry ?? resolverNpmRegistry()).replace(/\/+$/, "")
+    : (options.pypiIndex ?? process.env["NULLADRIFT_PYPI_URL"] ?? PYPI_JSON_API).replace(/\/+$/, "");
+}
+
 export interface ResolveOptions {
   timeoutMs?: number;
   /**
@@ -480,7 +491,7 @@ async function resolveNpm(reference: ArtifactReference, options: ResolveOptions)
    * The registry the person running the audit configured, which a mirror or an air-gapped site
    * needs. One the configuration under audit picks is not asked: see `fetchedElsewhere`.
    */
-  const registry = (options.npmRegistry ?? resolverNpmRegistry()).replace(/\/+$/, "");
+  const registry = resolverRegistry("npm", options);
   // One path segment, however many slashes a name holds: a second one would name another document.
   const body = (await getJson(`${registry}/${reference.name.replaceAll("/", "%2F")}/${encodeURIComponent(asked)}`, options)) as
     | { version?: unknown; dist?: { integrity?: unknown; shasum?: unknown } }
@@ -507,7 +518,7 @@ async function resolveNpm(reference: ArtifactReference, options: ResolveOptions)
 async function resolvePypi(reference: ArtifactReference, options: ResolveOptions): Promise<ResolvedArtifact | undefined> {
   if (reference.requested !== undefined && !PYPI_EXACT.test(reference.requested)) return undefined;
 
-  const base = (options.pypiIndex ?? process.env["NULLADRIFT_PYPI_URL"] ?? PYPI_JSON_API).replace(/\/+$/, "");
+  const base = resolverRegistry("pypi", options);
   const url = reference.requested ? `${base}/${reference.name}/${encodeURIComponent(reference.requested)}/json` : `${base}/${reference.name}/json`;
   const body = (await getJson(url, options)) as
     | { info?: { version?: unknown; requires_dist?: unknown }; urls?: Array<{ filename?: unknown; packagetype?: unknown; digests?: { sha256?: unknown } }> }

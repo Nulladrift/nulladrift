@@ -77,6 +77,7 @@ function pluginOfSource(source: unknown): string | undefined {
   return typeof plugin === "string" ? plugin : undefined;
 }
 
+import type { AdvisoryPolicy } from "../risk/advisories";
 import type { CapabilityKind } from "../risk/capability";
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -164,6 +165,12 @@ export interface LockPolicy {
    * credential profiles' are. A setting no entry names leaves its server unaudited.
    */
   pluginUserConfig?: Record<string, Record<string, string>>;
+  /**
+   * Known advisories for the exact npm or PyPI release behind each server, looked up on OSV.dev:
+   * whether to look them up at all, the rating that fails `check`, and the ones the project has
+   * accepted, each with its reason. Without `failOn` they are reported and never fail anything.
+   */
+  advisories?: AdvisoryPolicy;
 }
 
 /** The subject key a credential profile is pinned under. */
