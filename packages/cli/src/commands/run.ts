@@ -35,22 +35,24 @@
  * registry became the one the server's own launcher fetched from. The pin is checked against the
  * person's own registry, never one the server's environment names.
  */
-import { spawn } from "node:child_process";
+import type { ChildProcess, SpawnOptions } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
 import { open } from "node:fs/promises";
 import { constants } from "node:os";
 import { delimiter, isAbsolute } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { diffLockfiles, LOCKFILE_VERSION, redactArgs, redactCommand } from "@nulladrift/core";
+import crossSpawn from "cross-spawn";
 import { expand } from "../config/expand";
 import type { ConfiguredStdio } from "../config/types";
 import { EXIT_DRIFT, EXIT_INCOMPLETE } from "../lib/exit";
 import { bold, dim, green, red, visibleControls, yellow } from "../lib/ui";
 import { readLockfile } from "../lock/io";
 import { recordsValue } from "../lock/launch";
-import { PYPI_JSON_API, referenceOf, resolveReference } from "../lock/provenance";
-import { fetchedElsewhere, userNpmRegistry } from "../lock/source";
+import { launchedTransport, PYPI_JSON_API, referenceOf, resolveReference } from "../lock/provenance";
+import { fetchedElsewhere, shadowedLauncher, userNpmRegistry } from "../lock/source";
 import type { LockedMcpServer, LockedTransport, Lockfile } from "../lock/types";
+import { killProcessTree } from "../mcp/processes";
 import { EnforcingRelay, LineSplitter, MAX_MESSAGE_BYTES, type RelayEvent } from "../mcp/relay";
 
 export interface RunOptions {
@@ -225,14 +227,17 @@ export async function inspectLaunch(options: InspectOptions): Promise<RunReport>
     report.artifact = "none";
   } else if (options.provenance) {
     const env = Object.fromEntries(Object.entries(options.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
-    const started: ConfiguredStdio = { type: "stdio", command: options.command[0] ?? "", args: options.command.slice(1), env, cwd: options.cwd };
+    const written: ConfiguredStdio = { type: "stdio", command: options.command[0] ?? "", args: options.command.slice(1), env, cwd: options.cwd };
+    // Through any `cmd /c`, as `init` read it.
+    const started = launchedTransport(written);
     const reference = referenceOf(started, options.cwd);
     /*
      * Where the launcher fetches from, as CI asks it (`fetchedElsewhere`): a copy in node_modules,
      * a project .npmrc, a registry in the server's environment. Against the person's registry, as
      * this environment is the server's and naming a registry in it would make itself agree.
      */
-    const elsewhere = reference ? fetchedElsewhere(started, reference, { projectRoot: options.cwd, env: {}, registry: npmRegistry, ...(options.home ? { home: options.home } : {}) }) : undefined;
+    const context = { projectRoot: options.cwd, env: {}, registry: npmRegistry, ...(options.home ? { home: options.home } : {}) };
+    const elsewhere = reference ? (shadowedLauncher(written, context) ?? fetchedElsewhere(started, reference, context)) : undefined;
     if (!reference) {
       report.artifact = "none";
     } else if (elsewhere) {
@@ -340,7 +345,39 @@ export async function appendLog(path: string, line: string): Promise<void> {
   }
 }
 
-const FORWARDED = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+const WINDOWS = process.platform === "win32";
+
+/*
+ * The signals passed on to the server. Windows has none of POSIX's: Node reports Ctrl+C as SIGINT,
+ * Ctrl+Break as SIGBREAK and the console closing as SIGHUP, and a process another one ends is
+ * terminated outright, with nothing to catch or pass on.
+ */
+const FORWARDED: readonly NodeJS.Signals[] = WINDOWS ? ["SIGINT", "SIGBREAK", "SIGHUP"] : ["SIGINT", "SIGTERM", "SIGHUP"];
+
+/**
+ * The server started as the MCP SDK starts one, with cross-spawn, so `run` starts what `init` and
+ * `check` audited, and what a client using the SDK would have started without `run`.
+ *
+ * On Windows a server is often a `.cmd` shim: `npx`, and anything npm installs globally. Node's
+ * own `spawn` neither finds one by its bare name (it tries `.com` and `.exe` only) nor starts one
+ * without a shell (EINVAL since Node 18.20.2 and 20.12.2, CVE-2024-27980), so `run -- npx ...`
+ * answered "could not start npx: ENOENT" on every Windows machine, with and without `--enforce`.
+ * cross-spawn finds the file through PATHEXT and runs a shim through cmd.exe with every argument
+ * escaped for it, metacharacters included. Elsewhere it is Node's `spawn`, unchanged.
+ */
+function startServer(command: string, args: string[], options: SpawnOptions): ChildProcess {
+  return crossSpawn(command, args, options);
+}
+
+/**
+ * Passes a signal on. On Windows the server is ended with its whole process tree: a shim's server
+ * runs under cmd.exe, and ending cmd.exe alone, which is all `kill` reaches, leaves it running.
+ */
+function passSignal(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (WINDOWS && child.pid !== undefined) killProcessTree(child.pid);
+  else child.kill(signal);
+}
 
 export async function runRun(options: RunOptions): Promise<number> {
   if (!options.server) {
@@ -370,7 +407,7 @@ export async function runRun(options: RunOptions): Promise<number> {
   const env = serverEnvironment(process.env, recorded, options.cwd);
 
   // The client's stdio, handed straight on: nothing of the protocol passes through this process.
-  const child = spawn(command, args, { stdio: "inherit", cwd: options.cwd, env, windowsHide: true });
+  const child = startServer(command, args, { stdio: "inherit", cwd: options.cwd, env, windowsHide: true });
   const exited = new Promise<number>((resolve) => {
     child.once("error", (error) => {
       process.stderr.write(`nulladrift run: could not start ${visibleControls(redactCommand(command))}: ${(error as NodeJS.ErrnoException).code ?? visibleControls(error.message)}\n`);
@@ -378,9 +415,7 @@ export async function runRun(options: RunOptions): Promise<number> {
     });
     child.once("exit", (code, signal) => resolve(code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 1)));
   });
-  const forward = (signal: NodeJS.Signals) => {
-    if (child.exitCode === null && child.signalCode === null) child.kill(signal);
-  };
+  const forward = (signal: NodeJS.Signals) => passSignal(child, signal);
   for (const signal of FORWARDED) process.on(signal, forward);
 
   const server = options.server;
@@ -547,7 +582,7 @@ async function runEnforced(options: RunOptions, command: string, args: string[])
   emit(report, " (--enforce)");
   await log({ ...logged, started: true });
 
-  const child = spawn(command, args, { stdio: ["pipe", "pipe", "inherit"], cwd: options.cwd, env, windowsHide: true });
+  const child = startServer(command, args, { stdio: ["pipe", "pipe", "inherit"], cwd: options.cwd, env, windowsHide: true });
   const exited = new Promise<number>((resolve) => {
     child.once("error", (error) => {
       process.stderr.write(`nulladrift run: could not start ${visibleControls(redactCommand(command))}: ${(error as NodeJS.ErrnoException).code ?? visibleControls(error.message)}\n`);
@@ -555,9 +590,7 @@ async function runEnforced(options: RunOptions, command: string, args: string[])
     });
     child.once("exit", (code, signal) => resolve(code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 1)));
   });
-  const passOn = (signal: NodeJS.Signals) => {
-    if (child.exitCode === null && child.signalCode === null) child.kill(signal);
-  };
+  const passOn = (signal: NodeJS.Signals) => passSignal(child, signal);
   for (const signal of FORWARDED) process.on(signal, passOn);
 
   const relay = new EnforcingRelay({

@@ -188,6 +188,49 @@ export function commandName(command: string): string {
   return (command.split(/[\\/]/).pop() ?? command).replace(/\.(cmd|exe|bat|ps1)$/i, "").toLowerCase();
 }
 
+/** What cmd.exe reads as syntax on a command line, and the whitespace it splits a line on. */
+const CMD_SYNTAX = /[\s&|<>^%!"()]/;
+/** A switch cmd.exe takes before `/c`: `/d`, `/s`, `/q`, `/e:on`, `/v:off`, and the like. */
+const CMD_SWITCH = /^\/[a-z](?::[a-z0-9]+)?$/i;
+
+/**
+ * `cmd /c <command> [args...]`, read as the command cmd.exe runs, with the arguments up to and
+ * including `/c`; or nothing when the transport is not that, or not plainly that.
+ *
+ * Claude Code's documentation has a native Windows config start an npx server as `cmd /c npx -y
+ * <package>`, since its client starts commands without a shell and npx is a `.cmd` file. Read as
+ * written the launcher is `cmd`, so the package behind it was never pinned, and `run --enforce`
+ * started it with nothing to compare. cmd.exe joins what follows `/c` into one command line and
+ * runs it; when no part holds a character cmd.exe reads as syntax (`&`, `|`, `<`, `>`, `^`, `%`,
+ * `!`, `"`, parentheses) or whitespace it would split on, that line is exactly the command and its
+ * arguments, and is read as them. Anything else (`/k`, a pipe, a variable, a quoted path) names no
+ * artifact, as before.
+ */
+export function throughCmd(transport: ConfiguredStdio): { inner: ConfiguredStdio; prefix: string[] } | undefined {
+  if (commandName(transport.command) !== "cmd") return undefined;
+  const at = transport.args.findIndex((arg) => arg.toLowerCase() === "/c" || !CMD_SWITCH.test(arg));
+  if (at === -1 || transport.args[at]!.toLowerCase() !== "/c") return undefined;
+  const rest = transport.args.slice(at + 1);
+  if (rest.length === 0 || rest.some((part) => part === "" || CMD_SYNTAX.test(part))) return undefined;
+  return { inner: { ...transport, command: rest[0]!, args: rest.slice(1) }, prefix: transport.args.slice(0, at + 1) };
+}
+
+/**
+ * What a stdio transport starts, for everything that reads its launcher (the artifact, where the
+ * launcher fetches from, what it loads): through any `cmd /c` it is written with, else as written.
+ * Every reader takes it from here, so none sees `npx` while another sees `cmd`.
+ */
+export function launchedTransport(transport: ConfiguredStdio): ConfiguredStdio {
+  let current = transport;
+  // `cmd /c cmd /c npx ...` is read the same way, a few levels at most.
+  for (let depth = 0; depth < 4; depth += 1) {
+    const through = throughCmd(current);
+    if (through === undefined) return current;
+    current = through.inner;
+  }
+  return current;
+}
+
 /** `index.js`, `server.py`: a bare file name is a path when an interpreter is given it. */
 export const SCRIPT_FILE = /\.(?:[cm]?[jt]s|tsx?|py|pyw)$/i;
 
@@ -564,6 +607,12 @@ async function resolvePypi(reference: ArtifactReference, options: ResolveOptions
  */
 export function launchPinned(transport: ConfiguredStdio, provenance: LockedProvenance | undefined): ConfiguredStdio | undefined {
   if (provenance?.ecosystem !== "oci" || provenance.integrity === undefined || !/^sha256:[a-f0-9]{64}$/.test(provenance.integrity)) return undefined;
+  // `cmd /c docker run ...`: the image is named by digest inside the command line cmd.exe runs.
+  const through = throughCmd(transport);
+  if (through !== undefined) {
+    const inner = launchPinned(through.inner, provenance);
+    return inner === undefined ? undefined : { ...transport, args: [...through.prefix, inner.command, ...inner.args] };
+  }
   const name = commandName(transport.command);
   if ((name !== "docker" && name !== "podman") || transport.args[0] !== "run") return undefined;
   const { positional, index } = firstPositional(transport.args.slice(1), DOCKER_VALUE_FLAGS, [], DOCKER_VALUE_SHORT);

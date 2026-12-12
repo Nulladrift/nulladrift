@@ -9,7 +9,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
 import { chmod, mkdir, mkdtemp, open, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appendLog, inspectLaunch, serverEnvironment, type InspectOptions } from "../src/commands/run";
@@ -71,7 +71,8 @@ describe("the environment the server starts with", () => {
   });
 
   it("leaves npm's names alone when npm did not start it, and still drops node_modules/.bin", () => {
-    const env = serverEnvironment({ PATH: "/app/node_modules/.bin:/usr/bin", npm_config_registry: "https://npm.corp.example/" }, {}, "/app");
+    // PATH as this platform writes it: `;` between entries on Windows.
+    const env = serverEnvironment({ PATH: ["/app/node_modules/.bin", "/usr/bin"].join(delimiter), npm_config_registry: "https://npm.corp.example/" }, {}, "/app");
     expect(env).toEqual({ PATH: "/usr/bin", npm_config_registry: "https://npm.corp.example/" });
   });
 });
@@ -326,7 +327,12 @@ describe("the launch", () => {
     await expect(stat(join(root, "PLANTED"))).rejects.toThrow();
   }, 30_000);
 
-  it("passes a signal on to the server", async () => {
+  /*
+   * POSIX only. Windows has no SIGTERM to pass on: a process another one ends is terminated outright,
+   * and nothing in it runs. What matters there is that no server outlives the session, which
+   * run-windows.test.ts checks on every platform.
+   */
+  it.skipIf(process.platform === "win32")("passes a signal on to the server", async () => {
     await writeFile(join(root, "server.mjs"), `process.on("SIGTERM", () => { process.stdout.write("stopping\\n"); process.exit(5); });\nprocess.stdout.write("ready\\n");\nsetInterval(() => {}, 1000);\n`);
     await lockFor("local", "node", ["server.mjs"]);
     const run = cli(["run", "--server", "local", "--cwd", root, "--", "node", "server.mjs"]);
