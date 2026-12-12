@@ -1,0 +1,449 @@
+{
+  "lockfileVersion": 2,
+  "subjects": {
+    "com.dutyoracle/dutyoracle": {
+      "kind": "mcp-server",
+      "source": {
+        "client": "manual",
+        "file": "registry.modelcontextprotocol.io"
+      },
+      "transport": {
+        "type": "http",
+        "url": "https://dutyoracle.com/mcp"
+      },
+      "protocol": {
+        "era": "legacy",
+        "version": "2025-06-18"
+      },
+      "serverInfo": {
+        "name": "dutyoracle",
+        "title": "DutyOracle - 2026 USITC HTS & Chapter 99 Tariff Calculator",
+        "version": "1.0.1"
+      },
+      "capabilities": {
+        "prompts": {
+          "listChanged": false
+        },
+        "resources": {
+          "listChanged": false,
+          "subscribe": false
+        },
+        "tools": {
+          "listChanged": false
+        }
+      },
+      "instructions": "DutyOracle computes exact-decimal 2026 US landed duty stacks for one imported article. Workflow: (1) Resolve the 10-digit USITC HTS 2026 statistical code (dotted or undotted, for example 8507.60.00.10); if you only have a product description, call GET /v1/hts/preview?q=... first or pass query to get_hts_dossier. (2) Call compute_landed_duty_stack (free) with hts_code, customs_value (USD decimal string), origin (ISO alpha-2), entry_date (YYYY-MM-DD) and general_rate (the HTS column 1 General rate text, for example \"3.4%\" or \"Free\"). (3) Add Chapter 99 surcharges: for China-origin goods pass the Section 301 heading in chapter99_headings (for example 9903.88.03 for List 3); the Section 301 note 52 sixty-economy rates and the MPF and HMF fees are applied automatically from the dated 2026 schedule. Section 232 steel, aluminum, copper and vehicle duties are not auto-assessed: pass them as surcharges entries with program \"section_232\", percent, origin, hts_prefix, effective dates and an official source_url. (4) Set transport_mode (ocean adds the 0.125% Harbor Maintenance Fee) and entry_type (formal MPF is clamped to the fiscal-year minimum and maximum; informal uses the flat fee). (5) For an Ed25519-signed, citable record call plan_evidence (free quote), then get_hts_dossier ($1.50 USDC via x402 X-Payment-TxHash, or X-API-Key). Read resource mcp://dutyoracle/chapter99-surcharge-overview for the full dated surcharge table. Outputs are research support for the importer of record, not binding rulings; DutyOracle is not a licensed customs broker.",
+      "tools": [
+        {
+          "name": "compute_landed_duty_stack",
+          "title": "Compute 2026 Landed Duty Stack (Free)",
+          "description": "Free exact-decimal landed duty estimate using the dated 2026 US tariff and CBP fee schedule (MPF, HMF, Section 301, de minimis status). Calculates merchandise processing (MPF) and harbor maintenance (HMF) fees for ocean and air entries.",
+          "inputSchema": {
+            "properties": {
+              "apply_official_schedule": {
+                "description": "True (default) applies the bundled dated 2026 schedule (MPF, HMF, Chapter 99). False uses only caller-supplied surcharges and mpf.",
+                "type": "boolean"
+              },
+              "chapter99_headings": {
+                "description": "Chapter 99 headings that apply to this article, for example [\"9903.88.03\"] for China Section 301 List 3. Each heading is checked against the dated 2026 schedule and origin.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "customs_value": {
+                "description": "Customs (transaction) value in USD as a decimal string, for example \"10000.00\". Duty and MPF are computed on it.",
+                "type": "string"
+              },
+              "entry_date": {
+                "description": "Date of entry as YYYY-MM-DD. Selects the dated Chapter 99 window and the MPF fiscal-year row.",
+                "type": "string"
+              },
+              "entry_type": {
+                "description": "CBP entry type: formal (ad valorem MPF clamped to the minimum and maximum) or informal (flat MPF). Default formal.",
+                "enum": ["formal", "informal"]
+              },
+              "freight": {
+                "description": "International freight in USD as a decimal string. Added to landed cost only; not dutiable in this estimate. Default 0.",
+                "type": "string"
+              },
+              "general_rate": {
+                "description": "HTS column 1 General (MFN) rate text exactly as published, for example \"3.4%\", \"Free\", \"90 cents/pr.\" or \"2.4 cents/kg + 4.5%\". Required by compute_landed_duty_stack.",
+                "type": "string"
+              },
+              "hts_code": {
+                "description": "10-digit USITC HTS 2026 statistical code, dotted or undotted, for example 8507.60.00.10 or 8507600010.",
+                "type": "string"
+              },
+              "informal_filing": {
+                "description": "Informal-entry MPF filing method: automated, manual_not_cbp or manual_cbp. Used only when entry_type is informal.",
+                "enum": ["automated", "manual_not_cbp", "manual_cbp"]
+              },
+              "insurance": {
+                "description": "Insurance in USD as a decimal string. Added to landed cost only; not dutiable in this estimate. Default 0.",
+                "type": "string"
+              },
+              "manual_entry": {
+                "description": "True when a formal entry is filed manually, which adds the MPF manual surcharge. Default false.",
+                "type": "boolean"
+              },
+              "mpf": {
+                "description": "Optional caller-supplied dated MPF schedule that replaces the bundled one: percent, minimum, maximum, informal_fee, effective_from, effective_to and source_url.",
+                "type": "object"
+              },
+              "origin": {
+                "type": "string",
+                "description": "ISO 3166-1 alpha-2 country of origin, for example CN, VN or MX. Selects Section 301 China headings and note 52 country rates."
+              },
+              "quantities": {
+                "description": "Object mapping unit to amount for specific or compound rates, for example {\"kg\": \"120\"} or {\"pr.\": \"500\"}.",
+                "type": "object"
+              },
+              "quantity": {
+                "description": "Count for per-unit or per-pair rates such as 90 cents/pr. (alias: units)",
+                "type": "string"
+              },
+              "quantity_unit": {
+                "description": "Optional unit for quantity: pr., prs., pair, doz., dozen, kg, No.",
+                "type": "string"
+              },
+              "query": {
+                "description": "Plain-English product description, for example \"lithium-ion battery pack\". Used for HTS candidate search and recorded in the dossier.",
+                "type": "string"
+              },
+              "schedule_exceptions": {
+                "description": "Auto-assessed programs to suppress when a documented exception applies: mpf, hmf, section_301_note52 or section_122.",
+                "items": {
+                  "enum": ["mpf", "hmf", "section_301_note52", "section_122"]
+                },
+                "type": "array"
+              },
+              "surcharges": {
+                "description": "Caller-supplied dated surcharge rules (max 20), each with program (section_301, section_232, ieepa_reciprocal, other), percent, origin, hts_prefix, effective_from, effective_to and source_url. Use for Section 232 duties.",
+                "type": "array"
+              },
+              "transport_mode": {
+                "description": "Mode of transport: ocean adds the 0.125% Harbor Maintenance Fee; air, truck, rail and mail do not.",
+                "enum": ["ocean", "air", "truck", "rail", "mail"]
+              },
+              "units": {
+                "description": "Alias of quantity",
+                "type": "string"
+              }
+            },
+            "required": ["customs_value", "entry_date", "general_rate", "hts_code", "origin"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Compute 2026 Landed Duty Stack (Free)"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:79f39e37a680fe424752bd027c8beb0db5e4d8fc6df67ae3921a98991d14c71d"
+        },
+        {
+          "name": "get_hts_dossier",
+          "title": "Signed HTS Research Dossier ($1.50 USDC)",
+          "description": "Ed25519-signed official-source HTS research dossier. $1.50 via Base or Solana USDC x402 (X-Payment-TxHash) or an authorized X-API-Key.",
+          "inputSchema": {
+            "properties": {
+              "apply_official_schedule": {
+                "description": "True (default) applies the bundled dated 2026 schedule (MPF, HMF, Chapter 99). False uses only caller-supplied surcharges and mpf.",
+                "type": "boolean"
+              },
+              "chapter99_headings": {
+                "description": "Chapter 99 headings that apply to this article, for example [\"9903.88.03\"] for China Section 301 List 3. Each heading is checked against the dated 2026 schedule and origin.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "customs_value": {
+                "description": "Customs (transaction) value in USD as a decimal string, for example \"10000.00\". Duty and MPF are computed on it.",
+                "type": "string"
+              },
+              "entry_date": {
+                "description": "Date of entry as YYYY-MM-DD. Selects the dated Chapter 99 window and the MPF fiscal-year row.",
+                "type": "string"
+              },
+              "entry_type": {
+                "description": "CBP entry type: formal (ad valorem MPF clamped to the minimum and maximum) or informal (flat MPF). Default formal.",
+                "enum": ["formal", "informal"]
+              },
+              "freight": {
+                "description": "International freight in USD as a decimal string. Added to landed cost only; not dutiable in this estimate. Default 0.",
+                "type": "string"
+              },
+              "general_rate": {
+                "description": "HTS column 1 General (MFN) rate text exactly as published, for example \"3.4%\", \"Free\", \"90 cents/pr.\" or \"2.4 cents/kg + 4.5%\". Required by compute_landed_duty_stack.",
+                "type": "string"
+              },
+              "hts_code": {
+                "description": "10-digit USITC HTS 2026 statistical code, dotted or undotted, for example 8507.60.00.10 or 8507600010.",
+                "type": "string"
+              },
+              "informal_filing": {
+                "description": "Informal-entry MPF filing method: automated, manual_not_cbp or manual_cbp. Used only when entry_type is informal.",
+                "enum": ["automated", "manual_not_cbp", "manual_cbp"]
+              },
+              "insurance": {
+                "description": "Insurance in USD as a decimal string. Added to landed cost only; not dutiable in this estimate. Default 0.",
+                "type": "string"
+              },
+              "manual_entry": {
+                "description": "True when a formal entry is filed manually, which adds the MPF manual surcharge. Default false.",
+                "type": "boolean"
+              },
+              "mpf": {
+                "description": "Optional caller-supplied dated MPF schedule that replaces the bundled one: percent, minimum, maximum, informal_fee, effective_from, effective_to and source_url.",
+                "type": "object"
+              },
+              "origin": {
+                "type": "string",
+                "description": "ISO 3166-1 alpha-2 country of origin, for example CN, VN or MX. Selects Section 301 China headings and note 52 country rates."
+              },
+              "quantities": {
+                "description": "Object mapping unit to amount for specific or compound rates, for example {\"kg\": \"120\"} or {\"pr.\": \"500\"}.",
+                "type": "object"
+              },
+              "quantity": {
+                "description": "Count for per-unit or per-pair rates such as 90 cents/pr. (alias: units)",
+                "type": "string"
+              },
+              "quantity_unit": {
+                "description": "Optional unit for quantity: pr., prs., pair, doz., dozen, kg, No.",
+                "type": "string"
+              },
+              "query": {
+                "description": "Plain-English product description, for example \"lithium-ion battery pack\". Used for HTS candidate search and recorded in the dossier.",
+                "type": "string"
+              },
+              "schedule_exceptions": {
+                "description": "Auto-assessed programs to suppress when a documented exception applies: mpf, hmf, section_301_note52 or section_122.",
+                "items": {
+                  "enum": ["mpf", "hmf", "section_301_note52", "section_122"]
+                },
+                "type": "array"
+              },
+              "surcharges": {
+                "description": "Caller-supplied dated surcharge rules (max 20), each with program (section_301, section_232, ieepa_reciprocal, other), percent, origin, hts_prefix, effective_from, effective_to and source_url. Use for Section 232 duties.",
+                "type": "array"
+              },
+              "transport_mode": {
+                "description": "Mode of transport: ocean adds the 0.125% Harbor Maintenance Fee; air, truck, rail and mail do not.",
+                "enum": ["ocean", "air", "truck", "rail", "mail"]
+              },
+              "units": {
+                "description": "Alias of quantity",
+                "type": "string"
+              }
+            },
+            "required": ["customs_value", "entry_date", "hts_code", "origin"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Signed HTS Research Dossier ($1.50 USDC)"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "digest": "sha256:6a7f53ad3f2235c27a94a8e58f2f22092316155958f27b05204adeea999cb42f"
+        },
+        {
+          "name": "plan_evidence",
+          "title": "Plan Dossier Evidence & Spend Quote (Free)",
+          "description": "Free. Validates a get_hts_dossier request and returns an Ed25519-signed 15-minute $1.50 USDC spend-approval quote with a deterministic output predicate. Quotes the cost of a signed customs research report for one HTS item.",
+          "inputSchema": {
+            "properties": {
+              "apply_official_schedule": {
+                "description": "True (default) applies the bundled dated 2026 schedule (MPF, HMF, Chapter 99). False uses only caller-supplied surcharges and mpf.",
+                "type": "boolean"
+              },
+              "chapter99_headings": {
+                "description": "Chapter 99 headings that apply to this article, for example [\"9903.88.03\"] for China Section 301 List 3. Each heading is checked against the dated 2026 schedule and origin.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "customs_value": {
+                "description": "Customs (transaction) value in USD as a decimal string, for example \"10000.00\". Duty and MPF are computed on it.",
+                "type": "string"
+              },
+              "entry_date": {
+                "description": "Date of entry as YYYY-MM-DD. Selects the dated Chapter 99 window and the MPF fiscal-year row.",
+                "type": "string"
+              },
+              "entry_type": {
+                "description": "CBP entry type: formal (ad valorem MPF clamped to the minimum and maximum) or informal (flat MPF). Default formal.",
+                "enum": ["formal", "informal"]
+              },
+              "freight": {
+                "description": "International freight in USD as a decimal string. Added to landed cost only; not dutiable in this estimate. Default 0.",
+                "type": "string"
+              },
+              "general_rate": {
+                "description": "HTS column 1 General (MFN) rate text exactly as published, for example \"3.4%\", \"Free\", \"90 cents/pr.\" or \"2.4 cents/kg + 4.5%\". Required by compute_landed_duty_stack.",
+                "type": "string"
+              },
+              "hts_code": {
+                "description": "10-digit USITC HTS 2026 statistical code, dotted or undotted, for example 8507.60.00.10 or 8507600010.",
+                "type": "string"
+              },
+              "informal_filing": {
+                "description": "Informal-entry MPF filing method: automated, manual_not_cbp or manual_cbp. Used only when entry_type is informal.",
+                "enum": ["automated", "manual_not_cbp", "manual_cbp"]
+              },
+              "insurance": {
+                "description": "Insurance in USD as a decimal string. Added to landed cost only; not dutiable in this estimate. Default 0.",
+                "type": "string"
+              },
+              "manual_entry": {
+                "description": "True when a formal entry is filed manually, which adds the MPF manual surcharge. Default false.",
+                "type": "boolean"
+              },
+              "mpf": {
+                "description": "Optional caller-supplied dated MPF schedule that replaces the bundled one: percent, minimum, maximum, informal_fee, effective_from, effective_to and source_url.",
+                "type": "object"
+              },
+              "origin": {
+                "type": "string",
+                "description": "ISO 3166-1 alpha-2 country of origin, for example CN, VN or MX. Selects Section 301 China headings and note 52 country rates."
+              },
+              "quantities": {
+                "description": "Object mapping unit to amount for specific or compound rates, for example {\"kg\": \"120\"} or {\"pr.\": \"500\"}.",
+                "type": "object"
+              },
+              "quantity": {
+                "description": "Count for per-unit or per-pair rates such as 90 cents/pr. (alias: units)",
+                "type": "string"
+              },
+              "quantity_unit": {
+                "description": "Optional unit for quantity: pr., prs., pair, doz., dozen, kg, No.",
+                "type": "string"
+              },
+              "query": {
+                "description": "Plain-English product description, for example \"lithium-ion battery pack\". Used for HTS candidate search and recorded in the dossier.",
+                "type": "string"
+              },
+              "schedule_exceptions": {
+                "description": "Auto-assessed programs to suppress when a documented exception applies: mpf, hmf, section_301_note52 or section_122.",
+                "items": {
+                  "enum": ["mpf", "hmf", "section_301_note52", "section_122"]
+                },
+                "type": "array"
+              },
+              "surcharges": {
+                "description": "Caller-supplied dated surcharge rules (max 20), each with program (section_301, section_232, ieepa_reciprocal, other), percent, origin, hts_prefix, effective_from, effective_to and source_url. Use for Section 232 duties.",
+                "type": "array"
+              },
+              "transport_mode": {
+                "description": "Mode of transport: ocean adds the 0.125% Harbor Maintenance Fee; air, truck, rail and mail do not.",
+                "enum": ["ocean", "air", "truck", "rail", "mail"]
+              },
+              "units": {
+                "description": "Alias of quantity",
+                "type": "string"
+              }
+            },
+            "required": ["customs_value", "entry_date", "hts_code", "origin"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Plan Dossier Evidence & Spend Quote (Free)"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:c471a0dd053d821060fe026950ee181c01b14b64f9f98f476f596f985212b032"
+        }
+      ],
+      "resources": [
+        {
+          "uri": "mcp://dutyoracle/chapter99-surcharge-overview",
+          "name": "chapter99-surcharge-overview",
+          "title": "Chapter 99 Surcharge Overview - 2026 Section 301, 232, MPF and HMF",
+          "description": "Dated 2026 Chapter 99 Section 301 China headings, note 52 status, Section 122 and IEEPA status, MPF fiscal-year limits and HMF, with Federal Register citations.",
+          "mimeType": "text/markdown",
+          "digest": "sha256:e714854a5376842822e6b27701da9cc16e59a1e8b0afa10a5c91c6596a3dc8fc"
+        }
+      ],
+      "prompts": [
+        {
+          "name": "calculate_china_section301_landed_cost",
+          "title": "Calculate China Section 301 Landed Cost",
+          "description": "Compute the exact 2026 landed duty stack for a China-origin article: MFN duty, Chapter 99 Section 301, MPF and HMF.",
+          "arguments": [
+            {
+              "name": "hts_code",
+              "description": "10-digit USITC HTS 2026 code, for example 8507.60.00.10",
+              "required": true
+            },
+            {
+              "name": "customs_value",
+              "description": "Customs value in USD, for example 10000",
+              "required": true
+            },
+            {
+              "name": "chapter99_heading",
+              "description": "Section 301 heading, for example 9903.88.03 (List 3)",
+              "required": false
+            },
+            {
+              "name": "entry_date",
+              "description": "Entry date YYYY-MM-DD (default: today)",
+              "required": false
+            },
+            {
+              "name": "transport_mode",
+              "description": "ocean, air, truck, rail or mail (default ocean)",
+              "required": false
+            }
+          ],
+          "digest": "sha256:d23cd83a938023f54b2d371331a48ed9b033bfcec0bcfede7dfe622a7025a29c"
+        },
+        {
+          "name": "compare_hts_2026_edition_changes",
+          "title": "Compare HTS 2026 Edition Changes",
+          "description": "Compare how one HTS code is treated across 2026 schedule changes (Section 122 expiry, note 52 start, MPF fiscal-year rollover) for a given origin.",
+          "arguments": [
+            {
+              "name": "hts_code",
+              "description": "10-digit USITC HTS 2026 code",
+              "required": true
+            },
+            {
+              "name": "origin",
+              "description": "ISO alpha-2 origin (default CN)",
+              "required": false
+            }
+          ],
+          "digest": "sha256:37aca8bb2f129c841d9d50d053cbd17ba204ebf2afc7c050971bc1fbd8048e14"
+        }
+      ],
+      "digest": "sha256:c3ed98ce5a84f805249e8db89300f8a64cb3a1a074c0364fc457037e0c052e08"
+    }
+  }
+}

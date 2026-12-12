@@ -418,14 +418,19 @@
         },
         {
           "name": "checkleaked_search_history_manage",
-          "description": "The account's saved search history (My Searches on checkleaked.cc): every checkleaked_leaks_search with source=leakcheck is saved automatically. action=list: past searches newest first, { items: [{ id, date, type, entry, found, foundWithPass }], pagination: { page, pageSize, rowCount, pageCount } }, `entry` filters by substring; no credits. action=get: ONE past search by its `id` from the list, with the result stored at the time { id, date, type, entry, result }, masked for the current plan; no credits, no lookup spent. action=clear: delete the whole history, including the Dehashed and Snusbase searches and the IP address and user agent stored with each; irreversible. Monitors are separate (checkleaked_monitor_get / checkleaked_monitor_update).",
+          "description": "The account's saved search history (My Searches on checkleaked.cc), one list per engine (`engine`, default leakcheck). Every search is saved automatically. No credits, no lookup spent: answers come from what was stored when the search ran. engine=leakcheck: action=list { items: [{ id, date, type, entry, found, foundWithPass }], pagination: { page, pageSize, rowCount, pageCount } }; action=get needs `id` from the list, returns { id, date, type, entry, result } masked for the current plan. engine=dehashed (Pro): action=list { engine, items: [{ query, pages, total, date }], pagination }; action=get needs `query` and optionally `result_page` (one of the item's `pages`, default 1), returns { engine, query, result_page, date, result }. engine=snusbase (the site's Experimental search, Pro): action=list { engine, items: [{ query, type, wildcard, total, date }], pagination }; action=get needs `query` and `search_type` (the item's `type`) and the item's `wildcard`, returns { engine, query, type, wildcard, date, result }. engine=deep (Deep Search, Pro; kept while the account's Save search setting is on): action=list { engine, items: [{ term, type, engines, pivots, total, date }], pagination }; action=get needs `query` (the item's `term`) and `search_type` (the item's `type`), returns { engine, term, type, date, runs: [{ term, type, hop, via, counts, results: { leakcheck, experimental, dehashed: [{ page, result }], raw } }] }: the seed (hop 0) and every pivot, each engine's stored answer with unlocked credentials, null where that engine kept nothing. engine=leakradar (kept while Save search is on; readable on any plan): action=list { engine, items: [{ search_hash, kind, label, payload, pages, total, date }], pagination }, `kind` filters email | domain | raw | unlock (credentials unlocked with Unlock); action=get needs `search_hash` and optionally `result_page` (one of the item's `pages`, default the first stored one), returns { engine, search_hash, kind, label, payload, result_page, pages (every stored page), total, date, result }. action=list filters by substring with `entry`. action=delete removes ONE search from the account's history (the site's trash button), named by the same arguments as action=get (`result_page` is ignored: every stored page of it goes); returns { success: true, engine, deleted: true }; irreversible. action=clear deletes the WHOLE history of every engine, with the IP address and user agent stored with each; irreversible, `engine` is ignored. Monitors are separate (checkleaked_monitor_get / checkleaked_monitor_update).",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
             "properties": {
               "action": {
-                "description": "list, get or clear",
-                "enum": ["list", "get", "clear"],
+                "description": "list, get, delete (one search) or clear (the whole history)",
+                "enum": ["list", "get", "delete", "clear"],
+                "type": "string"
+              },
+              "engine": {
+                "description": "leakcheck (default), dehashed, snusbase (the site's Experimental search), deep (Deep Search) or leakradar; dehashed, snusbase and deep need a Pro plan",
+                "enum": ["leakcheck", "dehashed", "snusbase", "deep", "leakradar"],
                 "type": "string"
               },
               "entry": {
@@ -435,9 +440,14 @@
                 "type": "string"
               },
               "id": {
-                "description": "get: the search id from action=list",
+                "description": "get/delete, engine=leakcheck: the search id from action=list",
                 "minimum": 1,
                 "type": "integer"
+              },
+              "kind": {
+                "description": "list, engine=leakradar: only this kind of search",
+                "enum": ["email", "domain", "raw", "unlock"],
+                "type": "string"
               },
               "page": {
                 "description": "list: 1-based page (default 1)",
@@ -449,6 +459,32 @@
                 "maximum": 100,
                 "minimum": 1,
                 "type": "integer"
+              },
+              "query": {
+                "description": "get/delete, engine=dehashed or snusbase: the item's `query`; engine=deep: the item's `term`",
+                "maxLength": 320,
+                "minLength": 1,
+                "type": "string"
+              },
+              "result_page": {
+                "description": "get, engine=dehashed or leakradar: one of the item's `pages` (default 1)",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "search_hash": {
+                "description": "get/delete, engine=leakradar: the item's `search_hash`",
+                "pattern": "^[a-f0-9]{40}$",
+                "type": "string"
+              },
+              "search_type": {
+                "description": "get/delete, engine=snusbase or deep: the item's `type` (email, username, ...)",
+                "maxLength": 30,
+                "minLength": 2,
+                "type": "string"
+              },
+              "wildcard": {
+                "description": "get/delete, engine=snusbase: the item's `wildcard` (default false)",
+                "type": "boolean"
               }
             },
             "required": ["action"],
@@ -470,7 +506,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:a98e819b2d65dc05c8ceca48713785d1a06b9b230dcd230ef844f4df338925e7"
+          "digest": "sha256:e7e651523cca863c0bd80011e6805ddab764cb410f67bec695988d5f971c5d21"
         },
         {
           "name": "checkleaked_site_breach_get",
@@ -883,31 +919,91 @@
         },
         {
           "name": "checkleaked_webhook_manage",
-          "description": "The account's single tracking webhook, which receives every monitor finding. action=get: { url, enabled, format, secret_hint (last 4 chars), fail_count, last_status, last_error, last_attempt, last_success } or null; the secret is never shown again. action=set: create or update it (`url` required on create); the response carries the plaintext `secret` ONLY on create or rotate_secret=true, store it then. action=test: send one signed test event (payload test=true, no retries, 5 per minute), returns { delivered, status, error, duration_ms }. action=delete: stop deliveries and discard the secret. Destination: HTTPS on a public host (no private/loopback IPs). Events: `tracking.finding`, one JSON POST per monitor finding, with headers `X-CheckLeaked-Event`, `X-CheckLeaked-Delivery` (uuid) and `X-CheckLeaked-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, \"<t>.<raw body>\")>`; verify by recomputing that HMAC with the stored secret, constant-time (Node example in resource checkleaked://webhooks). Retries at 2 s and 8 s on network error / 5xx / 429; auto-disabled after 20 consecutive failures. A Slack, Discord, Microsoft Teams or Google Chat webhook URL gets the finding rendered natively (format auto-detected); any other URL gets the generic signed JSON.",
+          "description": "The account's single tracking webhook, which receives monitor findings and newly exposed credentials as signed JSON. action=get: { url, enabled, format, secret_hint (last 4 chars), fail_count, last_status, last_error, last_attempt, last_success, events, password_mode, auth_header { name, value_hint } | null, previous_secret_expires_at } or null; the secret is never shown again. action=set: create or update it (`url` required on create, kept on update; omitted options are kept); the response carries the plaintext `secret` ONLY on create or rotate_secret=true, store it then. action=test: send one signed test event (`event` picks which, test=true, no retries, 5 per minute), returns { delivered, status, error, duration_ms, event_id }. action=deliveries: the last `limit` (1-100, default 50) attempts, newest first: { event_id, event, test, status (pending / delivered / failed / paused), attempts, last_status, last_error, created_at, next_attempt_at }, no payloads. action=redeliver: send the stored event `event_id` again now, same id. action=events: the pull feed, the same payloads the endpoint received, oldest first; pass the previous page's `next_cursor` as `after` until has_more is false (`event` filters, `limit` 1-200, default 50). action=delete: stop deliveries and discard the secret, options and stored events. Destination: HTTPS on a public host (no private/loopback IPs). Works for a person tracking their own email or username and for a company tracking its domain. Events: `tracking.finding` (one per monitor finding, no passwords) and `credentials.exposed` (only credentials this webhook has not received before, up to 500 per POST, each with email/username, password per `password_mode`, url, sources, breach_date). Headers `X-CheckLeaked-Event`, `X-CheckLeaked-Delivery`, `X-CheckLeaked-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, \"<t>.<raw body>\")>` (a second v1 for 24 h after a rotation) plus Standard Webhooks `webhook-id` (= event id) / `webhook-timestamp` / `webhook-signature`; verify constant-time (Node example in resource checkleaked://webhooks). Failed deliveries retry from 1 min to 24 h (8 attempts); 401/403/404 put events on hold until a delivery succeeds; 410 or 20 consecutive failures disable the webhook. Every event is kept 30 days for action=deliveries / redeliver / events. A Slack, Discord, Microsoft Teams or Google Chat URL gets a native card (credential events as a count, never logins or passwords); a Splunk `/services/collector` URL gets HEC events (add the token as auth_header `Authorization: Splunk <token>`); any other URL gets the generic signed JSON.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
             "properties": {
               "action": {
-                "description": "get, set, test or delete",
-                "enum": ["get", "set", "test", "delete"],
+                "description": "get, set, test, deliveries, redeliver, events or delete",
+                "enum": ["get", "set", "test", "deliveries", "redeliver", "events", "delete"],
                 "type": "string"
+              },
+              "after": {
+                "description": "events: the next_cursor of the previous page; omit to start 30 days back",
+                "type": "string"
+              },
+              "auth_header": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "description": "Header name, e.g. Authorization",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,63}$",
+                        "type": "string"
+                      },
+                      "value": {
+                        "description": "Header value, e.g. `Splunk <token>`; stored encrypted, shown back only as its last 4 chars",
+                        "maxLength": 1024,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": ["name", "value"],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "set: an extra header sent with every delivery (Splunk HEC token, API-gateway key); null removes it"
               },
               "enabled": {
                 "description": "set: enable or pause deliveries (default true on create)",
                 "type": "boolean"
               },
+              "event": {
+                "description": "test: which sample event to send (default tracking.finding); events: only this event",
+                "enum": ["tracking.finding", "credentials.exposed"],
+                "type": "string"
+              },
+              "event_id": {
+                "description": "redeliver: the evt_… id from action=deliveries",
+                "pattern": "^evt_[0-9a-f-]{36}$",
+                "type": "string"
+              },
+              "events": {
+                "description": "set: events to receive (default on create: both for json / splunk_hec, tracking.finding for chat formats)",
+                "items": {
+                  "enum": ["tracking.finding", "credentials.exposed"],
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
               "format": {
-                "description": "set: json = generic signed event (Zapier, Make, n8n, SIEM); slack = Block Kit; discord = embed; teams = Adaptive Card; google_chat = cardsV2; auto (default) detects it from the URL",
-                "enum": ["auto", "json", "slack", "discord", "teams", "google_chat"],
+                "description": "set: json = generic signed event (your backend, SIEM, SOAR, Zapier, Make, n8n); splunk_hec = Splunk HTTP Event Collector; slack = Block Kit; discord = embed; teams = Adaptive Card; google_chat = cardsV2; auto (default) detects it from the URL",
+                "enum": ["auto", "json", "slack", "discord", "teams", "google_chat", "splunk_hec"],
+                "type": "string"
+              },
+              "limit": {
+                "description": "deliveries: 1-100 (default 50); events: 1-200 (default 50)",
+                "maximum": 200,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "password_mode": {
+                "description": "set: how passwords travel in credentials.exposed: plain, masked (first and last characters), sha256 (hex hash) or omit. Chat formats never take plain. A stricter mode also rewrites stored events",
+                "enum": ["plain", "masked", "sha256", "omit"],
                 "type": "string"
               },
               "rotate_secret": {
-                "description": "set: issue a new signing secret, returned once in this response",
+                "description": "set: issue a new signing secret, returned once in this response; the old one keeps signing for 24 h",
                 "type": "boolean"
               },
               "url": {
-                "description": "set: HTTPS destination URL on a public host",
+                "description": "set: HTTPS destination URL on a public host (required on create)",
                 "format": "uri",
                 "pattern": "^https\\:\\/\\/",
                 "type": "string"
@@ -932,7 +1028,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:6ef9bb9947ac5603637389bc3d7887c2f436ac669bf4d7878ac4ea13a9a5d3d1"
+          "digest": "sha256:9061f702072ecd73a002f87110a9e6625a30018d20afed88b79d5dcc095d31df"
         }
       ],
       "resources": [
@@ -953,12 +1049,12 @@
         {
           "uri": "checkleaked://webhooks",
           "name": "webhooks",
-          "description": "Tracking webhooks: headers, payload and HMAC-SHA256 signature verification (Node example)",
+          "description": "Tracking webhooks: tracking.finding and credentials.exposed events, headers, retries and HMAC-SHA256 signature verification (Node example)",
           "mimeType": "text/markdown",
-          "digest": "sha256:944151a7c3a6308a8f27613b7d53452aa5bd542aacd6cb1f7081582b11765daa"
+          "digest": "sha256:18214b8998f9048f4b31d1d774f3aa7892e8b3e1c7a5aec17032c1b54625eb83"
         }
       ],
-      "digest": "sha256:f30d405a170c30d7dd63416ec157e9b9fb616f53cce3b8a7bd2b39f3cfb7e0e9"
+      "digest": "sha256:e5a73508cea8927499cfd74290b8a8c7f4ef3edd22ee46a9a8e5dbb90e129373"
     }
   }
 }

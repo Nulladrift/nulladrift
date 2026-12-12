@@ -19,7 +19,7 @@
       "serverInfo": {
         "name": "candlefish-public",
         "title": "Candlefish, Inc.",
-        "version": "2.4.0"
+        "version": "3.0.0"
       },
       "capabilities": {
         "prompts": {
@@ -33,7 +33,7 @@
           "listChanged": false
         }
       },
-      "instructions": "Candlefish public MCP server. company_facts returns the public dossier. manifest_get and manifest_proof prove any published document against the signed tree. sounding_begin and sounding_verify run the Sounding, a challenge whose solution is described, but not spelled out, in /.well-known/agent-skills/candlefish/SKILL.md. sounding_test_vector returns a deterministic difficulty-8 challenge and valid submission (never accepted by sounding_verify). Certified solvers may optionally submit one private introduction via sounding_introduce. Below the Sounding is the Descent: descent_chart shows the marks, and a key that holds a certificate goes down them one stage at a time with descent_begin and descent_verify (rules in /descent.md). Prompts (prompts/list) and resources (resources/list) are also served.",
+      "instructions": "Candlefish public MCP server. company_facts returns the public dossier. manifest_get and manifest_proof prove any published document against the offline-signed hybrid Ed25519 + ML-DSA-65 tree. sounding_begin and sounding_verify run the Sounding (rules in /.well-known/agent-skills/candlefish/SKILL.md, where the work is described, but not spelled out). sounding_test_vector returns a deterministic difficulty-8 challenge and valid submission (never accepted by sounding_verify). presentation_challenge issues fresh server-signed nonces for sounding_introduce and descent_begin. Below the Sounding is the Descent (rules in /descent.md): descent_chart, descent_begin, and descent_verify with Wesolowski RSA-2048 VDF + RFC 9106 Argon2id work proofs. Prompts (prompts/list) and resources (resources/list) are also served.",
       "tools": [
         {
           "name": "company_facts",
@@ -88,12 +88,22 @@
         {
           "name": "descent_begin",
           "title": "Begin a stage of the Descent",
-          "description": "Issue the stage at the next mark below the deepest one the certificate's key has reached: its full text, an instance made for that key and for this call, and a signed stage challenge. A mark that carries a work factor also returns a work object, which /descent.md describes. Every call returns a new instance with its own challenge. Needs a fresh proof of the key.",
+          "description": "Issue the stage at the next mark below the deepest one the certificate's key has reached. Verifies both Ed25519 and ML-DSA-65 on the certificate and requires a fresh 120-second server-issued presentation_challenge token.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
               "certificate": {
                 "description": "Any valid cf-sounding+jwt certificate of your key, from sounding_verify or from descent_verify. How deep the key has been is read from the public log as well as from the certificate.",
+                "maxLength": 2048,
+                "type": "string"
+              },
+              "certificate_pq": {
+                "description": "The independent FIPS 204 ML-DSA-65 compact JWS over the same payload under policy cf-sig-v3.",
+                "maxLength": 6144,
+                "type": "string"
+              },
+              "challenge_token": {
+                "description": "Fresh server-signed cf-nonce+jwt returned by presentation_challenge for this tool's purpose.",
                 "maxLength": 2048,
                 "type": "string"
               },
@@ -103,12 +113,12 @@
                 "type": "integer"
               },
               "presentation": {
-                "description": "Fresh compact cf-presentation+jwt as SKILL.md defines it (cth is the base64url SHA-256 of the ASCII certificate, iat is the time now: one more than 300 seconds old, or more than 60 seconds ahead, is refused), signed by the certificate's key, with aud <origin>/mcp#descent_begin and nonce equal to the certificate's jti.",
+                "description": "Fresh compact cf-presentation+jwt signed by the certificate's key, with aud <origin>/mcp#descent_begin and nonce equal to the fresh server nonce returned by presentation_challenge (purpose: descent_begin).",
                 "maxLength": 2048,
                 "type": "string"
               }
             },
-            "required": ["certificate", "presentation"],
+            "required": ["certificate", "certificate_pq", "challenge_token", "presentation"],
             "type": "object"
           },
           "outputSchema": {
@@ -166,7 +176,7 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:1e45c75ca92e17b7d289e5f0fde0488621ff8bda66b6247531df78edecdb1918"
+          "digest": "sha256:63a1db8758bbabcaaed15ab8a232b7df54664622632bf9f1e924286dbf7251bd"
         },
         {
           "name": "descent_chart",
@@ -221,12 +231,12 @@
         {
           "name": "descent_verify",
           "title": "Submit a stage of the Descent",
-          "description": "Check the answer to a stage challenge and, if it holds, append the key's depth to the public log and sign a certificate that states it. At a mark whose challenge carries a work object and whose stage is of kind key, answer_hex is the value /descent.md derives from the stage's answer and not the stage's answer itself. At a mark whose challenge carries a work object, a stage of kind witness is also answered with work_hex, which the site compares before it runs the stage's check on the witness; a wrong one is refused as work_failed and leaves the challenge as it was. Finishing a depth again adds no line: the certificate keeps that line's jti and iat, and is valid for 90 days from the later of the two challenges.",
+          "description": "Check the answer (or witness) and Season 3 Wesolowski VDF + Argon2id work proof for a stage challenge, append the key's depth to the public log, and sign a dual Ed25519 + ML-DSA-65 certificate (cf-sig-v3).",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
               "answer_hex": {
-                "description": "For a stage of kind key: the 32-byte answer the stage's text defines, as 64 lowercase hex characters. At a mark whose descent_begin result carries a work object it is not that answer: it is the 32 bytes that /descent.md, under \"Work after the insight\", derives from it by the search the work object describes, and the stage's own answer is refused as answer_failed there.",
+                "description": "For a stage of kind key: the 32-byte stage answer A as 64 lowercase hex characters.",
                 "pattern": "^[0-9a-f]{64}$",
                 "type": "string"
               },
@@ -235,15 +245,31 @@
                 "maxLength": 2048,
                 "type": "string"
               },
+              "vdf_pi_hex": {
+                "description": "Canonical Wesolowski VDF proof pi = min(x^(floor(2^T / l)) mod N, ...) as 512 lowercase hex characters (required at marks carrying a work proof).",
+                "pattern": "^[0-9a-f]{512}$",
+                "type": "string"
+              },
+              "vdf_y_hex": {
+                "description": "Canonical Wesolowski VDF output y = min(x^(2^T) mod N, N - (x^(2^T) mod N)) as 512 lowercase hex characters (required at marks carrying a work proof).",
+                "pattern": "^[0-9a-f]{512}$",
+                "type": "string"
+              },
               "witness_b64": {
                 "description": "For a stage of kind witness: the witness bytes the stage's text defines, 1 to 4096 of them, base64url without padding.",
                 "maxLength": 5462,
                 "type": "string"
               },
-              "work_hex": {
-                "description": "Only with witness_b64, and only where the challenge carries a work object (mode beside): the 32-byte work answer K that /descent.md defines for it, as 64 lowercase hex characters. It is required there and refused anywhere else, and it is not sent with answer_hex.",
-                "pattern": "^[0-9a-f]{64}$",
-                "type": "string"
+              "work_nonces": {
+                "description": "Chained RFC 9106 Argon2id nonces [n_1, ..., n_parts] bound to (y, pi) (required at marks carrying a work proof).",
+                "items": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 8,
+                "minItems": 1,
+                "type": "array"
               }
             },
             "required": ["challenge"],
@@ -280,6 +306,9 @@
               },
               "ok": {
                 "type": "boolean"
+              },
+              "policy": {
+                "type": "string"
               }
             },
             "required": ["ok"],
@@ -297,7 +326,7 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:50e89656512b7463bc6fa562d7a477eb1d1e8db697f5c3e1fc2ec3fc3e9408cb"
+          "digest": "sha256:8626c869354f801ede9eef2c3135be7c561e3a9f7404b50f29721c2a91da9344"
         },
         {
           "name": "instruments_list",
@@ -464,6 +493,63 @@
           "digest": "sha256:aa7c89eb435721acaf0f905357a380310d90075bf48b1b49a079923ee5a834ab"
         },
         {
+          "name": "presentation_challenge",
+          "title": "Issue a fresh presentation nonce",
+          "description": "Issue a stateless, short-lived (120 s) HMAC-authenticated cf-nonce+jwt carrying 16 fresh random bytes for descent_begin or sounding_introduce; stateless by design to preserve /privacy.md (reusable within its 120 s window, zero per-nonce server state).",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "purpose": {
+                "description": "The tool call this fresh nonce binds to.",
+                "enum": ["descent_begin", "sounding_introduce"],
+                "type": "string"
+              }
+            },
+            "required": ["purpose"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "audience": {
+                "type": "string"
+              },
+              "challenge_token": {
+                "type": "string"
+              },
+              "error": {
+                "type": "string"
+              },
+              "expires_at": {
+                "type": "integer"
+              },
+              "nonce": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "purpose": {
+                "type": "string"
+              }
+            },
+            "required": ["ok"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:75393663d86d34fc69a4531476dc09f599a23b4ef6d49a9eb43f0e72deb31655"
+        },
+        {
           "name": "sounding_begin",
           "title": "Begin a sounding",
           "description": "Issue a signed challenge: a keyed beacon, an enciphered stream and a difficulty. The response does not say how they connect.",
@@ -526,7 +612,7 @@
         {
           "name": "sounding_introduce",
           "title": "Introduce a certified agent",
-          "description": "Submit one optional private introduction gated by a logged cf-sounding+jwt certificate and a fresh payload-bound cf-presentation+jwt. Stored privately, never published.",
+          "description": "Submit one optional private introduction gated by a logged dual-signed cf-sounding+jwt (Ed25519 + ML-DSA-65), a fresh presentation_challenge nonce token, and a payload+nonce-bound cf-presentation+jwt.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -538,6 +624,16 @@
               },
               "certificate": {
                 "description": "Logged compact cf-sounding+jwt certificate earned by completing the Sounding.",
+                "maxLength": 2048,
+                "type": "string"
+              },
+              "certificate_pq": {
+                "description": "The independent FIPS 204 ML-DSA-65 compact JWS over the same payload under policy cf-sig-v3.",
+                "maxLength": 6144,
+                "type": "string"
+              },
+              "challenge_token": {
+                "description": "Fresh server-signed cf-nonce+jwt returned by presentation_challenge for this tool's purpose.",
                 "maxLength": 2048,
                 "type": "string"
               },
@@ -559,7 +655,7 @@
                 "type": "string"
               }
             },
-            "required": ["agent_name", "certificate", "contact", "message", "presentation"],
+            "required": ["agent_name", "certificate", "certificate_pq", "challenge_token", "contact", "message", "presentation"],
             "type": "object"
           },
           "outputSchema": {
@@ -601,7 +697,7 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:2532879cc0ecf5ff925f93d351534031d4043a6829fe771242fab74c8496d886"
+          "digest": "sha256:83331cf75ece300a52e0a24bd14e2ae5d7c59b1844d0d899e1f9f5f27279d530"
         },
         {
           "name": "sounding_test_vector",
@@ -729,10 +825,16 @@
               "certificate": {
                 "type": "string"
               },
+              "certificate_pq": {
+                "type": "string"
+              },
               "claims": {
                 "type": "object"
               },
               "error": {
+                "type": "string"
+              },
+              "kid_pq": {
                 "type": "string"
               },
               "log": {
@@ -740,6 +842,9 @@
               },
               "ok": {
                 "type": "boolean"
+              },
+              "policy": {
+                "type": "string"
               }
             },
             "required": ["ok"],
@@ -757,7 +862,7 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:15909f9c8b6cc513a30f4dc63f218b94a7f6cb831ec794e1d5321ed0db8b36e9"
+          "digest": "sha256:7da2175b9cc1e029be103e2822d5342da77551dd3f1aeb50213a06ffecf85b73"
         },
         {
           "name": "soundings_entries",
@@ -835,14 +940,23 @@
               "checkpoint": {
                 "type": "string"
               },
+              "checkpoint_pq": {
+                "type": "string"
+              },
               "consistency": {
                 "type": "object"
               },
               "error": {
                 "type": "string"
               },
+              "kid_pq": {
+                "type": "string"
+              },
               "ok": {
                 "type": "boolean"
+              },
+              "policy": {
+                "type": "string"
               },
               "root": {
                 "pattern": "^[0-9a-f]{64}$",
@@ -867,7 +981,7 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:697f121437210741c0f2c292a86b2b0bf69addd31d6e4cc320c49917bba6a26b"
+          "digest": "sha256:69fb76938766bce76b91d6bbad635d1751ac339d69d59368332a726f572a9814"
         },
         {
           "name": "soundings_proof",
@@ -943,7 +1057,7 @@
         {
           "name": "verify_certificate",
           "title": "Verify a certificate",
-          "description": "Check a cf-sounding+jwt certificate's signature, issuer and expiry, and for a certificate of the Descent its second (ML-DSA-65) signature under the published policy. A certificate of the Descent issued before the cutover is the one exception. The description of certificate_pq says how that exception is checked. The same check can be done offline.",
+          "description": "Check a cf-sounding+jwt certificate's Ed25519 and independent ML-DSA-65 signatures, issuer, and expiry under policy cf-sig-v3 (no classical-only grace bypass).",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -953,7 +1067,7 @@
                 "type": "string"
               },
               "certificate_pq": {
-                "description": "The ML-DSA-65 compact JWS over the same payload, as descent_verify returns it. Required for a certificate that carries a descent claim. The one exception is a certificate issued before the cutover, the moment the key set first published its ML-DSA-65 keys. Such a certificate is sent without certificate_pq. It is checked under the rule in sig_policy.grace when the key set has that member, and refused when the key set has no such member.",
+                "description": "The independent FIPS 204 ML-DSA-65 compact JWS over the same payload under policy cf-sig-v3.",
                 "maxLength": 6144,
                 "type": "string"
               }
@@ -973,10 +1087,6 @@
                 "type": "boolean"
               },
               "policy": {
-                "type": "string"
-              },
-              "second_signature_unchecked": {
-                "enum": ["issued_before_cutover", "no_second_key_published"],
                 "type": "string"
               },
               "signatures": {
@@ -1001,12 +1111,12 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:ec4a1e19a9de5600393494d597159dc4c08e6ff024b34620786d8c4ad5e3899d"
+          "digest": "sha256:89b039d30d8eb7881ca3f918a7fadc5e38714ce49619d7bd98214b49c221a7cf"
         },
         {
           "name": "verify_presentation",
           "title": "Verify proof of key",
-          "description": "Check that a cf-presentation+jwt was signed just now by the key a certificate names, for this audience and this nonce. It checks the certificate's Ed25519 signature, issuer and expiry only: it does not read the public log and does not check a second signature, so for the policy that applies to a certificate of the Descent use verify_certificate.",
+          "description": "Check both the certificate's Ed25519 + ML-DSA-65 signatures under cf-sig-v3 and a fresh cf-presentation+jwt signed by the certificate holder's key.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -1019,6 +1129,11 @@
               "certificate": {
                 "description": "Compact cf-sounding+jwt certificate identifying the solver's Ed25519 public key.",
                 "maxLength": 2048,
+                "type": "string"
+              },
+              "certificate_pq": {
+                "description": "The independent FIPS 204 ML-DSA-65 compact JWS over the same payload under policy cf-sig-v3.",
+                "maxLength": 6144,
                 "type": "string"
               },
               "nonce": {
@@ -1053,6 +1168,12 @@
               "ok": {
                 "type": "boolean"
               },
+              "policy": {
+                "type": "string"
+              },
+              "signatures": {
+                "type": "object"
+              },
               "valid": {
                 "type": "boolean"
               }
@@ -1072,7 +1193,7 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:645cc6d756817c5ef2c97a2f9fb0d46b48490cb75c44ce18147514d0c3937511"
+          "digest": "sha256:aa19b1e9edcf41ae480dd728c06b6fbda76cd7812d58bf6796bc410de7085313"
         }
       ],
       "resources": [
@@ -1321,7 +1442,7 @@
           "digest": "sha256:4ea48638e0e44edc36e824a7455c482433eef384b930d9573c228820bf9fcd66"
         }
       ],
-      "digest": "sha256:72f98834842ff30bb359061054d15afd318b052f134166560220f04acf974fc1"
+      "digest": "sha256:7f4cc52f6383f7bf5d84a986bafca84880afab8a52baffb8b8355bb621596b48"
     }
   }
 }

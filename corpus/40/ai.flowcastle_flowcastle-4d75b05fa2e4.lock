@@ -34,7 +34,7 @@
             "additionalProperties": false,
             "properties": {
               "actions": {
-                "description": "Ordered batch of at least one action, applied in array order. An invalid batch is rejected up front and applies nothing, but execution itself is NOT atomic: if an action fails mid-batch, execution stops there and the actions before it stay applied — re-read state before retrying.",
+                "description": "Ordered batch of at least one action, applied in array order. Validation always runs first and an invalid batch applies nothing. If an action fails mid-batch, execution stops and the server tries to undo the steps already applied: `reverted: true` means nothing from the batch remains (fix the reported error and resend); `reverted: false` on a failure means part of it may still be applied (`errorClass: \"partial_write\"`) — re-read state with get_flow_context before retrying rather than blindly resending the batch.",
                 "items": {
                   "additionalProperties": false,
                   "properties": {
@@ -106,7 +106,7 @@
               }
             ]
           },
-          "digest": "sha256:e72a42a3c07d8d2d33453d9994b43f258732dad95cfcb8e751236ba182da412d"
+          "digest": "sha256:613606336e3fb88e7846a3cb547784d4ae2ecf0941b4f5d06be4aae999596934"
         },
         {
           "name": "create_application",
@@ -1308,6 +1308,45 @@
             ]
           },
           "digest": "sha256:5b60a1f193fd70f2b7aaad2d113b0957e44ab7f50f6772aaa37f778d9b0fa179"
+        },
+        {
+          "name": "get_publish_status",
+          "description": "Where publishing stands, facts only: draft (deployed, undeployed_changes, never_deployed or unknown); the latest release (number, source, time, note); per bot, the release number it runs, deployedAt and its run state; the last publish stopped after the latest release (outcome held, needs_confirmation or confirmed_anyway, code, reason, initiator, time); an AI assistant run that blocks publishing now; and what a publish would be held on now (automatic holds, chats an owner's publish asks about, missing owner values, reads that failed). Read-only; requires view access.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": false,
+            "properties": {
+              "applicationId": {
+                "description": "Application (workspace) id. Optional: an application-scoped key (app_...) defaults to its own application, but a personal key (usr_...) has no default and omitting it fails with MCP_APPLICATION_REQUIRED. Call list_applications to get the id.",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "Get publish status"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "meta": {
+            "securitySchemes": [
+              {
+                "scopes": ["workspace"],
+                "type": "oauth2"
+              }
+            ]
+          },
+          "digest": "sha256:639cf97fb755d2afe1fd853cf963f3ea94a1971da6b0f5ec07f16461220a2ecc"
         },
         {
           "name": "get_pulse_item",
@@ -3029,7 +3068,7 @@
                       "type": "string"
                     },
                     "steps": {
-                      "description": "Ordered steps, alternating an ACTION with an ASSERTION about the reply to the action right before it. When accepted checks are supplied, use {\"do\":\"expect_check\",\"checkId\":\"<accepted id>\"} for their outcomes; the server selects the observation channel. Optional contains:[\"literal journey value\"] strengthens message/notification checks only. An expect_check about someone other than the acting person (an outcome for person \"other\") needs \"other\": \"<as_contact id>\", the id that person has in this scenario (\"$SELF\" is the first person, once another one acts), or \"<numeric chat id>\" of the channel or group the bot posts to — the same value the scenario seeded into the bot's chat-id variable, with no as_contact for a chat; e.g. {\"do\":\"start\",\"command\":\"/start\"}, {\"do\":\"tap\",\"button\":\"Apply\"}, {\"do\":\"as_contact\",\"id\":\"admin\"}, {\"do\":\"tap\",\"button\":\"Approve\"}, {\"do\":\"expect_check\",\"checkId\":\"c2\",\"other\":\"$SELF\"}. Each step is one object keyed by `do`: {\"do\":\"start\",\"command\":\"/start\"}, {\"do\":\"send\",\"text\":\"...\"}, {\"do\":\"send\",\"text\":\"...\",\"aiChooses\":\"<exit name>\"} (the AI assistant block answering this message takes that exit: an intent or tool name as the block lists it, or \"no_match\" / \"frustration\" — no AI runs in tests, so without aiChooses the block only chats and no branch behind an exit runs), {\"do\":\"send_media\",\"kind\":\"photo\"|\"video\"|\"audio\"|\"document\",\"caption\":\"...\"}, {\"do\":\"tap\",\"button\":\"<substring of the label>\"}, {\"do\":\"pay\"}, {\"do\":\"abandon_payment\",\"text\":\"...\"}, {\"do\":\"resume_delays\"}, {\"do\":\"simulate_event\",\"event\":\"member_join\"|\"join_request\"}, {\"do\":\"expect\",\"anyOf\":[\"verbatim fragment the bot really sends\"],\"not\":[\"text that must NOT appear\"]} (expect needs anyOf: a list of at least one verbatim fragment of what the bot sends after the action right before it; not (texts that must NOT appear) is optional and is checked only beside anyOf, because an expect with only not passes when the bot says nothing; a text in anyOf or not that the bot cannot send is removed: a {{…}} template, an internal id (no spaces, joined by _ . : or -), and, when the bot's texts are known, a button label in anyOf or words it never writes; a removed text makes the scenario an invalid test), {\"do\":\"expect_var\",\"name\":\"<variable handle>\",\"contains\":\"...\",\"changed\":true}, {\"do\":\"seed_var\",\"name\":\"...\",\"value\":\"...\"} (seed_var value \"$SELF\" becomes the default person's id and \"$PERSON:<id>\" another declared person's id, for a gate that compares the user id with a stored owner-id variable; both work in every field, a /start command or a message included; a workspace-owner or tag gate is opened with assume.actors, never with seed_var), {\"do\":\"as_contact\",\"id\":\"user_b\"} (every later step acts as a SECOND person — for anything two people do together: one builds or sends, the other sees it; after the switch that person sees what the bot sent them earlier and can tap its buttons, and cannot tap a button on another person's screen), {\"do\":\"expect_peer_message\",\"to\":\"user_b\",\"contains\":\"...\",\"mediaType\":\"IMAGE\"} (mediaType is optional; assert proof photos/files on the same peer message), {\"do\":\"expect_http_request\",\"urlContains\":\"/orders\",\"method\":\"POST\",\"bodyContains\":\"orderId\",\"count\":1} (assert the outgoing request; method, bodyContains and count are optional). A scenario with no expect / expect_var / expect_peer_message step asserts nothing. At most 15 steps; malformed or truncated steps make the scenario an invalid test, never a pass.",
+                      "description": "Ordered steps, alternating an ACTION with an ASSERTION about the reply to the action right before it. When accepted checks are supplied, use {\"do\":\"expect_check\",\"checkId\":\"<accepted id>\"} for their outcomes; the server selects the observation channel. Optional contains:[\"literal journey value\"] strengthens message/notification checks only. An expect_check about someone other than the acting person (an outcome for person \"other\") needs \"other\": \"<as_contact id>\", the id that person has in this scenario (\"$SELF\" is the first person, once another one acts), or \"<numeric chat id>\" of the channel or group the bot posts to — the same value the scenario seeded into the bot's chat-id variable, with no as_contact for a chat; e.g. {\"do\":\"start\",\"command\":\"/start\"}, {\"do\":\"tap\",\"button\":\"Apply\"}, {\"do\":\"as_contact\",\"id\":\"admin\"}, {\"do\":\"tap\",\"button\":\"Approve\"}, {\"do\":\"expect_check\",\"checkId\":\"c2\",\"other\":\"$SELF\"}. Each step is one object keyed by `do`: {\"do\":\"start\",\"command\":\"/start\"}, {\"do\":\"send\",\"text\":\"...\"}, {\"do\":\"send\",\"text\":\"...\",\"aiChooses\":\"<exit name>\"} (the AI assistant block answering this message takes that exit: an intent or tool name as the block lists it, or \"no_match\" / \"frustration\" — no AI runs in tests, so without aiChooses the block only chats and no branch behind an exit runs), {\"do\":\"send_media\",\"kind\":\"photo\"|\"video\"|\"audio\"|\"document\",\"caption\":\"...\"}, {\"do\":\"tap\",\"button\":\"<substring of the label>\"}, {\"do\":\"pay\"}, {\"do\":\"abandon_payment\",\"text\":\"...\"}, {\"do\":\"resume_delays\"}, {\"do\":\"simulate_event\",\"event\":\"member_join\"|\"join_request\"}, {\"do\":\"expect\",\"anyOf\":[\"verbatim fragment the bot really sends\"],\"not\":[\"text that must NOT appear\"]} (expect needs anyOf: a list of at least one verbatim fragment of what the bot sends after the action right before it; not (texts that must NOT appear) is optional and is checked only beside anyOf, because an expect with only not passes when the bot says nothing; a text in anyOf or not that the bot cannot send is removed: a {{…}} template, an internal id (no spaces, joined by _ . : or -), and, when the bot's texts are known, a button label in anyOf or words it never writes; a removed text makes the scenario an invalid test), {\"do\":\"expect_var\",\"name\":\"<variable handle>\",\"contains\":\"...\",\"changed\":true}, {\"do\":\"seed_var\",\"name\":\"...\",\"value\":\"...\"} (seed_var value \"$SELF\" becomes the default person's id and \"$PERSON:<id>\" another declared person's id, for a gate that compares the user id with a stored owner-id variable; both work in every field, a /start command or a message included; a workspace-owner or tag gate is opened with assume.actors, never with seed_var), {\"do\":\"as_contact\",\"id\":\"user_b\"} (every later step acts as a SECOND person — for anything two people do together: one builds or sends, the other sees it; after the switch that person sees what the bot sent them earlier and can tap its buttons, and cannot tap a button on another person's screen), {\"do\":\"expect_peer_message\",\"to\":\"user_b\",\"contains\":\"...\",\"mediaType\":\"IMAGE\"} (mediaType is optional; assert proof photos/files on the same peer message), {\"do\":\"expect_http_request\",\"urlContains\":\"/orders\",\"method\":\"POST\",\"bodyContains\":\"orderId\",\"count\":1} (assert the outgoing request; method, bodyContains and count are optional). A scenario with no expect / expect_var / expect_peer_message / expect_http_request / expect_check step asserts nothing. At most 15 steps; malformed or truncated steps make the scenario an invalid test, never a pass.",
                       "items": {
                         "additionalProperties": {},
                         "type": "object"
@@ -3076,7 +3115,7 @@
               }
             ]
           },
-          "digest": "sha256:b61e6c8a18c88381ac2b73f24bddde46b0ab9113535c37de175ec528f7716af0"
+          "digest": "sha256:4652b814fdb4b63a4991fa4d6209235be4c4912727977275bea93efbe08d858b"
         },
         {
           "name": "save_tribute_product",
@@ -4037,7 +4076,7 @@
             "additionalProperties": false,
             "properties": {
               "actions": {
-                "description": "Ordered batch of at least one action, applied in array order. An invalid batch is rejected up front and applies nothing, but execution itself is NOT atomic: if an action fails mid-batch, execution stops there and the actions before it stay applied — re-read state before retrying.",
+                "description": "Ordered batch of at least one action, applied in array order. Validation always runs first and an invalid batch applies nothing. If an action fails mid-batch, execution stops and the server tries to undo the steps already applied: `reverted: true` means nothing from the batch remains (fix the reported error and resend); `reverted: false` on a failure means part of it may still be applied (`errorClass: \"partial_write\"`) — re-read state with get_flow_context before retrying rather than blindly resending the batch.",
                 "items": {
                   "additionalProperties": false,
                   "properties": {
@@ -4108,10 +4147,10 @@
               }
             ]
           },
-          "digest": "sha256:2b2ef5c9681ee26989526579ed176f2849087578d75b282221a3063dc033b564"
+          "digest": "sha256:7b80fd790d09be9e5742ea533250b87ee97d3a593f11cbf279a623bbbb5e0c7f"
         }
       ],
-      "digest": "sha256:d9b7074805728bf3ecbef18b44e97e8cbf38ce4ae6d85d5fd0284a3ae8a5e4a1"
+      "digest": "sha256:be86038ae931ecd9a1e3ef7e8ec4ea9796e2fda5886da6c074552f1e2092c65c"
     }
   }
 }
