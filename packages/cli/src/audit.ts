@@ -7,7 +7,7 @@ import { diffLockfiles } from "./diff";
 import type { Change } from "./diff/types";
 import { buildLockedServer, lockTransport } from "./lock/build";
 import { launchOf } from "./lock/launch";
-import { carriedForward, fileArtifact, floatingRequest, launchPinned, referenceOf, resolveArtifact, resolverRegistry } from "./lock/provenance";
+import { carriedForward, fileArtifact, floatingRequest, launchedTransport, launchPinned, referenceOf, resolveArtifact, resolverRegistry } from "./lock/provenance";
 import { fetchedElsewhere, installedCopy, machineSettings } from "./lock/source";
 import type { Lockfile, LockedLaunch, LockedMcpServer, LockedPlugin, LockedProvenance, LockedStdioTransport, LockedSubject, LockedUnaudited, LockPolicy } from "./lock/types";
 import type { ConfiguredServer } from "./config/types";
@@ -237,7 +237,9 @@ function previousServer(options: CaptureOptions, name: string): LockedMcpServer 
  */
 async function provenanceOf(server: ConfiguredServer, options: CaptureOptions): Promise<Omit<Established, "launch">> {
   if (server.transport.type !== "stdio") return { unverified: false, reasons: [] };
-  const reference = referenceOf(server.transport, options.projectRoot);
+  // Through any `cmd /c`, as every reader of the launcher below takes it.
+  const launched = launchedTransport(server.transport);
+  const reference = referenceOf(launched, options.projectRoot);
   if (!reference) return { unverified: false, reasons: [] };
   const previous = previousServer(options, server.name)?.provenance;
 
@@ -250,7 +252,7 @@ async function provenanceOf(server: ConfiguredServer, options: CaptureOptions): 
    * a substituted package from a failing `server.artifact.substituted` into "could not
    * establish" and an exit 0, and the author of the pull request chose which.
    */
-  const elsewhere = fetchedElsewhere(server.transport, reference, { projectRoot: options.projectRoot });
+  const elsewhere = fetchedElsewhere(launched, reference, { projectRoot: options.projectRoot });
   if (elsewhere) return { unverified: true, reasons: [elsewhere], ...(previous ? { displaced: { previous, why: elsewhere } } : {}) };
 
   if (options.provenance === false) {
@@ -292,11 +294,12 @@ async function provenanceOf(server: ConfiguredServer, options: CaptureOptions): 
 async function establish(server: ConfiguredServer, options: CaptureOptions): Promise<Established> {
   const artifact = await provenanceOf(server, options);
   if (server.transport.type !== "stdio") return artifact;
-  const reference = referenceOf(server.transport, options.projectRoot);
+  const launched = launchedTransport(server.transport);
+  const reference = referenceOf(launched, options.projectRoot);
   const pinned = options.keepBytePins ? previousServer(options, server.name)?.launch : undefined;
-  const { launch, gaps } = await launchOf(server.transport, options.projectRoot, reference, pinned);
+  const { launch, gaps } = await launchOf(launched, options.projectRoot, reference, pinned);
   // The user's own launcher config: reported, never displacement; see `machineSettings`.
-  const machine = reference ? machineSettings(server.transport, reference, { projectRoot: options.projectRoot }) : undefined;
+  const machine = reference ? machineSettings(launched, reference, { projectRoot: options.projectRoot }) : undefined;
   const more = [...gaps, ...(machine ? [machine] : [])];
   return { ...artifact, launch, unverified: artifact.unverified || more.length > 0, reasons: [...artifact.reasons, ...more] };
 }
@@ -310,9 +313,10 @@ async function establish(server: ConfiguredServer, options: CaptureOptions): Pro
  */
 function floatingOf(server: ConfiguredServer, provenance: LockedProvenance | undefined, projectRoot: string): FloatingServer | undefined {
   if (server.transport.type !== "stdio") return undefined;
-  const reference = referenceOf(server.transport, projectRoot);
+  const launched = launchedTransport(server.transport);
+  const reference = referenceOf(launched, projectRoot);
   if (!reference) return undefined;
-  if (reference.ecosystem === "npm" && installedCopy(server.transport, reference, { projectRoot })) return undefined;
+  if (reference.ecosystem === "npm" && installedCopy(launched, reference, { projectRoot })) return undefined;
   const floating = floatingRequest(reference, provenance);
   return floating ? { server: server.name, ...floating } : undefined;
 }
@@ -336,9 +340,10 @@ function floatingOf(server: ConfiguredServer, provenance: LockedProvenance | und
 function floatingDependenciesOf(server: ConfiguredServer, established: Established, projectRoot: string): FloatingDependencies | undefined {
   const { provenance, floatingDependencies: count } = established;
   if (server.transport.type !== "stdio" || count === undefined || count === 0) return undefined;
-  const reference = referenceOf(server.transport, projectRoot);
+  const launched = launchedTransport(server.transport);
+  const reference = referenceOf(launched, projectRoot);
   if (!reference || (reference.ecosystem !== "npm" && reference.ecosystem !== "pypi") || floatingRequest(reference, provenance)) return undefined;
-  if (reference.ecosystem === "npm" && installedCopy(server.transport, reference, { projectRoot })) return undefined;
+  if (reference.ecosystem === "npm" && installedCopy(launched, reference, { projectRoot })) return undefined;
   if (provenance?.ecosystem !== reference.ecosystem || provenance.name !== reference.name || provenance.version === undefined) return undefined;
   return { server: server.name, ecosystem: reference.ecosystem, name: provenance.name, version: provenance.version, dependencies: count };
 }
@@ -375,7 +380,7 @@ export async function unpinnedLaunch(server: ConfiguredServer, read: Read, lock:
    * changes what starts without changing the command.
    */
   if (pinned.ecosystem === "file") {
-    const reference = referenceOf(server.transport, projectRoot);
+    const reference = referenceOf(launchedTransport(server.transport), projectRoot);
     const file = reference?.ecosystem === "file" ? await fileArtifact(reference, pinned.integrity) : undefined;
     return file !== undefined && !("problem" in file) && sameArtifact(pinned, file) ? undefined : "the file it runs differs from the one mcp.lock pins";
   }
