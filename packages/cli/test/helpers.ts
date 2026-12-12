@@ -2,6 +2,7 @@
  * Test builders. These go through the real `buildLockedServer` rather than hand-writing locked
  * entries, so a test cannot pass against a digest the product would never produce.
  */
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Prompt, Resource, ResourceTemplateType as ResourceTemplate, Tool } from "@modelcontextprotocol/client";
 import type { ConfiguredServer, ConfiguredTransport } from "../src/config/types";
 import { buildLockedServer } from "../src/lock/build";
@@ -65,4 +66,17 @@ export const PROMPT: Prompt = { name: "summarize", description: "Summarize a fil
 export function serverIn(lock: Pick<Lockfile, "subjects">, name: string): LockedMcpServer | undefined {
   const subject = Object.hasOwn(lock.subjects, name) ? lock.subjects[name] : undefined;
   return subject?.kind === "mcp-server" ? subject : undefined;
+}
+
+/**
+ * A fake control plane's answer to `GET /api/v1/ingest/settings`, as a control plane from before
+ * known advisories answers it: not found, so `push` looks nothing up and sends nothing about them.
+ * True when this was that request and it has been answered. Called first by every fake control
+ * plane that answers every other request as an ingest would; `push-advisories.test.ts` answers it.
+ */
+export function settingsNotFound(request: IncomingMessage, response: ServerResponse): boolean {
+  if (request.method !== "GET" || !(request.url ?? "").startsWith("/api/v1/ingest/settings")) return false;
+  request.resume();
+  response.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+  return true;
 }

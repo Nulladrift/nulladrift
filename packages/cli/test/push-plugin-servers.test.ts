@@ -21,6 +21,7 @@ import type { CommonOptions } from "../src/commands/options";
 import { runPush } from "../src/commands/push";
 import { EXIT_CLEAN, EXIT_INCOMPLETE } from "../src/lib/exit";
 import { catalogue, fileUrl, repository, settings } from "./plugin-fixtures";
+import { settingsNotFound } from "./helpers";
 
 const WIRE = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
 const TIMEOUT = 60_000;
@@ -108,6 +109,7 @@ beforeAll(async () => {
   mcpOrigin = `http://127.0.0.1:${(mcp.address() as AddressInfo).port}`;
 
   plane = createServer((request, response) => {
+    if (settingsNotFound(request, response)) return;
     let body = "";
     request.on("data", (chunk) => (body += chunk));
     request.on("end", () => {
