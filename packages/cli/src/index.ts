@@ -57,8 +57,9 @@ ${bold("Options")}
   --allow-unreachable    a server or plugin that could not be audited warns instead of failing
   --allow-partial        a server whose tool list could not be read in full warns instead of failing
   --no-provenance        do not look up what each stdio server runs (air-gapped runs)
-  --no-advisories        check, review: do not look up known advisories for the pinned npm and PyPI
-                         releases on osv.dev (or NULLADRIFT_ADVISORIES=off, or policy.advisories.lookup)
+  --no-advisories        check, review, push: do not look up known advisories for the pinned npm and
+                         PyPI releases on osv.dev (or NULLADRIFT_ADVISORIES=off, or policy.advisories.lookup;
+                         push looks them up only when the control plane's policy does)
   --user-configs         also pin servers from your own configs (~/.claude.json, Claude Desktop, ...)
   --no-sandbox           init, review: start no plugin's own server in a Docker sandbox to read its tools
   --start-servers        init, review: start the servers mcp.lock does not pin as they start now without asking,

@@ -27,6 +27,7 @@ import { renderMarkdownReport } from "../src/report/markdown";
 import { readCheckReport } from "../src/report/read";
 import { renderSarifReport } from "../src/report/sarif";
 import type { AuditReport, FloatingDependencies } from "../src/report/types";
+import { settingsNotFound } from "./helpers";
 
 const FILESYSTEM = "@modelcontextprotocol/server-filesystem";
 const DIGEST = `sha256:${"d".repeat(64)}`;
@@ -252,6 +253,7 @@ describe("init, check and push", () => {
 
   beforeAll(async () => {
     controlPlane = createServer((request, response) => {
+      if (settingsNotFound(request, response)) return;
       request.resume();
       request.on("end", () =>
         response.writeHead(201, { "content-type": "application/json" }).end(

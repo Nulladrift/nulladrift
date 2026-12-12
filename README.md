@@ -1159,6 +1159,15 @@ commands found on `PATH` have no npm or PyPI release; `check` lists them as not 
 **`review`** asks only about the servers it shows, and puts under each the advisories for the
 release that would be accepted, or that none is known, with whether `check` will fail on it.
 
+**`push`** reads no lock, so `policy.advisories` does not reach it: whether a project that pushes
+looks them up is the organization's choice, under **Known advisories** in its policy on the control
+plane, on unless turned off there. `push` asks before it looks anything up, and looks up nothing for
+a control plane that does not answer (one older than 0.15.0) or does not say yes. It sends what it
+found with the reading, and lists it in the job log as `check` does; `--no-advisories` and
+`NULLADRIFT_ADVISORIES=off` turn it off for one run. The control plane shows them on the server's
+page, where it is approved. They do not change its verdict. See
+[The hosted control plane](#the-hosted-control-plane).
+
 **Where it shows.** The readable report, on a clean run too. `--json` as `advisories` (`status`,
 `reason`, `lookedUp`, `failOn`, `found` and `notLookedUp`), with `summary.advisories` and
 `summary.advisoriesFailing`. SARIF as `server.artifact.advisory`, a warning, or an error when
@@ -1646,6 +1655,16 @@ the rest in `unreachablePluginServers` with why, which the control plane counts 
 None ever goes in `servers`. The three lists need control plane 0.10.0 or later: an older one drops
 them unread, and `push` exits 2 rather than pass an audit nobody recorded.
 
+**Known advisories.** While it reads the servers, `push` asks the control plane whether the
+organization looks up known advisories (`GET /api/v1/ingest/settings`, control plane 0.15.0 or
+later). Only when it says so does `push` look up each npm or PyPI release on OSV.dev, by the rules
+`check` uses ([Known advisories for the pinned release](#known-advisories-for-the-pinned-release)),
+and send `advisories` with the reading: for each server, the release looked up or why none was, and
+each advisory found by its id, aliases, rating, summary and fixed release. No link is sent: the
+control plane builds each from the id. A control plane that does not answer is asked nothing more and
+sent nothing; one that answers with an error is not taken for a yes, and the reading says the lookup
+was not done. A lookup that fails is sent as not checked and never changes the exit code.
+
 ### Proving which build sent a reading
 
 A reading names its own ref and commit, so the collector token alone lets whoever holds it report
@@ -1849,7 +1868,7 @@ where a flag does the same job the flag wins.
 | `NULLADRIFT_GITHUB_TOKEN` | `comment`, `check --comment`, `issue` | A GitHub token for pull request comments and the drift issue from a CI other than GitHub Actions (CircleCI, Buildkite, Jenkins, Azure Pipelines on a GitHub repository). For `issue`, use a personal access token: it can say which account it is, which `issue` needs to find the issue it opened. `NULLADRIFT_GITHUB_API_URL` for GitHub Enterprise Server. |
 | `GITHUB_TOKEN` or `GH_TOKEN`, `GITLAB_TOKEN` | `init`, `check`, `review`, `push`, `login` | Fetch a plugin from a private repository on github.com (`GITHUB_TOKEN`, else `GH_TOKEN`) or gitlab.com (`GITLAB_TOKEN`). Sent only to that host, and never written to the lock. Your own git credential helpers and SSH keys work as well. |
 | `NULLADRIFT_PYPI_URL` | `init`, `check` | The PyPI JSON API used to record what a Python server runs. Defaults to `https://pypi.org/pypi`; point it at a mirror or an internal proxy. |
-| `NULLADRIFT_ADVISORIES` | `check`, `review` | `off` (or `0`, `false`, `no`) turns off the lookup of known advisories on OSV.dev, as `--no-advisories` does. Any other value leaves it on. |
+| `NULLADRIFT_ADVISORIES` | `check`, `review`, `push` | `off` (or `0`, `false`, `no`) turns off the lookup of known advisories on OSV.dev, as `--no-advisories` does. Any other value leaves it on; `push` still looks them up only when the control plane's policy does. |
 | `NULLADRIFT_DOCS_URL` | `check --sarif` | Where each finding's "learn more" link points. Unset in this build, so SARIF findings carry no link rather than one that 404s. |
 | `NULLADRIFT_TELEMETRY_ENDPOINT` | `telemetry` | Where opt-in drift counts are sent. No collector is configured in this build; see above. |
 | `NO_COLOR` | all | Set to anything to turn colour off. Colour is also off when the output is not a terminal, or `TERM=dumb`. |

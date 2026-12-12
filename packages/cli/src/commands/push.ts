@@ -7,16 +7,18 @@
  * cannot widen what its own build is allowed to do.
  */
 import { createHash } from "node:crypto";
-import { redactIssuerFormats } from "@nulladrift/core";
+import { redactIssuerFormats, severityRank } from "@nulladrift/core";
 import { z } from "zod";
+import { adviseOn, advisoriesOffByEnv, releasesToLookUp, type ServerRelease } from "../advisories";
 import { captureAll, type CaptureResult, type PluginPins } from "../audit";
+import { ADVISORY_ATTRIBUTION, advisoriesByServer, advisoryLine } from "../report/advisories";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, green, red, visibleControls, yellow } from "../lib/ui";
 import { describeRefusal } from "../report/push-error";
 import { floatingDependenciesNotes, floatingNotes } from "../report/floating";
 import { redactedNotes } from "../report/redacted";
 import { isPluginName, isPluginServerName } from "../report/subjects";
-import { AUDIT_FAILURE_LABEL, type Unreachable } from "../report/types";
+import { AUDIT_FAILURE_LABEL, type AdvisoryCheck, type Unreachable } from "../report/types";
 import { acquireBuildToken, acquireReadingToken, BUILD_TOKEN_HEADER, READING_TOKEN_HEADER, readingAudience, readingAudienceBase } from "../lib/build-token";
 import { VERSION } from "../lib/version";
 import { readingOrigin } from "../lib/origin";
@@ -96,6 +98,105 @@ const pinsAnswer = z.object({
     }),
   ),
 });
+
+/*
+ * Whether the organization looks up known advisories, from the control plane (`GET
+ * /api/v1/ingest/settings`, control plane 0.15.0 and later). `push` reads no lock, so the lock's
+ * `policy.advisories.lookup` cannot reach it: for a project that pushes, that choice is the
+ * organization's, in its policy (DESIGN-PINNED-ADVISORIES.md, "push and the app"). Nothing is
+ * looked up until the control plane says yes, so a control plane that would drop the advisories
+ * unread is never the reason a package name reaches osv.dev.
+ */
+const settingsAnswer = z.object({ advisories: z.object({ lookup: z.boolean() }) });
+
+/** Whether to look advisories up on this push, and if not, what the reading says about it. */
+type AdvisoryPlan =
+  | { lookUp: true }
+  /** Not looked up, and sent that way, with why. */
+  | { lookUp: false; status: "off" | "not-checked"; reason: string }
+  /** Not looked up, and nothing sent: the control plane does not record advisories. */
+  | { lookUp: false; status?: undefined };
+
+/** The control plane's answer, or why there is none. Never throws, and never quotes the request. */
+async function askAdvisoryPlan(apiUrl: string, token: string, timeoutMs: number): Promise<AdvisoryPlan> {
+  const unknown = (why: string): AdvisoryPlan => ({ lookUp: false, status: "not-checked", reason: `the control plane did not say whether this organization looks them up: ${why}` });
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl}/api/v1/ingest/settings`, {
+      headers: { authorization: `Bearer ${token}` },
+      // A redirect would carry the token wherever it points, as for the reading.
+      redirect: "error",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    // The error's code, not its message: nothing of the request, the token included, goes to the log.
+    const code = (error as { cause?: { code?: unknown } }).cause?.code;
+    return unknown(typeof code === "string" ? `it could not be reached (${code})` : (error as Error).name === "TimeoutError" ? "it did not answer in time" : "it could not be reached");
+  }
+  // A control plane from before advisories: it would drop them unread, so none are looked up for it.
+  if (response.status === 404) return { lookUp: false };
+  if (!response.ok) return unknown(`it answered ${response.status}`);
+  const parsed = settingsAnswer.safeParse(await response.json().catch(() => undefined));
+  if (!parsed.success) return unknown("its answer did not hold a setting for them");
+  return parsed.data.advisories.lookup ? { lookUp: true } : { lookUp: false, status: "off", reason: "turned off by the organization's policy on the control plane" };
+}
+
+/*
+ * The control plane's limits on the advisories a reading carries, from its ingest schema. Past them
+ * the control plane drops the advisories and keeps the reading, so they are kept to here.
+ */
+const MAX_ADVISORIES = 2_000;
+const MAX_ADVISORY_SERVERS = 1_000;
+/** A plugin's server is named with up to 500 characters (`MAX_PLUGIN_SERVER_KEY`). */
+const MAX_ADVISORY_SERVER = 500;
+
+/**
+ * The lookup as a reading carries it: for each server, the release looked up, or why none was; and
+ * what was found. No links: the control plane builds each from the id, which it checks, so no link
+ * in a page is one a reading wrote. Nothing the lock's policy decides (`failOn`, `ignore`): `push`
+ * reads no lock, and the verdict is the control plane's.
+ */
+function sentAdvisories(check: AdvisoryCheck, releases: ServerRelease[]): { body: Record<string, unknown>; cut: number } {
+  const named = (entry: { server: string }) => entry.server.length > 0 && entry.server.length <= MAX_ADVISORY_SERVER;
+  // Worst first when there are more than fit, so what is cut is the least of them.
+  const found = check.found.filter(named);
+  const kept = found.length <= MAX_ADVISORIES ? found : [...found].sort((a, b) => severityRank(a.severity) - severityRank(b.severity)).slice(0, MAX_ADVISORIES);
+  return {
+    cut: found.length - kept.length,
+    body: {
+      status: check.status,
+      ...(check.reason !== undefined ? { reason: sentReason(check.reason) } : {}),
+      source: check.source,
+      releases: releases
+        .filter(named)
+        .slice(0, MAX_ADVISORY_SERVERS)
+        .map(({ server, ecosystem, name, version }) => ({ server, ecosystem, name, version })),
+      found: kept.map(({ server, id, aliases, severity, summary, fixed }) => ({
+        server,
+        id,
+        aliases,
+        severity,
+        ...(summary !== undefined ? { summary } : {}),
+        ...(fixed !== undefined ? { fixed } : {}),
+      })),
+      notLookedUp: check.notLookedUp.filter(named).slice(0, MAX_ADVISORY_SERVERS),
+    },
+  };
+}
+
+/** The advisories found, said here as `check` lists them. They are OSV's text, so escaped. */
+function advisoryNotes(check: AdvisoryCheck | undefined): string[] {
+  if (check?.status === "not-checked") return [`${yellow("advisories not checked:")} ${visibleControls(check.reason ?? "the lookup did not finish")}`];
+  if (check?.status !== "checked" || check.found.length === 0) return [];
+  const lines: string[] = [];
+  for (const group of advisoriesByServer(check.found)) {
+    const count = group.advisories.length;
+    lines.push(`${yellow("note:")} ${visibleControls(group.server)} runs ${visibleControls(group.release)}, which has ${count} known ${count === 1 ? "advisory" : "advisories"}:`);
+    for (const advisory of group.advisories) lines.push(`  ${visibleControls(advisoryLine(advisory))}`);
+  }
+  lines.push(dim(`  The control plane shows them where the server is approved; they do not change its verdict. ${ADVISORY_ATTRIBUTION}`));
+  return lines;
+}
 
 /** Why a plugin has no pin to start against, in the words the reading and the job log carry. */
 const HELD: Record<"unknown" | "pending" | "denied", string> = {
@@ -326,6 +427,14 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    * only means no plugin's server starts.
    */
   const asked = readingOrigin(options.projectRoot, { project: options.project, ref: options.ref, commit: options.commit });
+  /*
+   * Whether to look up known advisories: never when this run turns it off, and otherwise only when
+   * the control plane says the organization does. Asked while the servers are read, which takes
+   * longer; the answer is waited for only once they have been.
+   */
+  const offHere = options.advisories === false ? "turned off by --no-advisories" : advisoriesOffByEnv() ? "turned off by NULLADRIFT_ADVISORIES" : undefined;
+  const advisoryPlan: Promise<AdvisoryPlan> =
+    offHere !== undefined ? Promise.resolve({ lookUp: false, status: "off", reason: offHere }) : askAdvisoryPlan(apiUrl, token, options.timeoutMs);
   const pinNotes: string[] = [];
   const result = await captureAll({
     projectRoot: options.projectRoot,
@@ -359,6 +468,26 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
   for (const note of floatingDependenciesNotes(result.floatingDependencies)) process.stderr.write(`${yellow("note:")} ${note}\n`);
   // A plugin named with a source its client does not install: nothing pinned, nothing sent, and said, as `check` says it.
   for (const note of result.pluginNotes) process.stderr.write(`${yellow("note:")} ${visibleControls(note)}\n`);
+
+  /*
+   * Known advisories for the npm and PyPI releases this run read from their public registries, by
+   * the rule `check` looks them up by (`advisories/index.ts`). Information, as the floating notes
+   * are: a lookup that fails is said and sent as not checked, and never changes the exit code.
+   */
+  const plan = await advisoryPlan;
+  let advisories: AdvisoryCheck | undefined;
+  let lookedUp: ServerRelease[] = [];
+  if (plan.lookUp) {
+    advisories = await adviseOn(result, { timeoutMs: options.timeoutMs, ...(options.advisoryFetch ? { fetch: options.advisoryFetch } : {}) });
+    if (advisories.status === "checked") lookedUp = releasesToLookUp(result).releases;
+  } else if (plan.status !== undefined) {
+    advisories = { status: plan.status, reason: plan.reason, source: "osv.dev", lookedUp: 0, found: [], notLookedUp: [] };
+  }
+  const sentAdvisoryCheck = advisories === undefined ? undefined : sentAdvisories(advisories, lookedUp);
+  for (const line of advisoryNotes(advisories)) process.stderr.write(`${line}\n`);
+  if (sentAdvisoryCheck !== undefined && sentAdvisoryCheck.cut > 0) {
+    process.stderr.write(`${yellow("note:")} ${sentAdvisoryCheck.cut} of the advisories found were left out of the reading: a control plane accepts at most ${MAX_ADVISORIES}, and the worst were kept.\n`);
+  }
 
   /*
    * Nothing to send, caught here rather than by the control plane.
@@ -575,6 +704,12 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     pluginServers,
     unreachablePluginServers,
     pluginCodeServers,
+    /*
+     * To a control plane that said whether to look them up, and whenever this run turned the lookup
+     * off, which one that predates advisories drops unread. Otherwise such a control plane is asked
+     * nothing about them and sent nothing.
+     */
+    ...(sentAdvisoryCheck !== undefined ? { advisories: sentAdvisoryCheck.body } : {}),
   };
 
   /*
