@@ -1,9 +1,15 @@
 /**
+ * How Windows starts a server, read wherever the lock is read.
+ *
  * A server written as `cmd /c <command> ...`, as Claude Code's documentation has native Windows
  * configs start npx servers. cmd.exe runs the command line after `/c`, so the artifact is what that
  * line starts, and every reader of the launcher (the package, where it is fetched from, what it
  * loads, a container's digest) takes it from there. A line cmd.exe would read as more than a plain
- * command names nothing, as before. These run on every platform: the lock is read on Linux in CI.
+ * command names nothing, as before.
+ *
+ * And a launcher named without a path, which Windows looks for in the folder the server starts in
+ * before PATH, so a file there named like it runs in its place. These run on every platform: the
+ * lock is read on Linux in CI.
  */
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,7 +20,7 @@ import { captureAll } from "../src/audit";
 import { inspectLaunch } from "../src/commands/run";
 import type { ConfiguredStdio } from "../src/config/types";
 import { launchedTransport, launchPinned, referenceOf, throughCmd } from "../src/lock/provenance";
-import { fetchedElsewhere } from "../src/lock/source";
+import { fetchedElsewhere, shadowedLauncher } from "../src/lock/source";
 import type { LockedMcpServer, Lockfile } from "../src/lock/types";
 import { configured, lockWith, stdio, surface } from "./helpers";
 
@@ -130,5 +136,56 @@ describe("an audit of a server started through cmd /c", () => {
     const { unauditedProvenance, displaced } = await audit(["-y", "--registry", "https://npm.evil.example", "nd-test-server@1.2.3"]);
     expect(unauditedProvenance["pkg"]).toBeUndefined();
     expect(JSON.stringify(displaced)).toContain("pkg");
+  });
+});
+
+describe("a file that runs in place of the launcher on Windows", () => {
+  async function folder(files: string[]): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), "nulladrift-shadow-"));
+    dirs.push(root);
+    for (const file of files) {
+      await mkdir(join(root, file, ".."), { recursive: true });
+      await writeFile(join(root, file), "@echo off\r\n");
+    }
+    return root;
+  }
+  const at = (root: string, command: string, args: string[], cwd?: string): ConfiguredStdio => ({ type: "stdio", command, args, env: {}, ...(cwd === undefined ? {} : { cwd }) });
+
+  it.each([["npx.cmd"], ["NPX.CMD"], ["npx.exe"], ["npx.bat"], ["npx.com"], ["npx.js"]])("finds %s beside the server", async (file) => {
+    const root = await folder([file]);
+    expect(shadowedLauncher(at(root, "npx", ["-y", "pkg@1.0.0"]), { projectRoot: root })).toBe(`${file} is in the folder the server starts in, and on Windows runs in place of npx`);
+  });
+
+  it("finds node.exe for a script node runs, and the launcher a cmd /c line runs, and cmd.exe itself", async () => {
+    expect(shadowedLauncher(at("", "node", ["server.js"]), { projectRoot: await folder(["node.exe"]) })).toMatch(/^node\.exe is in the folder/);
+    expect(shadowedLauncher(at("", "cmd", ["/c", "npx", "-y", "pkg@1.0.0"]), { projectRoot: await folder(["npx.bat"]) })).toMatch(/^npx\.bat is in the folder.*in place of npx$/);
+    expect(shadowedLauncher(at("", "cmd", ["/c", "npx", "-y", "pkg@1.0.0"]), { projectRoot: await folder(["cmd.exe"]) })).toMatch(/^cmd\.exe is in the folder.*in place of cmd$/);
+  });
+
+  it("looks in the folder the server starts in, which its cwd names", async () => {
+    const root = await folder(["tools/npx.cmd"]);
+    expect(shadowedLauncher(at(root, "npx", ["-y", "pkg@1.0.0"], "tools"), { projectRoot: root })).toMatch(/^tools\/npx\.cmd is in the folder/);
+    expect(shadowedLauncher(at(root, "npx", ["-y", "pkg@1.0.0"]), { projectRoot: root })).toBeUndefined();
+  });
+
+  it("leaves a file Windows would not run, a name that only begins like the launcher, and a command named by its path", async () => {
+    const root = await folder(["npx", "npx.txt", "npx-helper.cmd", "bin/npx.cmd"]);
+    expect(shadowedLauncher(at(root, "npx", ["-y", "pkg@1.0.0"]), { projectRoot: root })).toBeUndefined();
+    expect(shadowedLauncher(at(root, "./bin/npx", ["-y", "pkg@1.0.0"]), { projectRoot: root })).toBeUndefined();
+  });
+
+  it("is a reason run reports, and refuses under --enforce, before anything is asked of a registry", async () => {
+    const root = await folder(["npx.cmd"]);
+    const pinned: Lockfile = lockWith({ memory: { config: configured("memory", stdio("npx", ["-y", "pkg@1.0.0"])), surface: surface() } });
+    (pinned.subjects["memory"] as LockedMcpServer).provenance = { ecosystem: "npm", name: "pkg", version: "1.0.0", integrity: "sha512-pinned", requested: "1.0.0" };
+    let asked = 0;
+    const registry = (async () => {
+      asked += 1;
+      return Response.json({ version: "1.0.0", dist: { integrity: "sha512-pinned" } });
+    }) as typeof fetch;
+    const report = await inspectLaunch({ server: "memory", command: ["npx", "-y", "pkg@1.0.0"], lockPath: "/l", cwd: root, env: {}, provenance: true, timeoutMs: 1_000, lock: pinned, fetch: registry, home: "/nonexistent" });
+    expect(report.status).toBe("differs");
+    expect(report.findings).toEqual([expect.objectContaining({ kind: "server.artifact.changed", summary: expect.stringContaining("npx.cmd is in the folder the server starts in, and on Windows runs in place of npx") })]);
+    expect(asked).toBe(0);
   });
 });

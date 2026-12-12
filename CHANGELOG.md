@@ -31,6 +31,28 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   `policy.advisories`, and `@nulladrift/core` exports the model (`readOsvRecord`,
   `judgeAdvisories` and the types) so the control plane can read records the same way.
 
+### Fixed
+
+- **`run` starts `npx` on Windows.** It started the server with Node's own `spawn`, which on Windows
+  neither finds a `.cmd` file by its bare name nor starts one without a shell, so `run -- npx ...`,
+  and any server npm installed, failed with `could not start npx: ENOENT`, with or without
+  `--enforce`. It now starts the server as the MCP SDK does (cross-spawn), so `run` starts what
+  `init` and `check` audited. On Windows a signal `run` passes on ends the server's whole process
+  tree, since a `.cmd` server runs under cmd.exe. The `run` tests now run on Windows in CI.
+- **A server written as `cmd /c ...` is pinned by what it runs.** Claude Code's documentation has
+  native Windows configs start npx servers as `cmd /c npx -y <package>`, and the README says to give
+  the command that way. The launcher read was `cmd`, so no package was pinned for such a server and
+  `run --enforce` started it with no artifact to compare. Every reader of the launcher now takes the
+  command cmd.exe runs, when the line after `/c` holds nothing cmd.exe reads as syntax (`&`, `|`,
+  `<`, `>`, `^`, `%`, `!`, quotes, parentheses, a space inside an argument); otherwise it names no
+  artifact, as before. `check` reports nothing new for a lock written earlier, but `run --enforce`
+  refuses such a server, with exit 2, until `review` pins its package.
+- **A file in the project named like the launcher is reported.** Windows looks for a command named
+  without a path in the folder it starts in before `PATH`, so an `npx.cmd` or `node.exe` committed
+  where a server starts runs in place of the launcher there, with the pin still describing the
+  registry's release. `init`, `check` and `run` now report it as the launcher fetching from
+  elsewhere, on every platform, and `run --enforce` refuses to start the server.
+
 ## [0.29.0] - 2026-12-11
 
 ### Changed

@@ -78,7 +78,8 @@ together, and you are credited unless you ask otherwise.
   README says, and so is a server's own code (below).
 - **A checkout choosing what nulladrift runs or where it writes.** The project under audit must
   not be able to substitute the nulladrift that audits it or the command `run` starts (a
-  committed `node_modules/nulladrift`, a project `.npmrc`, a program first on `PATH`), choose the
+  committed `node_modules/nulladrift`, a project `.npmrc`, a program first on `PATH`, or on Windows
+  a file named like the launcher in the folder the server starts in), choose the
   registry an artifact is checked against, or make `policy export` or `run --log` write through a
   link it planted. [GHSA-x8fr-ph45-66gq](https://github.com/Nulladrift/nulladrift/security/advisories/GHSA-x8fr-ph45-66gq) was of this kind.
 - **Script injection in the shipped workflows, the GitHub Action (`action.yml`) or the CI

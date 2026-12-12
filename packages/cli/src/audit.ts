@@ -8,7 +8,7 @@ import type { Change } from "./diff/types";
 import { buildLockedServer, lockTransport } from "./lock/build";
 import { launchOf } from "./lock/launch";
 import { carriedForward, fileArtifact, floatingRequest, launchedTransport, launchPinned, referenceOf, resolveArtifact, resolverRegistry } from "./lock/provenance";
-import { fetchedElsewhere, installedCopy, machineSettings } from "./lock/source";
+import { fetchedElsewhere, installedCopy, machineSettings, shadowedLauncher } from "./lock/source";
 import type { Lockfile, LockedLaunch, LockedMcpServer, LockedPlugin, LockedProvenance, LockedStdioTransport, LockedSubject, LockedUnaudited, LockPolicy } from "./lock/types";
 import type { ConfiguredServer } from "./config/types";
 import { withCodeSignals, type PluginCodeServer } from "./plugins/code";
@@ -252,7 +252,7 @@ async function provenanceOf(server: ConfiguredServer, options: CaptureOptions): 
    * a substituted package from a failing `server.artifact.substituted` into "could not
    * establish" and an exit 0, and the author of the pull request chose which.
    */
-  const elsewhere = fetchedElsewhere(launched, reference, { projectRoot: options.projectRoot });
+  const elsewhere = shadowedLauncher(server.transport, { projectRoot: options.projectRoot }) ?? fetchedElsewhere(launched, reference, { projectRoot: options.projectRoot });
   if (elsewhere) return { unverified: true, reasons: [elsewhere], ...(previous ? { displaced: { previous, why: elsewhere } } : {}) };
 
   if (options.provenance === false) {

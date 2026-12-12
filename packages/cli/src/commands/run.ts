@@ -44,12 +44,13 @@ import type { Readable, Writable } from "node:stream";
 import { diffLockfiles, LOCKFILE_VERSION, redactArgs, redactCommand } from "@nulladrift/core";
 import crossSpawn from "cross-spawn";
 import { expand } from "../config/expand";
+import type { ConfiguredStdio } from "../config/types";
 import { EXIT_DRIFT, EXIT_INCOMPLETE } from "../lib/exit";
 import { bold, dim, green, red, visibleControls, yellow } from "../lib/ui";
 import { readLockfile } from "../lock/io";
 import { recordsValue } from "../lock/launch";
 import { launchedTransport, PYPI_JSON_API, referenceOf, resolveReference } from "../lock/provenance";
-import { fetchedElsewhere, userNpmRegistry } from "../lock/source";
+import { fetchedElsewhere, shadowedLauncher, userNpmRegistry } from "../lock/source";
 import type { LockedMcpServer, LockedTransport, Lockfile } from "../lock/types";
 import { killProcessTree } from "../mcp/processes";
 import { EnforcingRelay, LineSplitter, MAX_MESSAGE_BYTES, type RelayEvent } from "../mcp/relay";
@@ -226,15 +227,17 @@ export async function inspectLaunch(options: InspectOptions): Promise<RunReport>
     report.artifact = "none";
   } else if (options.provenance) {
     const env = Object.fromEntries(Object.entries(options.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+    const written: ConfiguredStdio = { type: "stdio", command: options.command[0] ?? "", args: options.command.slice(1), env, cwd: options.cwd };
     // Through any `cmd /c`, as `init` read it.
-    const started = launchedTransport({ type: "stdio", command: options.command[0] ?? "", args: options.command.slice(1), env, cwd: options.cwd });
+    const started = launchedTransport(written);
     const reference = referenceOf(started, options.cwd);
     /*
      * Where the launcher fetches from, as CI asks it (`fetchedElsewhere`): a copy in node_modules,
      * a project .npmrc, a registry in the server's environment. Against the person's registry, as
      * this environment is the server's and naming a registry in it would make itself agree.
      */
-    const elsewhere = reference ? fetchedElsewhere(started, reference, { projectRoot: options.cwd, env: {}, registry: npmRegistry, ...(options.home ? { home: options.home } : {}) }) : undefined;
+    const context = { projectRoot: options.cwd, env: {}, registry: npmRegistry, ...(options.home ? { home: options.home } : {}) };
+    const elsewhere = reference ? (shadowedLauncher(written, context) ?? fetchedElsewhere(started, reference, context)) : undefined;
     if (!reference) {
       report.artifact = "none";
     } else if (elsewhere) {

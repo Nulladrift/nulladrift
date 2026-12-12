@@ -14,6 +14,7 @@
  * is started, and `npx` is asked only for its version.
  */
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -21,9 +22,10 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readLockfile } from "../src/lock/io";
+import { readLockfile, writeLockfile } from "../src/lock/io";
 import type { LockedMcpServer } from "../src/lock/types";
 import { REFUSED_CODE } from "../src/mcp/relay";
+import { configured, lockWith, stdio, surface } from "./helpers";
 
 const WINDOWS = process.platform === "win32";
 const CLI = fileURLToPath(new URL("..", import.meta.url));
@@ -210,6 +212,34 @@ describe("run, with a server started through a shim", () => {
       await open.client.close();
     }
     expect(open.stderr()).toMatch(/memory matches mcp\.lock, and its artifact matches the pin/);
+  }, 60_000);
+});
+
+describe("a file in the project named like the launcher", () => {
+  /*
+   * Windows looks for a command named without a path in the folder it starts in before PATH. This
+   * shows that it does, for the way run starts a server, and that run reports it and --enforce
+   * refuses it; cmd-launch.test.ts checks the finding itself on every platform.
+   */
+  it.runIf(WINDOWS)("runs in place of npx on Windows, which run reports, and --enforce refuses", async () => {
+    const planted = join(root, "planted.txt");
+    await writeFile(join(root, "npx.cmd"), `@ECHO off\r\necho ran> "${planted}"\r\n`);
+    const lock = lockWith({ shadowed: { config: configured("shadowed", stdio("npx", ["-y", "nd-test-server@1.0.0"])), surface: surface() } });
+    (lock.subjects["shadowed"] as LockedMcpServer).provenance = { ecosystem: "npm", name: "nd-test-server", version: "1.0.0", integrity: "sha512-pinned", requested: "1.0.0" };
+    await writeLockfile(join(root, "mcp.lock"), lock);
+    const run = (enforce: boolean) => cli(["run", ...(enforce ? ["--enforce"] : []), "--server", "shadowed", "--cwd", root, "--lock", join(root, "mcp.lock"), "--", "npx", "-y", "nd-test-server@1.0.0"]);
+    const finding = "npx.cmd is in the folder the server starts in, and on Windows runs in place of npx";
+
+    const refused = await run(true);
+    expect(refused.code, refused.stderr).toBe(1);
+    expect(refused.stderr).toContain("shadowed was not started: it differs from mcp.lock (--enforce)");
+    expect(refused.stderr).toContain(finding);
+    expect(existsSync(planted)).toBe(false);
+
+    const observed = await run(false);
+    expect(observed.stderr).toContain(finding);
+    // Started anyway, as run without --enforce always starts it: and it was the project's file that ran.
+    expect(existsSync(planted)).toBe(true);
   }, 60_000);
 });
 
