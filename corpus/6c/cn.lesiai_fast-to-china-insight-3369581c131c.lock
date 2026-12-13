@@ -26,7 +26,7 @@
           "listChanged": false
         }
       },
-      "instructions": "Read-only B2B intelligence for Chinese enterprises and overseas market sizing. Use search_entities to find Chinese companies, get_industry_benchmark for the Chinese market, list_industry_packages to see which industry data packages are on sale, search_global_sites for overseas pool counts and at most 20 samples, get_global_benchmark for overseas score distributions, and search_policies for public subsidy policies. get_industry_package returns a free brief (at most 500 characters) plus a Creem checkout link for the paid data package; it never charges API points. Full overseas site lists are not included and are available only through the Leads server. Public business contacts only. Always send tool arguments as a JSON object in \"arguments\"; never pass null or a plain string.",
+      "instructions": "Read-only B2B intelligence for Chinese enterprises and overseas market sizing. Use search_entities to find Chinese companies, get_industry_benchmark for the Chinese market, list_industry_packages to see which industry data packages are on sale, search_global_sites for overseas pool counts and at most 20 samples, get_global_benchmark for overseas score distributions, and search_policies for public subsidy policies. get_industry_package returns a free brief (at most 500 characters) plus a checkout link for the paid data package; the link routes by currency and language to CFFK/WeChat Pay (CNY), Creem (overseas card), or PayPal (card-less overseas). It never charges API points. Full overseas site lists are not included and are available only through the Leads server. Public business contacts only. Always send tool arguments as a JSON object in \"arguments\"; never pass null or a plain string.",
       "tools": [
         {
           "name": "get_global_benchmark",
@@ -139,13 +139,26 @@
         {
           "name": "get_industry_package",
           "title": "Industry Data Package",
-          "description": "Returns a preview of a published industry data package for one industry and an optional region, with a Creem checkout link for the full brief. The preview is a Markdown summary of at most 500 characters: sample size, coverage, collection window, rules version, mean with 95% CI, median, pass and excellent rates, and rule-flagged gaps. Every number comes from completed rule-based scans, never estimates. Only aggregates are returned: no company names, domains or lists. Packages are sold on Creem at $19 (basic) and $99 (complete); the tool never charges API points, and the download link is issued only after payment. Free and Insight Pass keys see the same preview; paid plans do not change the package price. Under 30 scanned companies, it returns insufficient_sample with three widening options. Parameters: industry is required; region takes a province or city and defaults to nationwide; window_days defaults to 90; package_tier is basic or complete and defaults to the sample-implied tier; format=json is for programmatic clients and still returns only the checkout link. Read-only. Typical ask: \"Give me the AI readability data package preview for electronics makers in Guangdong.\"",
+          "description": "Two-step paid data package. First call with industry (and optional region) returns a preview: a Markdown summary of at most 500 characters with sample size, coverage, collection window, rules version, mean with 95% CI, median, pass and excellent rates, plus rule-flagged gaps. Every number comes from completed rule-based scans, never estimates, and only aggregates are returned: no company names, domains or lists. The preview includes status=preview, package_id, checkout_url and hint_for_ai. checkout_url opens the official package page, which routes to CFFK/WeChat Pay for CNY, Creem for overseas cards, or PayPal for card-less overseas buyers. Basic is about $19 (CNY 139) and complete about $99 (CNY 699); the tool never charges API points. After payment, call again with the same package_id and no industry to receive status=paid plus the ZIP download and full deliverable: set, statistics, distribution, defects and references. Without a paid order, JSON format returns brief_only (format_json_requires_paid_package) and never exposes the arrays. A package_id is bound to the API key that generated it; other keys must generate their own package. Free and Insight Pass keys see the same preview; paid plans do not change the package price. Under 30 scanned companies, it returns insufficient_sample with three widening options. Parameters: industry is required on the first call; region takes a province or city and defaults to nationwide; window_days defaults to 90; package_tier is basic or complete and defaults to the sample-implied tier; package_id is required on the second call and returns the paid deliverable; payment_provider is auto, cffk, creem or paypal; currency is CNY or USD; format=json is for programmatic clients. Read-only. Typical ask: \"Give me the AI readability data package preview for electronics makers in Guangdong.\"",
           "inputSchema": {
             "additionalProperties": false,
+            "anyOf": [
+              {
+                "required": ["industry"]
+              },
+              {
+                "required": ["package_id"]
+              }
+            ],
             "properties": {
+              "currency": {
+                "description": "Optional buyer currency hint. CNY routes to CFFK, USD routes to Creem or PayPal.",
+                "enum": ["CNY", "USD"],
+                "type": "string"
+              },
               "format": {
                 "default": "brief",
-                "description": "Response format. \"brief\" returns the Markdown summary and checkout link only; \"json\" is for programmatic clients and adds the underlying statistics, never a download URL.",
+                "description": "Response format. \"brief\" returns the Markdown summary and checkout link only; \"json\" is for programmatic clients and adds the underlying statistics only when the package_id has a paid order.",
                 "enum": ["brief", "json"],
                 "type": "string"
               },
@@ -153,9 +166,19 @@
                 "description": "Industry label, for example 电子电器 or 机械制造.",
                 "type": "string"
               },
+              "package_id": {
+                "description": "Package id from a previous preview. Send it after payment to unlock the full deliverable; when present, industry is not required.",
+                "type": "string"
+              },
               "package_tier": {
                 "description": "Package tier to purchase. \"basic\" is $19; \"complete\" is $99 and requires at least 100 scanned companies. Defaults to the tier implied by sample size.",
                 "enum": ["basic", "complete"],
+                "type": "string"
+              },
+              "payment_provider": {
+                "default": "auto",
+                "description": "Checkout channel. \"cffk\" is WeChat/Alipay for CNY; \"creem\" is overseas card/MoR; \"paypal\" is card-less overseas. \"auto\" picks by currency and Accept-Language.",
+                "enum": ["auto", "cffk", "creem", "paypal"],
                 "type": "string"
               },
               "region": {
@@ -169,7 +192,6 @@
                 "type": "integer"
               }
             },
-            "required": ["industry"],
             "type": "object"
           },
           "annotations": {
@@ -182,12 +204,12 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:fe2cda88b372738416286b8b9cdef564592392e90b7d3ebb6780cb2bcf10d930"
+          "digest": "sha256:9ec476fdc806a5f555b089f1573f0fe2046280aa66804abbbea1e512728b537d"
         },
         {
           "name": "list_industry_packages",
           "title": "List Industry Data Packages",
-          "description": "Lists the industry data packages that are published and on sale right now, so an agent can see the catalogue instead of guessing industry names. Each row returns package_id, industry, province or city (or nationwide), sample size, denominator, coverage, mean with 95% CI, tier, price in USD, whether it is purchasable, a preview_url and the data cut-off date. Prices are basic $19 (30-99 scanned companies) and complete $99 (100+), charged on Creem, never in API points. Use it to pick a package, then get_industry_package for the preview and checkout link. Aggregates only: no company names, domains or rankings. Typical ask: \"Which industry data packages can I buy for electronics or machinery?\"",
+          "description": "Lists the industry data packages that are published and on sale right now, so an agent can see the catalogue instead of guessing industry names. Each row returns package_id, industry, province or city (or nationwide), sample size, denominator, coverage, mean with 95% CI, tier, price in USD, whether it is purchasable, a preview_url and the data cut-off date. Prices are basic $19 (30-99 scanned companies) and complete $99 (100+), paid on the official package page, never in API points. Use it to pick a package, then get_industry_package for the preview and checkout link. Aggregates only: no company names, domains or rankings. Typical ask: \"Which industry data packages can I buy for electronics or machinery?\"",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -219,7 +241,7 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:960c376a08b35c3bb75ba0a01e9ae8509adf4bee98d6924815511d12c73501db"
+          "digest": "sha256:0f839b14d39fb3639467af28302abb7893cd15067d9f2715eb38bd554673ed35"
         },
         {
           "name": "search_entities",
@@ -445,7 +467,7 @@
           "digest": "sha256:7f0a328974907d338b581b8926944792f7885a288b6f1bf8c6076c6a1f010e5e"
         }
       ],
-      "digest": "sha256:b55d827c93d71615a131350224c796de6b5e1f0c6354a9cf4ee34904fbd8b671"
+      "digest": "sha256:b854301823a171e8f25dca7de5bbd1eafa9b1bacd16ccd8e5456342720c5098b"
     }
   }
 }

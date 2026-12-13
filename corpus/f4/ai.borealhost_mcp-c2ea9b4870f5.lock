@@ -66,12 +66,17 @@
         },
         {
           "name": "add_domain_dns",
-          "description": "Add a DNS record to a domain.\n\nRequires: API key with write scope.\n\nArgs:\n    domain_name: Full domain name (e.g. \"example.com\")\n    record_type: \"A\", \"AAAA\", \"CNAME\", \"MX\", \"TXT\", or \"SRV\"\n    value: Record value (e.g. \"1.2.3.4\" for A, \"mail.example.com\" for MX)\n    subdomain: Subdomain part (e.g. \"www\", \"mail\"). Empty for apex domain.\n    priority: MX priority (required for MX records)\n\n    The DNS provider manages the effective TTL and does not expose a\n    per-record value through this service.\n\nReturns:\n    {\"success\": true, \"record\": {\"id\": \"...\", \"type\": \"A\",\n     \"subdomain\": \"www\", \"value\": \"1.2.3.4\"}}\n\nErrors:\n    VALIDATION_ERROR: Missing value, invalid record type\n    NOT_FOUND: Domain not found\n",
+          "description": "Add a DNS record to a domain.\n\nRequires: API key with write scope.\n\nArgs:\n    domain_name: Full domain name (e.g. \"example.com\")\n    record_type: \"A\", \"AAAA\", \"CNAME\", \"MX\", \"TXT\", or \"SRV\"\n    value: Record value (e.g. \"1.2.3.4\" for A, \"mail.example.com\" for MX)\n    subdomain: Subdomain part (e.g. \"www\", \"mail\"). Empty for apex domain.\n    priority: MX or SRV priority (required for MX/SRV records).\n    weight: SRV weight, including zero.\n    port: SRV service port, including zero.\n\n    The DNS provider manages the effective TTL and does not expose a\n    per-record value through this service.\n\nReturns:\n    {\"success\": true, \"record\": {\"id\": \"...\", \"type\": \"A\",\n     \"subdomain\": \"www\", \"value\": \"1.2.3.4\"}}\n\nErrors:\n    VALIDATION_ERROR: Missing value, invalid record type\n    NOT_FOUND: Domain not found\n",
           "inputSchema": {
             "properties": {
               "domain_name": {
                 "title": "Domain Name",
                 "type": "string"
+              },
+              "port": {
+                "default": null,
+                "title": "Port",
+                "type": "integer"
               },
               "priority": {
                 "default": null,
@@ -90,6 +95,11 @@
               "value": {
                 "title": "Value",
                 "type": "string"
+              },
+              "weight": {
+                "default": null,
+                "title": "Weight",
+                "type": "integer"
               }
             },
             "required": ["domain_name", "record_type", "value"],
@@ -102,7 +112,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:780fcecdf0ef0a3ad887681f9f51c4f9fc6aba3a8cd6eb2d0dd49f937da19981"
+          "digest": "sha256:1c124e413053cc49ed771164108e04a061b88361171675d58cda82a59602b7dd"
         },
         {
           "name": "add_firewall_rule",
@@ -321,7 +331,7 @@
         },
         {
           "name": "add_subdomain",
-          "description": "Create and route a subdomain of a site-linked domain.\n\nCreates the DNS A record (if absent) pointing at the site's server,\nthen configures the nginx vhost and SSL certificate on that server.\nThe domain must already be linked to a site (see link_domain).\n\nIdempotent: if the DNS record already exists and points at the site's\nserver, the nginx/SSL steps are (re)applied — safe to re-call, e.g. to\nretry SSL after DNS propagation. May take up to 3 minutes when a\ncertificate is issued.\n\nRequires: API key with write scope.\n\nArgs:\n    domain_name: Registrable domain linked to a site (e.g. \"example.com\")\n    subdomain: Subdomain label only, no dots (e.g. \"blog\")\n\nReturns:\n    {\"fqdn\": \"blog.example.com\", \"domain\": \"example.com\",\n     \"site\": \"my-site\", \"message\": \"...\"}\n\nErrors:\n    NOT_FOUND: Domain not found\n    VALIDATION_ERROR: Domain not linked to a site, invalid label, or\n        an existing record points at a different server\n",
+          "description": "Create and route a subdomain of a site-linked domain.\n\nCreates the DNS A record (if absent) pointing at the site's server,\nthen configures the nginx vhost and SSL certificate on that server.\nThe domain must already be linked to a site (see link_domain).\n\nIdempotent: every call confirms or repairs DNS at the provider, preserving\nother records, then retries routing/SSL. No manual DNS cache sync is needed.\nCheck ssl_pending before treating the hostname as TLS-ready. May take up\nto 3 minutes when a certificate is issued.\n\nRequires: API key with write scope.\n\nArgs:\n    domain_name: Registrable domain linked to a site (e.g. \"example.com\")\n    subdomain: Subdomain label only, no dots (e.g. \"blog\")\n\nReturns:\n    {\"fqdn\": \"blog.example.com\", \"domain\": \"example.com\",\n     \"site\": \"my-site\", \"message\": \"...\"}\n\nErrors:\n    NOT_FOUND: Domain not found\n    VALIDATION_ERROR: Domain not linked to a site, invalid label, or\n        an existing record points at a different server\n",
           "inputSchema": {
             "properties": {
               "domain_name": {
@@ -343,7 +353,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:594bbdab39b270b1ce9793f7819e7622f61a5c57d7ebfff98c00c7c479b30ad2"
+          "digest": "sha256:8b140631b71681ea952e913aac323e34001c4dc69c857508b5ef2e491b681abd"
         },
         {
           "name": "adopt_compute_instance",
@@ -565,6 +575,36 @@
             "readOnly": false
           },
           "digest": "sha256:0d6ec3b1e5fc4f53bb7c89c384597b67ff9b53c469cb741803a90fa4aa8eb4d6"
+        },
+        {
+          "name": "change_disk",
+          "description": "Confirm a grow-only disk change using the customer's accepted quote.\n\nCall preview_disk_change() first, show the amount, obtain explicit customer\nconfirmation, then pass its quote unchanged with the same disk_gb. Disk\ncannot be reduced. The returned job runs asynchronously.\n\nRequires: API key with admin scope.\n\nArgs:\n    slug: Site identifier\n    disk_gb: Same target add-on size used for the accepted preview\n    quote: Signed quote returned by preview_disk_change()\n\nReturns:\n    The job ID, initial status, and resize mechanism.\n",
+          "inputSchema": {
+            "properties": {
+              "disk_gb": {
+                "title": "Disk Gb",
+                "type": "integer"
+              },
+              "quote": {
+                "title": "Quote",
+                "type": "string"
+              },
+              "slug": {
+                "title": "Slug",
+                "type": "string"
+              }
+            },
+            "required": ["disk_gb", "quote", "slug"],
+            "title": "change_diskArguments",
+            "type": "object"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:9c89a8e51a311b2794fe1f157cb76665bfce1e8549a7631494282597f2bc971d"
         },
         {
           "name": "claim_api_key",
@@ -2190,6 +2230,28 @@
           "digest": "sha256:5b22be18886c05fbca081ea5fd049447ec396a9c6aff9214a9fadea534954982"
         },
         {
+          "name": "get_disk",
+          "description": "Show a site's disk entitlement and the grow options available now.\n\nDisk changes are grow-only. Use preview_disk_change() for an offered\ntarget, show its returned amount to the customer, and call change_disk()\nwith the same target and signed quote only after explicit confirmation.\n\nRequires: API key with read scope.\n\nArgs:\n    slug: Site identifier\n\nReturns:\n    The plan disk, current add-on, total entitlement, currently offerable\n    targets with monthly prices, and any in-progress change job ID.\n",
+          "inputSchema": {
+            "properties": {
+              "slug": {
+                "title": "Slug",
+                "type": "string"
+              }
+            },
+            "required": ["slug"],
+            "title": "get_diskArguments",
+            "type": "object"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:de0f7783dcdc4d646b5117b85aa12444e6bfd7ef3ad15c7153972ca8bf171e67"
+        },
+        {
           "name": "get_email_domain",
           "description": "Read effective OpenSRS limits, counts, connections and public DNS health.",
           "inputSchema": {
@@ -3603,12 +3665,22 @@
         },
         {
           "name": "manage_dns",
-          "description": "Create or delete DNS records for a site.\n\nRequires: API key with write scope.\n\nArgs:\n    slug: Site identifier\n    action: \"create\" or \"delete\"\n    record_type: \"A\", \"AAAA\", \"CNAME\", \"MX\", \"TXT\", or \"SRV\"\n    subdomain: Subdomain part (e.g. \"www\", \"mail\"). Leave empty for\n               the apex/root domain.\n    value: Record value. Required for \"create\". Examples:\n           A: \"1.2.3.4\", CNAME: \"example.com\", MX: \"mail.example.com\",\n           TXT: \"v=spf1 include:_spf.google.com ~all\"\n    The DNS provider manages the effective TTL and does not expose a\n    per-record value through this service.\n\nReturns:\n    {\"success\": true, \"record\": {\"type\": \"A\", \"subdomain\": \"www\",\n     \"value\": \"1.2.3.4\"}}\n\nErrors:\n    VALIDATION_ERROR: Missing value for create, invalid record type\n    NOT_FOUND: Unknown slug\n",
+          "description": "Create or delete DNS records for a site.\n\nRequires: API key with write scope.\n\nArgs:\n    slug: Site identifier\n    action: \"create\" or \"delete\"\n    record_type: \"A\", \"AAAA\", \"CNAME\", \"MX\", \"TXT\", or \"SRV\"\n    subdomain: Subdomain part (e.g. \"www\", \"mail\"). Leave empty for\n               the apex/root domain.\n    value: Record value. Required for \"create\". Examples:\n           A: \"1.2.3.4\", CNAME: \"example.com\", MX: \"mail.example.com\",\n           TXT: \"v=spf1 include:_spf.google.com ~all\"\n    priority: MX or SRV priority, including zero.\n    weight: SRV weight, including zero.\n    port: SRV service port, including zero.\n    The DNS provider manages the effective TTL and does not expose a\n    per-record value through this service.\n\nReturns:\n    {\"success\": true, \"record\": {\"type\": \"A\", \"subdomain\": \"www\",\n     \"value\": \"1.2.3.4\"}}\n\nErrors:\n    VALIDATION_ERROR: Missing value for create, invalid record type\n    NOT_FOUND: Unknown slug\n",
           "inputSchema": {
             "properties": {
               "action": {
                 "title": "Action",
                 "type": "string"
+              },
+              "port": {
+                "default": null,
+                "title": "Port",
+                "type": "integer"
+              },
+              "priority": {
+                "default": null,
+                "title": "Priority",
+                "type": "integer"
               },
               "record_type": {
                 "title": "Record Type",
@@ -3627,6 +3699,11 @@
                 "default": "",
                 "title": "Value",
                 "type": "string"
+              },
+              "weight": {
+                "default": null,
+                "title": "Weight",
+                "type": "integer"
               }
             },
             "required": ["action", "record_type", "slug"],
@@ -3639,7 +3716,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:d4a864cb243699cd475bd530c5f867c149396394d5c3ae6cdfadb325347abc10"
+          "digest": "sha256:74dcd98f79112a30e381ccab25afaff15d8d68c161b7daf8fc458b84d33c3173"
         },
         {
           "name": "manage_plugin",
@@ -3722,6 +3799,32 @@
             "readOnly": false
           },
           "digest": "sha256:c21767565856732fcd204459bce04e7ca2188cd04610458e077f55011437b4fb"
+        },
+        {
+          "name": "preview_disk_change",
+          "description": "Quote a grow-only disk target without making a change.\n\nPresent amount_display and currency to the customer. The returned signed\nquote is short-lived and must be passed unchanged to change_disk() with the\nsame disk_gb after explicit confirmation. Never treat a preview as a grow.\n\nRequires: API key with admin scope.\n\nArgs:\n    slug: Site identifier\n    disk_gb: Target add-on size from get_disk()'s offered ladder\n\nReturns:\n    Prorated amount, currency, renewal date, and signed quote.\n",
+          "inputSchema": {
+            "properties": {
+              "disk_gb": {
+                "title": "Disk Gb",
+                "type": "integer"
+              },
+              "slug": {
+                "title": "Slug",
+                "type": "string"
+              }
+            },
+            "required": ["disk_gb", "slug"],
+            "title": "preview_disk_changeArguments",
+            "type": "object"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:0d82f99cf3157135964cfdc34568040989d315cfb6b73e6a863da0a77d86ac75"
         },
         {
           "name": "read_file",
@@ -5384,7 +5487,7 @@
           "digest": "sha256:51244ea160c39d09eb5210d898e5a1545b5dbc4109c312691e1c0447426c42d4"
         }
       ],
-      "digest": "sha256:68a6ab9244449067423e04630eabf9002902c031000bc1cc95c3841e17e210ab"
+      "digest": "sha256:c2cc3a5e87c1c1cd730ef0c88e91b2265804e31473ddca9fd8bb582dbae22e39"
     }
   }
 }

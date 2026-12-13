@@ -606,10 +606,215 @@
         {
           "name": "datasheetvend_check_bootstrap_pins",
           "title": "Check MCU bootstrap and strapping pin circuits",
-          "description": "Check MCU bootstrap and strapping pin circuits (ESP32 v5.2 and STM32G031K8) using loaded Thevenin voltage intervals across internal pull resistance bounds and external resistor tolerances, exact PDF-verified VIH/VIL thresholds, reset RC rise time, and non-volatile silicon overrides (ESP32 EFUSE_SDIO_FORCE/TIEH, STM32G0 nBOOT_SEL and empty-flash check). Returns an honest 4-state verdict (SAFE_TO_BOOT, CONDITIONAL, UNSAFE, UNKNOWN) with per-pin voltage ranges, formulas, and datasheet page citations. Free, no API key, no model call.",
+          "description": "Check MCU bootstrap and strapping pin circuits (ESP32 v5.2 and STM32G031K8) using loaded Thevenin voltage intervals across internal pull resistance bounds and external resistor tolerances, exact PDF-verified VIH/VIL thresholds, reset RC rise time, and non-volatile silicon overrides (ESP32 EFUSE_SDIO_FORCE/TIEH, STM32G0 nBOOT_SEL and empty-flash check). Returns an honest 4-state verdict (SAFE_TO_BOOT, CONDITIONAL, UNSAFE, UNKNOWN) with per-pin voltage ranges, formulas, and datasheet page citations. Free, no API key, no model call. Any other chip: pass custom_part instead of part_id, with the VIH / VIL and internal pull ranges read from its datasheet (e.g. a job's Logic Levels input_thresholds and bias_networks) and each strap pin's wiring and internal pull at reset ('unknown' = every direction is checked). A custom part's boot table is not decoded, so its best verdict is CONDITIONAL: every strap settles to a guaranteed level. Wirings also cover a pull-up and a pull-down on one strap (pull_up_and_down: resistor_kohm up, resistor_down_kohm down, e.g. a strap resistor against an SD card's pull-up), LEDs (resistor_kohm is the series resistor; led_vf_min_v/led_vf_max_v its forward voltage at a few microamps, 1.4-3.0 V assumed), and pins held by another chip (driven_high / driven_low). capacitor_nf on a strap checks it has charged past VIH when reset releases. supply_ramp_ms (the regulator's 0 -> VDD rise) with reset_r_kohm / reset_c_nf checks the power-up order: ESP32 CHIP_PU must rise 50 us after VDD reaches 3.0 V (2.3 V with esp32_vdd_min_v) per Table 2-4; a failure names the capacitor that fixes it.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "properties": {
+              "custom_part": {
+                "description": "Any other chip, with its thresholds and pull ranges.",
+                "properties": {
+                  "internal_pull_down_kohm": {
+                    "properties": {
+                      "max_kohm": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 100000,
+                        "type": "number"
+                      },
+                      "min_kohm": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 100000,
+                        "type": "number"
+                      },
+                      "page": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 10000,
+                        "type": "integer"
+                      }
+                    },
+                    "required": ["max_kohm", "min_kohm"],
+                    "type": "object"
+                  },
+                  "internal_pull_up_kohm": {
+                    "properties": {
+                      "max_kohm": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 100000,
+                        "type": "number"
+                      },
+                      "min_kohm": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 100000,
+                        "type": "number"
+                      },
+                      "page": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 10000,
+                        "type": "integer"
+                      }
+                    },
+                    "required": ["max_kohm", "min_kohm"],
+                    "type": "object"
+                  },
+                  "part_name": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pins": {
+                    "items": {
+                      "properties": {
+                        "capacitor_nf": {
+                          "description": "A capacitor from this strap to GND in nF; it starts at 0 V at power-up.",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000000,
+                          "type": "number"
+                        },
+                        "internal_pull": {
+                          "default": "unknown",
+                          "description": "The pin's internal pull at reset per the datasheet; 'unknown' checks every direction.",
+                          "enum": ["unknown", "pull_up", "pull_down", "none"],
+                          "type": "string"
+                        },
+                        "led_vf_max_v": {
+                          "description": "LED forward voltage at a few microamps, high end.",
+                          "maximum": 5,
+                          "minimum": 0.5,
+                          "type": "number"
+                        },
+                        "led_vf_min_v": {
+                          "description": "LED forward voltage at a few microamps, low end.",
+                          "maximum": 5,
+                          "minimum": 0.5,
+                          "type": "number"
+                        },
+                        "pin_id": {
+                          "maxLength": 32,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "resistor_down_kohm": {
+                          "description": "pull_up_and_down: the pull-down in kOhm (resistor_kohm is the pull-up).",
+                          "maximum": 10000,
+                          "minimum": 0.01,
+                          "type": "number"
+                        },
+                        "resistor_kohm": {
+                          "default": 10,
+                          "maximum": 10000,
+                          "minimum": 0.01,
+                          "type": "number"
+                        },
+                        "tolerance_pct": {
+                          "default": 5,
+                          "maximum": 50,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "wiring": {
+                          "enum": ["unconnected", "pull_up", "pull_down", "led_to_gnd", "led_to_vdd", "external_ic_or_shifter", "pull_up_and_down", "driven_high", "driven_low"],
+                          "type": "string"
+                        }
+                      },
+                      "required": ["pin_id", "wiring"],
+                      "type": "object"
+                    },
+                    "maxItems": 32,
+                    "type": "array"
+                  },
+                  "reset_vih": {
+                    "description": "VIH of the reset pin (e.g. VIH_nRST 0.75 x VDD), for the reset release time.",
+                    "properties": {
+                      "offset_v": {
+                        "default": 0,
+                        "description": "Volts added to ratio_of_vdd x VDD; the whole value for a fixed voltage.",
+                        "maximum": 6,
+                        "minimum": -6,
+                        "type": "number"
+                      },
+                      "page": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 10000,
+                        "type": "integer"
+                      },
+                      "printed": {
+                        "description": "The value as printed, e.g. '0.75 * VDD'.",
+                        "maxLength": 80,
+                        "type": "string"
+                      },
+                      "ratio_of_vdd": {
+                        "default": 0,
+                        "description": "The VDD multiplier, e.g. 0.75 for '0.75 x VDD'; 0 for a fixed voltage.",
+                        "maximum": 1.5,
+                        "minimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "vih": {
+                    "description": "VIH minimum of the part's general I/O.",
+                    "properties": {
+                      "offset_v": {
+                        "default": 0,
+                        "description": "Volts added to ratio_of_vdd x VDD; the whole value for a fixed voltage.",
+                        "maximum": 6,
+                        "minimum": -6,
+                        "type": "number"
+                      },
+                      "page": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 10000,
+                        "type": "integer"
+                      },
+                      "printed": {
+                        "description": "The value as printed, e.g. '0.75 * VDD'.",
+                        "maxLength": 80,
+                        "type": "string"
+                      },
+                      "ratio_of_vdd": {
+                        "default": 0,
+                        "description": "The VDD multiplier, e.g. 0.75 for '0.75 x VDD'; 0 for a fixed voltage.",
+                        "maximum": 1.5,
+                        "minimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "vil": {
+                    "description": "VIL maximum of the part's general I/O.",
+                    "properties": {
+                      "offset_v": {
+                        "default": 0,
+                        "description": "Volts added to ratio_of_vdd x VDD; the whole value for a fixed voltage.",
+                        "maximum": 6,
+                        "minimum": -6,
+                        "type": "number"
+                      },
+                      "page": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 10000,
+                        "type": "integer"
+                      },
+                      "printed": {
+                        "description": "The value as printed, e.g. '0.75 * VDD'.",
+                        "maxLength": 80,
+                        "type": "string"
+                      },
+                      "ratio_of_vdd": {
+                        "default": 0,
+                        "description": "The VDD multiplier, e.g. 0.75 for '0.75 x VDD'; 0 for a fixed voltage.",
+                        "maximum": 1.5,
+                        "minimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "required": ["part_name", "pins", "vih", "vil"],
+                "type": "object"
+              },
               "esp32_efuse_sdio": {
                 "enum": ["unknown", "unprogrammed", "force_3v3", "force_1v8"],
                 "type": "string"
@@ -626,8 +831,21 @@
                   }
                 ]
               },
+              "esp32_vdd_min_v": {
+                "anyOf": [
+                  {
+                    "const": 3,
+                    "type": "number"
+                  },
+                  {
+                    "const": 2.3,
+                    "type": "number"
+                  }
+                ],
+                "description": "ESP32 supply minimum for the power-up check: 3.0 (in-package 3.3 V flash or PSRAM, default) or 2.3."
+              },
               "part_id": {
-                "description": "Verified MCU specification ID.",
+                "description": "Verified MCU specification ID. Give this or custom_part.",
                 "enum": ["esp32", "stm32g031k8"],
                 "type": "string"
               },
@@ -636,10 +854,34 @@
                 "description": "External wiring attached to strapping pins.",
                 "items": {
                   "properties": {
+                    "capacitor_nf": {
+                      "description": "A capacitor from this strap to GND in nF; it starts at 0 V at power-up.",
+                      "exclusiveMinimum": 0,
+                      "maximum": 1000000,
+                      "type": "number"
+                    },
+                    "led_vf_max_v": {
+                      "description": "LED forward voltage at a few microamps, high end.",
+                      "maximum": 5,
+                      "minimum": 0.5,
+                      "type": "number"
+                    },
+                    "led_vf_min_v": {
+                      "description": "LED forward voltage at a few microamps, low end.",
+                      "maximum": 5,
+                      "minimum": 0.5,
+                      "type": "number"
+                    },
                     "pin_id": {
                       "maxLength": 32,
                       "minLength": 1,
                       "type": "string"
+                    },
+                    "resistor_down_kohm": {
+                      "description": "pull_up_and_down: the pull-down in kOhm (resistor_kohm is the pull-up).",
+                      "maximum": 10000,
+                      "minimum": 0.01,
+                      "type": "number"
                     },
                     "resistor_kohm": {
                       "default": 10,
@@ -654,7 +896,7 @@
                       "type": "number"
                     },
                     "wiring": {
-                      "enum": ["unconnected", "pull_up", "pull_down", "led_to_gnd", "led_to_vdd", "external_ic_or_shifter"],
+                      "enum": ["unconnected", "pull_up", "pull_down", "led_to_gnd", "led_to_vdd", "external_ic_or_shifter", "pull_up_and_down", "driven_high", "driven_low"],
                       "type": "string"
                     }
                   },
@@ -668,6 +910,12 @@
                 "description": "Optional EN/NRST capacitor in nF.",
                 "exclusiveMinimum": 0,
                 "maximum": 1000000,
+                "type": "number"
+              },
+              "reset_c_tolerance_pct": {
+                "description": "Reset capacitor tolerance in percent (default 20).",
+                "maximum": 80,
+                "minimum": 0,
                 "type": "number"
               },
               "reset_r_kohm": {
@@ -684,6 +932,18 @@
                 "enum": ["unknown", "boot0_pin_enabled", "option_byte_flash_only"],
                 "type": "string"
               },
+              "strap_c_tolerance_pct": {
+                "description": "Strap capacitor tolerance, percent (default 20).",
+                "maximum": 80,
+                "minimum": 0,
+                "type": "number"
+              },
+              "supply_ramp_ms": {
+                "description": "Time the supply takes to rise from 0 to VDD (regulator soft-start), ms. Not given = taken as instant, and the verdict says so.",
+                "maximum": 10000,
+                "minimum": 0,
+                "type": "number"
+              },
               "vdd_v": {
                 "default": 3.3,
                 "description": "Supply rail voltage VDD in volts.",
@@ -692,7 +952,6 @@
                 "type": "number"
               }
             },
-            "required": ["part_id"],
             "type": "object"
           },
           "annotations": {
@@ -711,7 +970,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:04f1a62ae73e79d3e4df4ece4492045dbbfe308ae4a69c5de59bfa30a93d21c7"
+          "digest": "sha256:31df845cdf6e569682f4fe2e9e38ae7c430ab20a19d83ff9d10526d0cdbf0c03"
         },
         {
           "name": "datasheetvend_check_design_value",
@@ -1400,7 +1659,7 @@
         {
           "name": "datasheetvend_compare_chips",
           "title": "Compare chips side by side",
-          "description": "Compare 2 to 20 of your extracted datasheets side by side: package, pin count, I/O pins, how many UART/SPI/I2C/CAN/USB/SDIO controllers are fully pinned out, ADC input pins, operating and junction temperature, θJA, run and lowest supply current, supply absolute maximum, and which modules were never extracted for each chip. Give `need` (buses and ADC inputs your board uses) to get each chip's Pin-Mux Solver verdict for it. Every value names its datasheet page; 'not_extracted' means the module was never run, 'not_in_extraction' means it ran and the datasheet's answer did not include the value. Reads stored results only: never extracts, never bills. Needs a DatasheetVend API key; get datasheet names from datasheetvend_list_component_twins. Set format 'markdown' for a report to hand a person.",
+          "description": "Compare 2 to 20 of your extracted datasheets side by side: package, pin count, I/O pins, how many UART/SPI/I2C/CAN/USB/SDIO controllers are fully pinned out (and how many the datasheet's peripheral table lists), ADC input pins, ADC/DAC resolution, timers and other listed peripherals, max CPU clock, operating supply range, operating and junction temperature, θJA, run current (and per MHz, from the clock each mode states), lowest supply current, supply absolute maximum, and which modules were never extracted for each chip. With check_price_and_stock and an exact part number, the distributor's listing adds core, speed, program memory, RAM, EEPROM and supply range for that orderable part (labelled as distributor data, not the datasheet). Give `need` (buses and ADC inputs your board uses) to get each chip's Pin-Mux Solver verdict for it. Every value names its datasheet page; 'not_extracted' means the module was never run, 'not_in_extraction' means it ran and the datasheet's answer did not include the value. Reads stored results only: never extracts, never bills. Needs a DatasheetVend API key; get datasheet names from datasheetvend_list_component_twins. Set format 'markdown' for a report to hand a person, or 'csv' for a spreadsheet.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "properties": {
@@ -1438,8 +1697,8 @@
                 "type": "array"
               },
               "format": {
-                "description": "json (default): compare_bench_v1. markdown: the report text.",
-                "enum": ["json", "markdown"],
+                "description": "json (default): compare_bench_v1. markdown: the report text. csv: one line per row, one column per chip.",
+                "enum": ["json", "markdown", "csv"],
                 "type": "string"
               },
               "need": {
@@ -1523,7 +1782,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:b658829dc56e7fa2504cb6efab04dedf5cd2f141c6a1f75ecc05edc56547d7a2"
+          "digest": "sha256:98099f6036fbb253eaf27f5ee15aa6014be56302213df11de478f5be33643c7e"
         },
         {
           "name": "datasheetvend_compare_extractions",
@@ -1999,7 +2258,7 @@
         {
           "name": "datasheetvend_estimate_power_runtime",
           "title": "Estimate MCU power consumption and battery runtime",
-          "description": "Estimate microcontroller battery runtime and average current from active, sleep and burst phases, with plain arithmetic and no model call. Give a hand-checked example (sample_part_id: 'stm32g031k8', 'nrf52840', 'esp32') and optionally pick its modes by name, or give your own currents in uA (a typed 0 counts; a missing value does not). Typical and worst-case runtimes are decided separately: runtime_typ_days or runtime_max_days is null, with the reasons in blockers or max_blockers, when a current is missing, a voltage cannot work (chip range, LDO headroom, buck step-down) or the battery cannot supply the peak. A typical figure is never used as a maximum. Not modelled: temperature or age effects on battery capacity, boost converters, charging. Free, no API key, reads no account data.",
+          "description": "Estimate microcontroller battery runtime and average current from active, sleep and burst phases, with plain arithmetic and no model call. Give a hand-checked example (sample_part_id: 'stm32g031k8', 'nrf52840', 'esp32') and optionally pick its modes by name, or give your own currents in uA (a typed 0 counts; a missing value does not). Typical and worst-case runtimes are decided separately: runtime_typ_days or runtime_max_days is null, with the reasons in blockers or max_blockers, when a current is missing, a voltage cannot work (chip range, LDO headroom, buck step-down) or the battery cannot supply the peak. A typical figure is never used as a maximum. Add things that run on their own schedule (a radio transmit every 15 min, a sensor read every minute) as events: each takes its time out of sleep and is given as a current and duration or as a charge per event in uC. Set target_runtime_years to get the average current the target allows and the highest sleep current that still meets it (budget). Give battery_internal_resistance_ohm to check the voltage under the peak for brown-outs. Add pull-ups and dividers as leakage_paths. A buck's worst case and peak use the near-empty battery voltage. Give battery_capacity_at_temperature_pct from the maker's curve to derate capacity for temperature. Not modelled: battery age, boost converters, charging. Free, no API key, reads no account data.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
@@ -2028,6 +2287,12 @@
                 "minimum": 0,
                 "type": "number"
               },
+              "battery_capacity_at_temperature_pct": {
+                "description": "What the cell delivers at that temperature, percent of rated, from the maker's curve. Not adjusted when missing.",
+                "exclusiveMinimum": 0,
+                "maximum": 200,
+                "type": "number"
+              },
               "battery_capacity_mah": {
                 "description": "Rated capacity, mAh.",
                 "exclusiveMinimum": 0,
@@ -2044,6 +2309,12 @@
                 "description": "Voltage when fresh or fully charged.",
                 "maximum": 60,
                 "minimum": 0.1,
+                "type": "number"
+              },
+              "battery_internal_resistance_ohm": {
+                "description": "Cell's internal resistance, ohms, to check the voltage under the peak. Not checked when missing.",
+                "maximum": 10000,
+                "minimum": 0,
                 "type": "number"
               },
               "battery_max_continuous_ma": {
@@ -2073,6 +2344,12 @@
                 "description": "Self-discharge, percent per year.",
                 "maximum": 100,
                 "minimum": 0,
+                "type": "number"
+              },
+              "battery_temperature_c": {
+                "description": "Temperature the battery runs at, degrees C.",
+                "maximum": 150,
+                "minimum": -60,
                 "type": "number"
               },
               "battery_usable_share": {
@@ -2134,6 +2411,60 @@
                 "minimum": 0.1,
                 "type": "number"
               },
+              "events": {
+                "default": [],
+                "description": "Things that run on their own schedule, apart from the main cycle.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "charge_uc": {
+                      "description": "Charge per event, uC (uA x s), e.g. from Nordic's Online Power Profiler. Replaces current x duration for the average.",
+                      "maximum": 1000000000,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "current_ua": {
+                      "description": "Current while it runs, uA, on top of the board load.",
+                      "maximum": 100000000,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "duration_ms": {
+                      "description": "How long it lasts each time, milliseconds.",
+                      "maximum": 86400000,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "every_s": {
+                      "description": "Seconds between starts, e.g. 900 for every 15 minutes.",
+                      "exclusiveMinimum": 0,
+                      "maximum": 31536000,
+                      "type": "number"
+                    },
+                    "includes_processor": {
+                      "default": false,
+                      "description": "Add the active (processor) current during the event.",
+                      "type": "boolean"
+                    },
+                    "label": {
+                      "description": "What it is, e.g. 'LoRa uplink' or 'Sensor read'.",
+                      "maxLength": 80,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "max_current_ua": {
+                      "description": "Worst-case current, uA. Default: current_ua.",
+                      "maximum": 100000000,
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": ["duration_ms", "every_s", "label"],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
               "external_active_ua": {
                 "default": 0,
                 "description": "Other board load during the active phase, uA.",
@@ -2165,6 +2496,56 @@
                 "maximum": 10,
                 "minimum": 0,
                 "type": "number"
+              },
+              "leakage_paths": {
+                "default": [],
+                "description": "Pull-ups and dividers that draw current in every phase.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "count": {
+                      "default": 1,
+                      "description": "How many identical paths.",
+                      "maximum": 1000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "kind": {
+                      "description": "pullup draws only while its line is held low; divider draws all the time.",
+                      "enum": ["pullup", "divider"],
+                      "type": "string"
+                    },
+                    "label": {
+                      "description": "What it is, e.g. 'I2C pull-ups' or 'Battery divider'.",
+                      "maxLength": 80,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "low_share_pct": {
+                      "default": 100,
+                      "description": "Pull-up only: percent of the time the line is held low.",
+                      "maximum": 100,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "resistance_kohm": {
+                      "description": "Pull-up resistance, or the divider's total (top + bottom), kilohms.",
+                      "exclusiveMinimum": 0,
+                      "maximum": 1000000,
+                      "type": "number"
+                    },
+                    "voltage_v": {
+                      "description": "Voltage across it: the pull-up's rail, or the rail the divider spans.",
+                      "maximum": 60,
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": ["kind", "label", "resistance_kohm", "voltage_v"],
+                  "type": "object"
+                },
+                "maxItems": 40,
+                "type": "array"
               },
               "mcu_vdd_v": {
                 "description": "Regulator output voltage (LDO or buck).",
@@ -2217,6 +2598,12 @@
                 "minimum": 0,
                 "type": "number"
               },
+              "target_runtime_years": {
+                "description": "Lifetime the design must reach, years. Adds a budget to the answer.",
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "type": "number"
+              },
               "temperature_c": {
                 "description": "Temperature column to read, e.g. 25, 85 or 125 (STM32G031 example).",
                 "maximum": 175,
@@ -2248,7 +2635,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:569176dcdb3fc8fa7e4f2fe29bb8c49663e75971a812b9be5e4c5bba92b47055"
+          "digest": "sha256:476ab8d97006549670acacd2bb5296e37c53b13f853ebf88a79c92576246195f"
         },
         {
           "name": "datasheetvend_explain_warnings",
@@ -7424,10 +7811,35 @@
         {
           "name": "datasheetvend_solve_pin_mux",
           "title": "Solve simultaneous MCU peripheral pin-muxing",
-          "description": "Check whether MCU buses (I2C, SPI, UART, SDIO, CAN, USB) and a number of ADC channels can each have their own physical pins. Works on any chip: supply your own pins[] (pin_number, pin_name, functions[]), or sample_part_id ('stm32f405rg_lqfp64' or 'stm32g031k8_ufqfpn32') to try it. Ask by number with requested_buses (e.g. {\"CAN\": 1, \"SDIO\": 1}) and requested_adc_channels, and the controller choices that fit come back in layouts[]; or name controllers in selected_peripheral_ids (e.g. ['sdio:sdio', 'i2c:i2c1']). Call with no selection to list the ids. verdict is 'fits', 'fits_unverified' (pins are free, but the pin list does not show those positions can be combined), 'does_not_fit' (with the signals and pins that run out) or 'cannot_tell' (the pin list is incomplete, or names no pins for a bus or for analog inputs asked for). A pin typed input-only ('I', 'INPUT') only listens: MISO, RX, CTS, CAN RX, analog. Microchip SAM SERCOM pads are read with the pad layouts every SAM part offers. Pass pin_routing with the datasheet's own sentence when it says a bus can use any GPIO (ESP32, nRF, TI CC26xx, Dialog, LPC8xx): free GPIO pins then carry that bus, marked 'pin matrix'. Exact matching, no model call, free, no API key, reads no account data. A block printed under one name for several buses (a serial block as UART, I2C or SPI) is given one bus at a time. Remap groups, IO sets, other shared peripherals, DMA, timers and electrical limits are not modelled.",
+          "description": "Check whether MCU buses (I2C, SPI, UART, SDIO, CAN, USB) and a number of ADC channels can each have their own physical pins. Works on any chip: supply your own pins[] (pin_number, pin_name, functions[]), or sample_part_id ('stm32f405rg_lqfp64' or 'stm32g031k8_ufqfpn32') to try it. Ask by number with requested_buses (e.g. {\"CAN\": 1, \"SDIO\": 1}) and requested_adc_channels, and the controller choices that fit come back in layouts[]; or name controllers in selected_peripheral_ids (e.g. ['sdio:sdio', 'i2c:i2c1']). Call with no selection to list the ids. verdict is 'fits', 'fits_unverified' (pins are free, but the pin list does not show those positions can be combined), 'does_not_fit' (with the signals and pins that run out) or 'cannot_tell' (the pin list is incomplete, or names no pins for a bus or for analog inputs asked for). A pin typed input-only ('I', 'INPUT') only listens: MISO, RX, CTS, CAN RX, analog. Microchip SAM SERCOM pads are read with the pad layouts every SAM part offers. Pass pin_routing with the datasheet's own sentence when it says a bus can use any GPIO (ESP32, nRF, TI CC26xx, Dialog, LPC8xx): free GPIO pins then carry that bus, marked 'pin matrix'. requested_pwm_channels asks for timer PWM outputs (TIMx_CH1..CH4, each channel once, never on an input-only pin; max_total_pwm_channels says how many fit). requested_gpio_pins asks for plain GPIO pins besides the buses (spare_gpio_pins lists every one still free). fixed_signals keeps signals the board already routes on their pin (e.g. [{\"signal\": \"USART2_TX\", \"pin\": \"PA2\"}]); a fixed ADC or timer channel counts toward the number asked for. Exact matching, no model call, free, no API key, reads no account data. A block printed under one name for several buses (a serial block as UART, I2C or SPI) is given one bus at a time. Remap groups, IO sets, other shared peripherals, DMA, whether PWM channels share a timer's frequency, and electrical limits are not modelled.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "properties": {
+              "fixed_signals": {
+                "default": [],
+                "description": "Signals the board already routes to a pin (a respin, a fixed connector). Each stays on its pin.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "pin": {
+                      "description": "Pin number or name it must stay on, e.g. 'PA2' or '16'.",
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "signal": {
+                      "description": "Printed signal name, e.g. 'USART2_TX', 'ADC1_IN4', 'TIM3_CH1'.",
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["pin", "signal"],
+                  "type": "object"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
               "locked_pins": {
                 "default": [],
                 "description": "Pins the board already uses, by pin number or pin name.",
@@ -7566,6 +7978,20 @@
                 },
                 "type": "object"
               },
+              "requested_gpio_pins": {
+                "default": 0,
+                "description": "Plain GPIO pins needed besides the buses (LEDs, buttons, chip selects).",
+                "maximum": 256,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "requested_pwm_channels": {
+                "default": 0,
+                "description": "Number of timer PWM outputs needed, each on its own channel (TIMx_CHy) and pin.",
+                "maximum": 64,
+                "minimum": 0,
+                "type": "integer"
+              },
               "reserve_boot_reset_pins": {
                 "default": true,
                 "description": "Reserve boot and reset pins.",
@@ -7645,10 +8071,10 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:4d46a676ffdc9cfd02009fb4832bad912dd4591e8c424f8a5a1b48daf829443a"
+          "digest": "sha256:eae0dc3858d7bb82cf745224f7a8a8d844f46eefbfce6f9abedb879e4477e0e0"
         }
       ],
-      "digest": "sha256:3c64aa28843aacaa31af561635146d1562f06aa0ec2420407cc871082d422110"
+      "digest": "sha256:95ac8c9c0e1d849d67bfc653957cfd9b90d4bf82c035e414c6c18bfcf9ef1211"
     }
   }
 }
