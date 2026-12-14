@@ -20,7 +20,7 @@ import { hasOutsideSources, outsideSourceFiles } from "./outside";
 import { undeclaredLine } from "./undeclared";
 import { checkedLine, isPluginName } from "./subjects";
 import { codeReadLines, sandboxLines } from "./plugin-code";
-import { advisoryUrl, isAdvisoryId } from "@nulladrift/core";
+import { advisoryUrl, isAdvisoryId } from "@stanchly/core";
 import { ADVISORY_ATTRIBUTION, failingAdvisories, notCheckedLine, notLookedUpLine, releaseSpec } from "./advisories";
 import type { ServerAdvisory } from "./types";
 
@@ -445,7 +445,7 @@ export function renderMarkdownReport(report: AuditReport, options: { url?: strin
   lines.push(
     options.url
       ? `Read the full diff and rule on it: ${options.url}`
-      : "Run `nulladrift review` to read the full diff, or `nulladrift review --accept-all` to accept every change.",
+      : "Run `stanchly review` to read the full diff, or `stanchly review --accept-all` to accept every change.",
   );
 
   return lines.join("\n");

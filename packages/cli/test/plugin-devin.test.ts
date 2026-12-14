@@ -26,8 +26,8 @@ let github: string;
 const saved: Record<string, string | undefined> = {};
 
 beforeAll(() => {
-  for (const name of ["NULLADRIFT_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN", "GIT_CONFIG_GLOBAL"]) saved[name] = process.env[name];
-  process.env["NULLADRIFT_TEST_LOCAL_SOURCES"] = "1";
+  for (const name of ["STANCHLY_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN", "GIT_CONFIG_GLOBAL"]) saved[name] = process.env[name];
+  process.env["STANCHLY_TEST_LOCAL_SOURCES"] = "1";
   delete process.env["GITHUB_TOKEN"];
   delete process.env["GH_TOKEN"];
 });
@@ -40,7 +40,7 @@ afterAll(() => {
 });
 
 beforeEach(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), "nulladrift-devin-")));
+  base = await realpath(await mkdtemp(join(tmpdir(), "stanchly-devin-")));
   root = join(base, "project");
   github = join(base, "github");
   process.env["HOME"] = join(base, "home");
@@ -280,7 +280,7 @@ describe("a Devin plugin end to end", () => {
       const init = await captured(() => runInit(options()));
       expect(init.result).toBe(EXIT_CLEAN);
       expect(init.output).toContain("Pinned 2 plugin(s)");
-      expect(init.output).toContain("needs nulladrift 0.22.0 or later: 0.21.0 reads the lock but not those files");
+      expect(init.output).toContain("needs stanchly 0.22.0 or later: 0.21.0 reads the lock but not those files");
       expect((JSON.parse(await readFile(join(root, "mcp.lock"), "utf8")) as { lockfileVersion: number }).lockfileVersion).toBe(3);
       expect((await captured(() => runCheck(options()))).result).toBe(EXIT_CLEAN);
 

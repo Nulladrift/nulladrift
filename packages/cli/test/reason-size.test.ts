@@ -32,7 +32,7 @@ describe("a failure reason", () => {
       request.resume();
       request.on("end", () => response.writeHead(404, { "content-type": "text/plain" }).end(`Not Found. ${"A".repeat(5 * 1024 * 1024)}`));
     });
-    const root = await mkdtemp(join(tmpdir(), "nulladrift-big-reason-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchly-big-reason-"));
     cleanups.push(() => rm(root, { recursive: true, force: true }));
     await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { big: { type: "http", url: `${base}/mcp` } } }), "utf8");
 

@@ -1,7 +1,7 @@
 /**
  * `pnpm crawl` -- measure how often public MCP servers actually change.
  *
- * Deliberately not a `nulladrift` subcommand. The shipped CLI is init / check / review, and this
+ * Deliberately not a `stanchly` subcommand. The shipped CLI is init / check / review, and this
  * is research infrastructure for answering whether the category is real, not a feature anyone
  * installs.
  */

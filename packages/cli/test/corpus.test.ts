@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 async function stateDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "nulladrift-corpus-"));
+  const dir = await mkdtemp(join(tmpdir(), "stanchly-corpus-"));
   dirs.push(dir);
   return dir;
 }

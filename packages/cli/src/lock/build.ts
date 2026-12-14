@@ -1,5 +1,5 @@
 /** Turning a captured surface into the entry that goes in `mcp.lock`. */
-import { byName, lockPrompt, lockResource, lockResourceTemplate, lockTool } from "@nulladrift/core/lock/members";
+import { byName, lockPrompt, lockResource, lockResourceTemplate, lockTool } from "@stanchly/core/lock/members";
 import type { ConfiguredServer } from "../config/types";
 import type { CapturedSurface } from "../mcp/types";
 import { digest, toJson } from "./canonical";
@@ -7,8 +7,8 @@ import { redactArgs, redactCommand, redactCwd } from "./credentials";
 import { sanitizeUrl } from "./normalize";
 import type { LockedMcpServer, LockedTransport, LockPolicy } from "./types";
 
-// Moved to @nulladrift/core, so an agent checking its live tools builds the digests the lock holds.
-export { lockIcons } from "@nulladrift/core/lock/members";
+// Moved to @stanchly/core, so an agent checking its live tools builds the digests the lock holds.
+export { lockIcons } from "@stanchly/core/lock/members";
 
 /**
  * What a server is reached by, written down without the credentials used to reach it.

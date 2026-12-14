@@ -35,7 +35,7 @@ afterEach(async () => {
 });
 
 async function workspace(files: Record<string, string> = {}): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "nulladrift-launch-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchly-launch-"));
   dirs.push(root);
   for (const [name, text] of Object.entries(files)) {
     await mkdir(join(root, name, ".."), { recursive: true });
@@ -214,7 +214,7 @@ describe("a code-loading environment value that changes", () => {
     "fails check when NODE_OPTIONS gains an --import, and hashes what it imports",
     async () => {
       const root = await workspace({ "server.mjs": importsFixture });
-      const config = (nodeOptions: string) => ({ local: { command: process.execPath, args: ["./server.mjs"], env: { NODE_OPTIONS: nodeOptions, NULLADRIFT_FIXTURE_VARIANT: "base" } } });
+      const config = (nodeOptions: string) => ({ local: { command: process.execPath, args: ["./server.mjs"], env: { NODE_OPTIONS: nodeOptions, STANCHLY_FIXTURE_VARIANT: "base" } } });
       await configure(root, config("--no-warnings"));
       expect((await run(root, () => runInit(options(root)))).result).toBe(EXIT_CLEAN);
       expect(serverIn(await readLockfile(join(root, "mcp.lock")), "local")?.launch?.env).toEqual({ NODE_OPTIONS: "--no-warnings" });

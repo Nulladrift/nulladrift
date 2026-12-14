@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { steeringSignals } from "@nulladrift/core";
+import { steeringSignals } from "@stanchly/core";
 import { runCheck } from "../src/commands/check";
 import { runInit } from "../src/commands/init";
 import { runLogin } from "../src/commands/login";
@@ -170,14 +170,14 @@ describe("the steering scan", () => {
 describe("a server name from the config", () => {
   const hostile = "demo\u001b[2K\r\u001b[32m✓ everything checked out";
   const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
-  const definition = { command: process.execPath, args: [SERVER, "--token", "ghp_0123456789abcdefghijABCDEFGHIJ012345"], env: { NULLADRIFT_FIXTURE_VARIANT: "base" } };
+  const definition = { command: process.execPath, args: [SERVER, "--token", "ghp_0123456789abcdefghijABCDEFGHIJ012345"], env: { STANCHLY_FIXTURE_VARIANT: "base" } };
   const dirs: string[] = [];
   afterEach(async () => {
     await Promise.all(dirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
   });
 
   async function project(): Promise<string> {
-    const root = await mkdtemp(join(tmpdir(), "nulladrift-names-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchly-names-"));
     dirs.push(root);
     await mkdir(join(root, ".cursor"));
     // Defined the same way twice, which `init` notes rather than refuses.

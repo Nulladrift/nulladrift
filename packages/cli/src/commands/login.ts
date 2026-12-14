@@ -1,5 +1,5 @@
 /**
- * `nulladrift login <server>` -- the one interactive step.
+ * `stanchly login <server>` -- the one interactive step.
  *
  * A quarter of public MCP servers refuse an anonymous client, and the tool list a server shows
  * may depend on who is asking, so auditing them without credentials would pin the wrong surface
@@ -71,7 +71,7 @@ export async function awaitCallback(expectedState: string): Promise<{ redirectUr
       return;
     }
 
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end("<!doctype html><title>nulladrift</title><p>Authorized. You can close this tab.");
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end("<!doctype html><title>stanchly</title><p>Authorized. You can close this tab.");
     settle?.({ code, state, iss: url.searchParams.get("iss") ?? undefined });
   });
 
@@ -155,7 +155,7 @@ function describeTarget(server: ConfiguredServer): string {
 
 export async function runLogin(options: { projectRoot: string; configFiles: string[]; serverName: string | undefined }): Promise<ExitCode> {
   if (options.serverName === undefined) {
-    process.stderr.write(`${red("which server?")} ${dim("Usage: nulladrift login <server>")}\n`);
+    process.stderr.write(`${red("which server?")} ${dim("Usage: stanchly login <server>")}\n`);
     return EXIT_INCOMPLETE;
   }
 
@@ -208,7 +208,7 @@ export async function runLogin(options: { projectRoot: string; configFiles: stri
 
 export async function runLogout(options: { projectRoot: string; configFiles: string[]; serverName: string | undefined }): Promise<ExitCode> {
   if (options.serverName === undefined) {
-    process.stderr.write(`${red("which server?")} ${dim("Usage: nulladrift logout <server>")}\n`);
+    process.stderr.write(`${red("which server?")} ${dim("Usage: stanchly logout <server>")}\n`);
     return EXIT_INCOMPLETE;
   }
   const found = await findServer(options.projectRoot, options.configFiles, options.serverName);

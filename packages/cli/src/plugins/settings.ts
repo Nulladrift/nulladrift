@@ -16,7 +16,7 @@
  * ways is not audited.
  */
 import { relative, sep } from "node:path";
-import { stableKey } from "@nulladrift/core";
+import { stableKey } from "@stanchly/core";
 import { jsonReason, parseJsonc, withoutBom } from "../config/jsonc";
 import { caseLocator, severalReason } from "../lib/case-paths";
 import { readProjectFile } from "../lock/files";

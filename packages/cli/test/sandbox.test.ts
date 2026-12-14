@@ -39,7 +39,7 @@ describe("sandboxedStdio", () => {
     // Docker volume, created for this package and removed after it.
     expect(args).not.toContain("--volume");
     expect(args).not.toContain("-v");
-    for (const mount of valuesOf(args, "--mount")) expect(mount).toMatch(/^type=volume,src=nulladrift-crawl-[0-9a-f-]{36},dst=\/home\/node/);
+    for (const mount of valuesOf(args, "--mount")) expect(mount).toMatch(/^type=volume,src=stanchly-crawl-[0-9a-f-]{36},dst=\/home\/node/);
   });
 
   it.each(["run", "fetch"] as const)("caps what a runaway package can consume in the %s container", (phase) => {

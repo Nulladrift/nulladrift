@@ -39,41 +39,41 @@ describe("getting a build token", () => {
   it("names the control plane pushed to by its origin, which is the audience it expects", async () => {
     const JWT = "eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ4In0.c2ln";
     const { fetch, asked } = provider({ body: { value: "eyJ.signed.token" } });
-    await acquireBuildToken({ env: ACTIONS, fetch, apiUrl: "https://nulladrift.acme.internal/api/" });
-    expect(new URL(asked[0]!.url).searchParams.get("audience")).toBe("https://nulladrift.acme.internal");
+    await acquireBuildToken({ env: ACTIONS, fetch, apiUrl: "https://stanchly.acme.internal/api/" });
+    expect(new URL(asked[0]!.url).searchParams.get("audience")).toBe("https://stanchly.acme.internal");
     // A configured audience still wins, on both sides.
-    expect(buildAudience("https://nulladrift.acme.internal", { NULLADRIFT_BUILD_AUDIENCE: "nulladrift-acme" })).toBe("nulladrift-acme");
+    expect(buildAudience("https://stanchly.acme.internal", { STANCHLY_BUILD_AUDIENCE: "stanchly-acme" })).toBe("stanchly-acme");
     // An address that is not one leaves the old audience rather than throwing.
     expect(buildAudience("not a url", {})).toBe(DEFAULT_AUDIENCE);
     // Buildkite and CircleCI are asked for the same.
     const run = vi.fn(async () => JWT);
-    await acquireBuildToken({ env: { BUILDKITE: "true" }, run, apiUrl: "https://nulladrift.acme.internal" });
-    expect(run).toHaveBeenCalledWith("buildkite-agent", ["oidc", "request-token", "--audience", "https://nulladrift.acme.internal"], expect.any(Number));
+    await acquireBuildToken({ env: { BUILDKITE: "true" }, run, apiUrl: "https://stanchly.acme.internal" });
+    expect(run).toHaveBeenCalledWith("buildkite-agent", ["oidc", "request-token", "--audience", "https://stanchly.acme.internal"], expect.any(Number));
   });
 
   it("names the audience to add when Bitbucket's token is not handed over", async () => {
     const JWT = "eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ4In0.c2ln";
-    expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_STEP_OIDC_TOKEN: JWT }, apiUrl: "https://nulladrift.acme.internal" })).toEqual({
-      hint: expect.stringContaining("oidc: audiences: [https://nulladrift.acme.internal]"),
+    expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_STEP_OIDC_TOKEN: JWT }, apiUrl: "https://stanchly.acme.internal" })).toEqual({
+      hint: expect.stringContaining("oidc: audiences: [https://stanchly.acme.internal]"),
     });
   });
 
   it("honours an audience the control plane was configured with", async () => {
     const { fetch, asked } = provider({ body: { value: "t" } });
-    await acquireBuildToken({ env: { ...ACTIONS, NULLADRIFT_BUILD_AUDIENCE: "nulladrift-acme" }, fetch });
-    expect(new URL(asked[0]!.url).searchParams.get("audience")).toBe("nulladrift-acme");
+    await acquireBuildToken({ env: { ...ACTIONS, STANCHLY_BUILD_AUDIENCE: "stanchly-acme" }, fetch });
+    expect(new URL(asked[0]!.url).searchParams.get("audience")).toBe("stanchly-acme");
   });
 
   // What `${{ vars.X }}` gives a workflow when the variable is unset. It asked for `audience=`.
   it("treats an empty audience as unset, rather than asking for a token minted for nobody", async () => {
     const { fetch, asked } = provider({ body: { value: "t" } });
-    await acquireBuildToken({ env: { ...ACTIONS, NULLADRIFT_BUILD_AUDIENCE: "" }, fetch });
-    expect(new URL(asked[0]!.url).searchParams.get("audience")).toBe("nulladrift");
+    await acquireBuildToken({ env: { ...ACTIONS, STANCHLY_BUILD_AUDIENCE: "" }, fetch });
+    expect(new URL(asked[0]!.url).searchParams.get("audience")).toBe("stanchly");
   });
 
   it("prefers a token somebody set on purpose, which is how GitLab's id_tokens arrive", async () => {
     const { fetch, asked } = provider({ body: { value: "from-github" } });
-    expect(await acquireBuildToken({ env: { ...ACTIONS, NULLADRIFT_ID_TOKEN: "from-gitlab" }, fetch })).toEqual({ token: "from-gitlab", source: "environment" });
+    expect(await acquireBuildToken({ env: { ...ACTIONS, STANCHLY_ID_TOKEN: "from-gitlab" }, fetch })).toEqual({ token: "from-gitlab", source: "environment" });
     expect(asked).toHaveLength(0);
   });
 
@@ -100,24 +100,24 @@ describe("getting a token for one reading's bytes", () => {
   const DIGEST = "a".repeat(64);
 
   it("names the control plane and the reading's sha256 in the audience", () => {
-    expect(readingAudience("https://api.nulladrift.example/", DIGEST)).toBe(`https://api.nulladrift.example#sha256:${DIGEST}`);
+    expect(readingAudience("https://api.stanchly.example/", DIGEST)).toBe(`https://api.stanchly.example#sha256:${DIGEST}`);
   });
 
   it("names the control plane by the origin pushed to, unless an audience was configured", () => {
-    expect(readingAudienceBase("https://api.nulladrift.example/v1/", {})).toBe("https://api.nulladrift.example");
-    expect(readingAudienceBase("https://api.nulladrift.example", { NULLADRIFT_BUILD_AUDIENCE: "nulladrift-acme" })).toBe("nulladrift-acme");
+    expect(readingAudienceBase("https://api.stanchly.example/v1/", {})).toBe("https://api.stanchly.example");
+    expect(readingAudienceBase("https://api.stanchly.example", { STANCHLY_BUILD_AUDIENCE: "stanchly-acme" })).toBe("stanchly-acme");
   });
 
   it("asks GitHub Actions for one minted for that audience", async () => {
     const { fetch, asked } = provider({ body: { value: "eyJ.reading.token" } });
-    const audience = readingAudience("https://api.nulladrift.example", DIGEST);
+    const audience = readingAudience("https://api.stanchly.example", DIGEST);
     expect(await acquireReadingToken(audience, { env: ACTIONS, fetch })).toEqual({ token: "eyJ.reading.token", source: "github-actions" });
     expect(new URL(asked[0]!.url).searchParams.get("audience")).toBe(audience);
   });
 
   it("asks for nothing outside GitHub Actions, where a token's audience is fixed before the job runs", async () => {
     const { fetch, asked } = provider({ body: { value: "t" } });
-    expect(await acquireReadingToken("x", { env: { NULLADRIFT_ID_TOKEN: "from-gitlab" }, fetch })).toBeUndefined();
+    expect(await acquireReadingToken("x", { env: { STANCHLY_ID_TOKEN: "from-gitlab" }, fetch })).toBeUndefined();
     expect(asked).toEqual([]);
   });
 });
@@ -147,7 +147,7 @@ describe("build tokens from more CI providers", () => {
 
   it("asks CircleCI with the audience as a claim", async () => {
     calls.length = 0;
-    expect(await acquireBuildToken({ env: { CIRCLECI: "true", NULLADRIFT_BUILD_AUDIENCE: "https://np.example" }, run: run(JWT) })).toEqual({ token: JWT, source: "circleci" });
+    expect(await acquireBuildToken({ env: { CIRCLECI: "true", STANCHLY_BUILD_AUDIENCE: "https://np.example" }, run: run(JWT) })).toEqual({ token: JWT, source: "circleci" });
     expect(calls).toEqual([["circleci", ["run", "oidc", "get", "--claims", '{"aud":"https://np.example"}']]]);
   });
 
@@ -158,14 +158,14 @@ describe("build tokens from more CI providers", () => {
   });
 
   it("never sends Bitbucket's step token unasked: its workspace audience is the one AWS and others trust", async () => {
-    expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_STEP_OIDC_TOKEN: JWT } })).toEqual({ hint: expect.stringMatching(/NULLADRIFT_ID_TOKEN/) });
+    expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_STEP_OIDC_TOKEN: JWT } })).toEqual({ hint: expect.stringMatching(/STANCHLY_ID_TOKEN/) });
     expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9" } })).toBeUndefined();
     // Handed over on purpose, with this control plane's audience added in the step, it is sent.
-    expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_STEP_OIDC_TOKEN: JWT, NULLADRIFT_ID_TOKEN: JWT } })).toEqual({ token: JWT, source: "environment" });
+    expect(await acquireBuildToken({ env: { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_STEP_OIDC_TOKEN: JWT, STANCHLY_ID_TOKEN: JWT } })).toEqual({ token: JWT, source: "environment" });
     expect(await acquireReadingToken("https://api.example#sha256:ab", { env: { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_STEP_OIDC_TOKEN: JWT } })).toBeUndefined();
   });
 
   it("still prefers a token somebody set on purpose", async () => {
-    expect(await acquireBuildToken({ env: { BUILDKITE: "true", NULLADRIFT_ID_TOKEN: "set" }, run: run(JWT) })).toEqual({ token: "set", source: "environment" });
+    expect(await acquireBuildToken({ env: { BUILDKITE: "true", STANCHLY_ID_TOKEN: "set" }, run: run(JWT) })).toEqual({ token: "set", source: "environment" });
   });
 });

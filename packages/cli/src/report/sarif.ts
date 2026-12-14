@@ -8,7 +8,7 @@ import { isAbsolute, relative, sep } from "node:path";
  * time, while a genuinely new change gets a new fingerprint.
  */
 import { createHash } from "node:crypto";
-import { stableKey } from "@nulladrift/core";
+import { stableKey } from "@stanchly/core";
 import type { Change, ChangeKind, Severity } from "../diff/types";
 import { CHANGE_KINDS, SEVERITY } from "../diff/types";
 import { helpUriFor, publishedDocsUrl } from "../lib/meta";
@@ -129,7 +129,7 @@ const RULE_HELP: Partial<Record<ChangeKind, string>> = {
  * A result's `message.text`, with `[`, `]` and the backslash itself escaped by a backslash. SARIF reads
  * `[text](target)` in a plain-text message as a link (3.11.6), so a server name or a description
  * in one would have a viewer show a link the server wrote, under text the server chose. Escaped
- * as SARIF provides (3.11.5), a viewer shows the brackets as text; nulladrift writes no link of
+ * as SARIF provides (3.11.5), a viewer shows the brackets as text; stanchly writes no link of
  * its own in a message.
  */
 export function sarifPlainText(text: string): string {
@@ -335,7 +335,7 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
       {
         tool: {
           driver: {
-            name: "nulladrift",
+            name: "stanchly",
             version: VERSION,
             ...(publishedDocsUrl() === undefined ? {} : { informationUri: publishedDocsUrl() }),
             rules: [

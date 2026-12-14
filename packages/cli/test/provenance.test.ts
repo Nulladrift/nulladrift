@@ -180,7 +180,7 @@ describe("resolving against a registry", () => {
 
     // `latest` is what npx would have run, and the pin records the version it meant today.
     expect(pinned).toEqual({ ecosystem: "npm", name: "@scope/pkg", version: "2.3.1", integrity: "sha512-abc" });
-    expect((asked[0]?.init?.headers as Record<string, string>)["user-agent"]).toMatch(/^nulladrift\//);
+    expect((asked[0]?.init?.headers as Record<string, string>)["user-agent"]).toMatch(/^stanchly\//);
   });
 
   it("asks for a name with more than one slash as one path segment, never as another package's document", async () => {
@@ -267,7 +267,7 @@ describe("resolving against a registry", () => {
     });
 
     it("is pinned by the hash of its contents", async () => {
-      const dir = await mkdtemp(join(tmpdir(), "nulladrift-provenance-"));
+      const dir = await mkdtemp(join(tmpdir(), "stanchly-provenance-"));
       dirs.push(dir);
       const path = join(dir, "server.js");
       await writeFile(path, "console.log('hi')\n");

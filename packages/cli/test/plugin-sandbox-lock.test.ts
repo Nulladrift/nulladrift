@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020";
 import addFormats from "ajv-formats";
-import { policyInputFromLock } from "@nulladrift/core";
+import { policyInputFromLock } from "@stanchly/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { runCheck } from "../src/commands/check";
 import { runInit } from "../src/commands/init";
@@ -66,8 +66,8 @@ let stub: string;
 const saved: Record<string, string | undefined> = {};
 
 beforeAll(() => {
-  for (const name of ["NULLADRIFT_TEST_LOCAL_SOURCES", "HOME", "PATH", "GITHUB_TOKEN", "GH_TOKEN"]) saved[name] = process.env[name];
-  process.env["NULLADRIFT_TEST_LOCAL_SOURCES"] = "1";
+  for (const name of ["STANCHLY_TEST_LOCAL_SOURCES", "HOME", "PATH", "GITHUB_TOKEN", "GH_TOKEN"]) saved[name] = process.env[name];
+  process.env["STANCHLY_TEST_LOCAL_SOURCES"] = "1";
   delete process.env["GITHUB_TOKEN"];
   delete process.env["GH_TOKEN"];
 });
@@ -80,7 +80,7 @@ afterAll(() => {
 });
 
 beforeEach(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), "nulladrift-sandbox-lock-")));
+  base = await realpath(await mkdtemp(join(tmpdir(), "stanchly-sandbox-lock-")));
   root = join(base, "project");
   market = join(base, "market");
   stub = join(base, "bin");
@@ -170,7 +170,7 @@ describe("init", () => {
       expect(output).toContain(`✓ ${SERVER}  2 tools`);
       expect(output).toContain("Read as text for passages to the model: mcp/dist/server.cjs.");
       expect(output).toContain("Started in a sandbox (Docker, no network, the plugin read-only, nothing from this machine) to read its tools: 2 tools, pinned like any server's.");
-      expect(output).toContain("This lock pins the tools of MCP servers whose code is in their plugin, measured in a sandbox, so it is lockfileVersion 5 and needs nulladrift 0.26.0 or later");
+      expect(output).toContain("This lock pins the tools of MCP servers whose code is in their plugin, measured in a sandbox, so it is lockfileVersion 5 and needs stanchly 0.26.0 or later");
       expect(minimumReader(lock.subjects)).toBe("0.26.0");
     },
     TIMEOUT,
@@ -256,7 +256,7 @@ describe("check", () => {
       expect(report.changes.map((change) => `${change.kind} ${change.server}`)).toEqual([`plugin.code.changed ${KEY}`]);
       expect(report.pluginCodeServers.find((entry) => entry.server === SERVER)?.sandbox).toEqual({
         state: "held",
-        reason: "check never starts a plugin's code, and its plugin's files changed since its tools were measured; `nulladrift review` measures it again",
+        reason: "check never starts a plugin's code, and its plugin's files changed since its tools were measured; `stanchly review` measures it again",
       });
 
       const human = await check();
@@ -361,7 +361,7 @@ describe("review", () => {
       const run = await captured(() => runReview({ ...options({ runner: new HostSandbox() }), acceptAll: true }));
       expect(run.output).toContain(`${SERVER}\n`);
       expect(run.output).toContain("server.added");
-      expect(run.output).toContain("lockfileVersion 5 and needs nulladrift 0.26.0 or later");
+      expect(run.output).toContain("lockfileVersion 5 and needs stanchly 0.26.0 or later");
       expect((await readLockfile(join(root, "mcp.lock"))).lockfileVersion).toBe(5);
     },
     TIMEOUT,
@@ -374,7 +374,7 @@ describe("the version-5 lock", () => {
     async () => {
       const { lock } = await initMeasured();
       const text = serializeLockfile(lock);
-      expect(() => parseLockfile(text, "mcp.lock", [2, 3, 4])).toThrow("mcp.lock is lockfileVersion 5; this build understands 2, 3 and 4. Upgrade nulladrift rather than letting it guess.");
+      expect(() => parseLockfile(text, "mcp.lock", [2, 3, 4])).toThrow("mcp.lock is lockfileVersion 5; this build understands 2, 3 and 4. Upgrade stanchly rather than letting it guess.");
       expect(parseLockfile(text, "mcp.lock").subjects[SERVER]).toEqual(lock.subjects[SERVER]);
       expect(lockfileVersionFor(lock.subjects)).toBe(5);
 
@@ -398,7 +398,7 @@ describe("the version-5 lock", () => {
       const out = join(base, "policy");
       const run = await captured(() => runPolicy({ action: "export", projectRoot: root, lockPath: join(root, "mcp.lock"), out, client: "claude-code", strict: false, json: false }));
       expect(run.output).toContain(SERVER);
-      const written = JSON.parse(await readFile(join(out, "claude-code", "managed-settings.d", "50-nulladrift.json"), "utf8")) as { allowedMcpServers: unknown[] };
+      const written = JSON.parse(await readFile(join(out, "claude-code", "managed-settings.d", "50-stanchly.json"), "utf8")) as { allowedMcpServers: unknown[] };
       expect(written.allowedMcpServers).toEqual([]);
     },
     TIMEOUT,

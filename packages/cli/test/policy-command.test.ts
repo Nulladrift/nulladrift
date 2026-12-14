@@ -1,5 +1,5 @@
 /**
- * `nulladrift policy export` and `policy check`, run as a user would: a lock on disk, files out.
+ * `stanchly policy export` and `policy check`, run as a user would: a lock on disk, files out.
  *
  * The formats themselves are tested in core (`core/test/policy.test.ts`). These tests cover what
  * the command adds: where files go, what it says about servers it could not name or that float,
@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { reseal } from "@nulladrift/core";
+import { reseal } from "@stanchly/core";
 import { runPolicy, type PolicyOptions } from "../src/commands/policy";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE } from "../src/lib/exit";
 import { buildLockedServer } from "../src/lock/build";
@@ -23,7 +23,7 @@ import { configured, http, lockWith, stdio, surface } from "./helpers";
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "nulladrift-policy-"));
+  root = await mkdtemp(join(tmpdir(), "stanchly-policy-"));
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
@@ -67,19 +67,19 @@ async function filesUnder(dir: string): Promise<string[]> {
 }
 
 describe("policy export", () => {
-  it("writes one file per client and a README, into ./nulladrift-policy by default", async () => {
+  it("writes one file per client and a README, into ./stanchly-policy by default", async () => {
     await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]), remote: http("https://mcp.example.com/mcp") });
     const run = await captured(() => runPolicy(options({})));
     expect(run.result).toBe(EXIT_CLEAN);
-    expect(await filesUnder(join(root, "nulladrift-policy"))).toEqual([
+    expect(await filesUnder(join(root, "stanchly-policy"))).toEqual([
       "README.md",
-      "claude-code/managed-settings.d/50-nulladrift.json",
+      "claude-code/managed-settings.d/50-stanchly.json",
       "codex/requirements.toml",
       "copilot/managed-settings.json",
       "cursor/dashboard-allowlist.txt",
       "cursor/permissions.json",
     ]);
-    const readme = await readFile(join(root, "nulladrift-policy", "README.md"), "utf8");
+    const readme = await readFile(join(root, "stanchly-policy", "README.md"), "utf8");
     expect(readme).toContain("cannot see a tool's definition");
     expect(run.stdout).toContain("Policy for 2 approved server(s)");
   });
@@ -135,7 +135,7 @@ describe("policy check", () => {
 
   async function exportClaude(): Promise<string> {
     await captured(() => runPolicy(options({ client: "claude-code" })));
-    return readFile(join(root, "nulladrift-policy", "claude-code", "managed-settings.d", "50-nulladrift.json"), "utf8");
+    return readFile(join(root, "stanchly-policy", "claude-code", "managed-settings.d", "50-stanchly.json"), "utf8");
   }
 
   it("passes when the deployed file is what export wrote", async () => {
@@ -196,7 +196,7 @@ describe("policy check for Codex", () => {
     expect(run.result).toBe(EXIT_CLEAN);
     // And what export writes, byte for byte, matches too.
     await captured(() => runPolicy(options({ client: "codex" })));
-    await deploy(await readFile(join(root, "nulladrift-policy", "codex", "requirements.toml"), "utf8"));
+    await deploy(await readFile(join(root, "stanchly-policy", "codex", "requirements.toml"), "utf8"));
     expect((await check()).result).toBe(EXIT_CLEAN);
   });
 
@@ -234,7 +234,7 @@ describe("policy check for Codex", () => {
     await deploy('allowed_approval_policies = ["never"]\n');
     expect((await check()).stdout).toMatch(/Weakens the policy:\s+`mcp_servers` is not set, so Codex allows every MCP server\s+`marketplaces.restrict_to_allowed_sources` is not true/);
 
-    await deploy('[marketplaces]\nrestrict_to_allowed_sources = true\n\n[plugins."nulladrift-refuses-unlisted-plugin-servers@nulladrift"]\nmcp_servers = {}\n\n[mcp_servers.docs.identity]\nurl = { match = "regex", value = ".*" }\n');
+    await deploy('[marketplaces]\nrestrict_to_allowed_sources = true\n\n[plugins."stanchly-refuses-unlisted-plugin-servers@stanchly"]\nmcp_servers = {}\n\n[mcp_servers.docs.identity]\nurl = { match = "regex", value = ".*" }\n');
     const unreadable = JSON.parse((await check(true)).stdout) as { problems: string[] };
     expect(unreadable.problems).toEqual(["docs: not an entry Codex can read (a regex rule takes `expression` and nothing else)"]);
 
@@ -269,11 +269,11 @@ describe("policy check against the control plane", () => {
   async function approvedPolicy(): Promise<string> {
     await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]) });
     await captured(() => runPolicy(options({ client: "claude-code" })));
-    return readFile(join(root, "nulladrift-policy", "claude-code", "managed-settings.d", "50-nulladrift.json"), "utf8");
+    return readFile(join(root, "stanchly-policy", "claude-code", "managed-settings.d", "50-stanchly.json"), "utf8");
   }
 
   const serve = (content: string) => {
-    answer = { status: 200, body: JSON.stringify({ files: [{ client: "claude-code", path: "claude-code/managed-settings.d/50-nulladrift.json", content }] }) };
+    answer = { status: 200, body: JSON.stringify({ files: [{ client: "claude-code", path: "claude-code/managed-settings.d/50-stanchly.json", content }] }) };
   };
 
   it("compares with the control plane's approvals, sending the read token and the project", async () => {
@@ -289,7 +289,7 @@ describe("policy check against the control plane", () => {
   it("takes Codex's requirements.toml from the control plane's answer", async () => {
     await writeLock({ pinned: stdio("npx", ["-y", "pinned-server@1.2.3"]) });
     await captured(() => runPolicy(options({ client: "codex" })));
-    const toml = await readFile(join(root, "nulladrift-policy", "codex", "requirements.toml"), "utf8");
+    const toml = await readFile(join(root, "stanchly-policy", "codex", "requirements.toml"), "utf8");
     answer = { status: 200, body: JSON.stringify({ files: [{ client: "codex", path: "codex/requirements.toml", content: toml }] }) };
     await writeFile(join(root, "deployed.toml"), toml);
     const run = await captured(() => runPolicy(options({ action: "check", client: "codex", deployed: "deployed.toml", apiUrl: base, token: TOKEN })));
@@ -319,14 +319,14 @@ describe("policy check against the control plane", () => {
 
   it("needs a token, refuses plain http to another machine, and never follows a redirect", async () => {
     await writeFile(join(root, "deployed.json"), "{}");
-    const saved = process.env["NULLADRIFT_TOKEN"];
-    delete process.env["NULLADRIFT_TOKEN"];
+    const saved = process.env["STANCHLY_TOKEN"];
+    delete process.env["STANCHLY_TOKEN"];
     try {
       const noToken = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "deployed.json", apiUrl: base })));
       expect(noToken.result).toBe(EXIT_INCOMPLETE);
       expect(noToken.stderr).toMatch(/needs a read token/);
     } finally {
-      if (saved !== undefined) process.env["NULLADRIFT_TOKEN"] = saved;
+      if (saved !== undefined) process.env["STANCHLY_TOKEN"] = saved;
     }
     const plain = await captured(() => runPolicy(options({ action: "check", client: "claude-code", deployed: "deployed.json", apiUrl: "http://control.example.com", token: TOKEN })));
     expect(plain.result).toBe(EXIT_INCOMPLETE);
@@ -339,27 +339,27 @@ describe("policy check against the control plane", () => {
 });
 
 describe("policy --wrap", () => {
-  const wrap = { command: ["npx", "-y", "nulladrift@0.17.0"], lock: "/etc/nulladrift/mcp.lock" };
-  const DROP_IN = "nulladrift-policy/claude-code/managed-settings.d/50-nulladrift.json";
+  const wrap = { command: ["npx", "-y", "stanchly@0.17.0"], lock: "/etc/stanchly/mcp.lock" };
+  const DROP_IN = "stanchly-policy/claude-code/managed-settings.d/50-stanchly.json";
 
-  it("allows each stdio server only as started through nulladrift run, and a remote one by its URL", async () => {
+  it("allows each stdio server only as started through stanchly run, and a remote one by its URL", async () => {
     await writeLock({ memory: stdio("npx", ["-y", "@modelcontextprotocol/server-memory@2.2.2"]), remote: http("https://mcp.example.com/mcp") });
     const run = await captured(() => runPolicy(options({ client: "claude-code", wrap })));
     expect(run.result).toBe(EXIT_CLEAN);
     const file = JSON.parse(await readFile(join(root, DROP_IN), "utf8"));
     expect(file.allowedMcpServers).toEqual([
-      { serverCommand: ["npx", "-y", "nulladrift@0.17.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock", "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"] },
+      { serverCommand: ["npx", "-y", "stanchly@0.17.0", "run", "--server", "memory", "--lock", "/etc/stanchly/mcp.lock", "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"] },
       { serverUrl: "https://mcp.example.com/mcp" },
     ]);
-    expect(await readFile(join(root, "nulladrift-policy/README.md"), "utf8")).toMatch(/## Started through nulladrift run[\s\S]*"--lock","\/etc\/nulladrift\/mcp\.lock"/);
+    expect(await readFile(join(root, "stanchly-policy/README.md"), "utf8")).toMatch(/## Started through stanchly run[\s\S]*"--lock","\/etc\/stanchly\/mcp\.lock"/);
   });
 
-  it("still names the server's own package when its version floats, not nulladrift's", async () => {
+  it("still names the server's own package when its version floats, not stanchly's", async () => {
     await writeLock({ memory: stdio("npx", ["-y", "@modelcontextprotocol/server-memory"]) });
     const run = await captured(() => runPolicy(options({ client: "claude-code", wrap, json: true })));
     const floating = JSON.parse(run.stdout).floating as Array<{ subject: string; asked: string }>;
     expect(floating.map((note) => note.subject)).toEqual(["memory"]);
-    expect(JSON.stringify(floating)).not.toMatch(/nulladrift@/);
+    expect(JSON.stringify(floating)).not.toMatch(/stanchly@/);
   });
 
   it("refuses a lock path that is not absolute, which each client would read from a different place", async () => {
@@ -383,27 +383,27 @@ describe("policy --wrap", () => {
     expect(run.result).toBe(EXIT_CLEAN);
     const file = JSON.parse(await readFile(join(root, DROP_IN), "utf8"));
     expect(file.allowedMcpServers).toEqual([
-      { serverCommand: ["npx", "-y", "nulladrift@0.17.0", "run", "--enforce", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock", "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"] },
+      { serverCommand: ["npx", "-y", "stanchly@0.17.0", "run", "--enforce", "--server", "memory", "--lock", "/etc/stanchly/mcp.lock", "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"] },
       { serverUrl: "https://mcp.example.com/mcp" },
     ]);
-    const readme = await readFile(join(root, "nulladrift-policy/README.md"), "utf8");
+    const readme = await readFile(join(root, "stanchly-policy/README.md"), "utf8");
     expect(readme).toMatch(/"run","--enforce","--server","memory"/);
     expect(readme).toMatch(/The wrapper runs as `run --enforce`[\s\S]*A remote server keeps its URL, and\nnothing filters what it lists/);
-    expect(readme).toMatch(/--wrap --wrap-lock \/etc\/nulladrift\/mcp\.lock --enforce\./);
+    expect(readme).toMatch(/--wrap --wrap-lock \/etc\/stanchly\/mcp\.lock --enforce\./);
     expect(readme).not.toMatch(/It never refuses a server/);
   });
 
   it("without --enforce, writes exactly what it wrote before", async () => {
     await writeLock({ memory: stdio("npx", ["-y", "@modelcontextprotocol/server-memory@2.2.2"]) });
     await captured(() => runPolicy(options({ client: "claude-code", wrap })));
-    const readme = await readFile(join(root, "nulladrift-policy/README.md"), "utf8");
+    const readme = await readFile(join(root, "stanchly-policy/README.md"), "utf8");
     expect(readme).toContain(`The wrapper starts the server at once with the client's own stdin and stdout, so nothing of the
 protocol passes through it. While the server runs, it compares the command, the artifact behind it
-and any code-loading variables (\`NODE_OPTIONS\`, \`LD_PRELOAD\`) with \`/etc/nulladrift/mcp.lock\`, and
+and any code-loading variables (\`NODE_OPTIONS\`, \`LD_PRELOAD\`) with \`/etc/stanchly/mcp.lock\`, and
 writes what differs to stderr, which the client keeps in its MCP logs. It never refuses a server;
-the policy does that. Deploy the lock to \`/etc/nulladrift/mcp.lock\` on every machine, beside the policy.`);
-    expect(readme).toContain('"args": ["-y","nulladrift@0.17.0","run","--server","memory","--lock","/etc/nulladrift/mcp.lock","--","npx","-y","@modelcontextprotocol/server-memory@2.2.2"]');
-    expect(readme).toContain("The client enforces it;\nNulladrift is not involved at runtime.");
+the policy does that. Deploy the lock to \`/etc/stanchly/mcp.lock\` on every machine, beside the policy.`);
+    expect(readme).toContain('"args": ["-y","stanchly@0.17.0","run","--server","memory","--lock","/etc/stanchly/mcp.lock","--","npx","-y","@modelcontextprotocol/server-memory@2.2.2"]');
+    expect(readme).toContain("The client enforces it;\nStanchly is not involved at runtime.");
     expect(readme).toContain("- Windows: `C:\\Program Files\\ClaudeCode\\managed-settings.d\\`");
   });
 
@@ -412,7 +412,7 @@ the policy does that. Deploy the lock to \`/etc/nulladrift/mcp.lock\` on every m
     lock.unaudited = { private: { transport: { type: "stdio", command: "node", args: ["private.js"] } } };
     await writeLockfile(join(root, "mcp.lock"), lock);
     const run = await captured(() => runPolicy(options({ client: "claude-code", wrap: { ...wrap, enforce: true } })));
-    expect(run.stdout).toMatch(/refused at launch by run --enforce[\s\S]*private: audit it with `nulladrift review`/);
+    expect(run.stdout).toMatch(/refused at launch by run --enforce[\s\S]*private: audit it with `stanchly review`/);
     const json = await captured(() => runPolicy(options({ client: "claude-code", wrap: { ...wrap, enforce: true }, json: true })));
     expect(JSON.parse(json.stdout).refusedAtLaunch).toEqual(["private"]);
     // Without --enforce, nothing new is said, and the JSON is as it was.
@@ -422,10 +422,10 @@ the policy does that. Deploy the lock to \`/etc/nulladrift/mcp.lock\` on every m
 
   it.each(["claude-code", "copilot", "cursor", "codex"] as const)("checks a deployed %s policy with or without --enforce as it should", async (client) => {
     await writeLock({ memory: stdio("npx", ["-y", "@modelcontextprotocol/server-memory@2.2.2"]) });
-    const file = { "claude-code": DROP_IN, copilot: "nulladrift-policy/copilot/managed-settings.json", cursor: "nulladrift-policy/cursor/permissions.json", codex: "nulladrift-policy/codex/requirements.toml" }[client];
+    const file = { "claude-code": DROP_IN, copilot: "stanchly-policy/copilot/managed-settings.json", cursor: "stanchly-policy/cursor/permissions.json", codex: "stanchly-policy/codex/requirements.toml" }[client];
     const check = async (deployedWrap: typeof wrap & { enforce?: boolean }, checkWrap: typeof wrap & { enforce?: boolean }) => {
       await captured(() => runPolicy(options({ client, wrap: deployedWrap, out: "deployed" })));
-      return captured(() => runPolicy(options({ action: "check", client, deployed: join(root, file.replace("nulladrift-policy", "deployed")), wrap: checkWrap })));
+      return captured(() => runPolicy(options({ action: "check", client, deployed: join(root, file.replace("stanchly-policy", "deployed")), wrap: checkWrap })));
     };
     // A plain check accepts a deployment that enforces, and one that does not.
     expect((await check({ ...wrap, enforce: true }, wrap)).result).toBe(EXIT_CLEAN);
@@ -451,23 +451,23 @@ describe.skipIf(process.platform === "win32")("policy export and links a checkou
     await writeLock(files);
     await mkdir(join(root, ".git"));
     await writeFile(join(root, ".git", "config"), "[core]\n");
-    await mkdir(join(root, "nulladrift-policy", "cursor"), { recursive: true });
-    await symlink(join(root, ".git", "config"), join(root, "nulladrift-policy", "cursor", "dashboard-allowlist.txt"));
+    await mkdir(join(root, "stanchly-policy", "cursor"), { recursive: true });
+    await symlink(join(root, ".git", "config"), join(root, "stanchly-policy", "cursor", "dashboard-allowlist.txt"));
     const { result, stderr } = await captured(() => runPolicy(options({})));
     expect(result).toBe(EXIT_INCOMPLETE);
-    expect(stderr).toMatch(/nulladrift-policy\/cursor\/dashboard-allowlist\.txt is a symbolic link/);
+    expect(stderr).toMatch(/stanchly-policy\/cursor\/dashboard-allowlist\.txt is a symbolic link/);
     expect(await readFile(join(root, ".git", "config"), "utf8")).toBe("[core]\n");
   });
 
   it("does not write into a linked folder, whether the output folder or one inside it", async () => {
     await writeLock(files);
-    const elsewhere = await mkdtemp(join(tmpdir(), "nulladrift-elsewhere-"));
+    const elsewhere = await mkdtemp(join(tmpdir(), "stanchly-elsewhere-"));
     try {
-      await symlink(elsewhere, join(root, "nulladrift-policy"));
+      await symlink(elsewhere, join(root, "stanchly-policy"));
       expect((await captured(() => runPolicy(options({})))).result).toBe(EXIT_INCOMPLETE);
-      await rm(join(root, "nulladrift-policy"));
-      await mkdir(join(root, "nulladrift-policy"));
-      await symlink(elsewhere, join(root, "nulladrift-policy", "claude-code"));
+      await rm(join(root, "stanchly-policy"));
+      await mkdir(join(root, "stanchly-policy"));
+      await symlink(elsewhere, join(root, "stanchly-policy", "claude-code"));
       expect((await captured(() => runPolicy(options({})))).result).toBe(EXIT_INCOMPLETE);
       expect(await readdir(elsewhere)).toEqual([]);
     } finally {
@@ -478,9 +478,9 @@ describe.skipIf(process.platform === "win32")("policy export and links a checkou
   it("replaces what it wrote before, and leaves nothing beside it", async () => {
     await writeLock(files);
     expect((await captured(() => runPolicy(options({})))).result).toBe(EXIT_CLEAN);
-    const first = await filesUnder(join(root, "nulladrift-policy"));
+    const first = await filesUnder(join(root, "stanchly-policy"));
     expect((await captured(() => runPolicy(options({})))).result).toBe(EXIT_CLEAN);
-    expect(await filesUnder(join(root, "nulladrift-policy"))).toEqual(first);
+    expect(await filesUnder(join(root, "stanchly-policy"))).toEqual(first);
   });
 });
 
@@ -505,7 +505,7 @@ describe("policy export with plugins", () => {
   }
 
   const claudeFile = async () =>
-    JSON.parse(await readFile(join(root, "nulladrift-policy", "claude-code", "managed-settings.d", "50-nulladrift.json"), "utf8")) as { strictKnownMarketplaces: unknown[]; disableCommandPluginSources: boolean };
+    JSON.parse(await readFile(join(root, "stanchly-policy", "claude-code", "managed-settings.d", "50-stanchly.json"), "utf8")) as { strictKnownMarketplaces: unknown[]; disableCommandPluginSources: boolean };
 
   it("allows the marketplace a pinned plugin comes from, as declared, and passes --strict when it is declared at a commit", async () => {
     await writePluginLock({ [KEY]: pinnedPlugin({ source: "github", repo: "acme/tools", ref: COMMIT }) });
@@ -513,7 +513,7 @@ describe("policy export with plugins", () => {
     expect(run.result).toBe(EXIT_CLEAN);
     expect(run.stdout).toContain("Policy for 1 approved server(s) and 1 approved plugin(s)");
     expect(await claudeFile()).toMatchObject({ strictKnownMarketplaces: [{ source: "github", repo: "acme/tools", ref: COMMIT }], disableCommandPluginSources: true });
-    const readme = await readFile(join(root, "nulladrift-policy", "README.md"), "utf8");
+    const readme = await readFile(join(root, "stanchly-policy", "README.md"), "utf8");
     expect(readme).toContain("`strictKnownMarketplaces` lists the marketplace each approved plugin comes from");
     expect(readme).toContain("paste these keys there instead");
   });
@@ -538,9 +538,9 @@ describe("policy export with plugins", () => {
     expect(run.result).toBe(EXIT_CLEAN);
     expect(run.stdout).toMatch(/Left out of every policy[\s\S]*plugin:helper@devin:acme\/helper: Devin's plugin policy is a manifest kept in Devin's web app, not a file this export can write/);
     expect(run.stdout).toContain("a manifest it cannot fetch is not enforced for that session; Devin's plugins are not covered by any file here");
-    const toml = await readFile(join(root, "nulladrift-policy", "codex", "requirements.toml"), "utf8");
-    expect(toml).toContain('[plugins."nulladrift-refuses-unlisted-plugin-servers@nulladrift"]\nmcp_servers = {}\n');
-    const readme = await readFile(join(root, "nulladrift-policy", "README.md"), "utf8");
+    const toml = await readFile(join(root, "stanchly-policy", "codex", "requirements.toml"), "utf8");
+    expect(toml).toContain('[plugins."stanchly-refuses-unlisted-plugin-servers@stanchly"]\nmcp_servers = {}\n');
+    const readme = await readFile(join(root, "stanchly-policy", "README.md"), "utf8");
     expect(readme).toContain("with no Codex plugin approved, a plugin that doesn't exist gets an empty one");
     expect((await captured(() => runPolicy(options({ strict: true })))).result).toBe(EXIT_DRIFT);
   });
@@ -554,12 +554,12 @@ describe("policy export with plugins", () => {
     await writePluginLock({ [KEY]: pinnedPlugin({ source: "github", repo: "acme/tools", ref: COMMIT }), [server]: helper });
     const plain = JSON.parse((await captured(() => runPolicy(options({ client: "claude-code", json: true })))).stdout) as { floating: Array<{ subject: string; kind: string }> };
     expect(plain.floating).toEqual([{ subject: server, kind: "plugin-server", asked: "@acme/helper-mcp" }]);
-    const wrapped = JSON.parse((await captured(() => runPolicy(options({ client: "claude-code", json: true, wrap: { command: ["npx", "-y", "nulladrift@0.24.0"], lock: "/etc/nulladrift/mcp.lock" } })))).stdout) as {
+    const wrapped = JSON.parse((await captured(() => runPolicy(options({ client: "claude-code", json: true, wrap: { command: ["npx", "-y", "stanchly@0.24.0"], lock: "/etc/stanchly/mcp.lock" } })))).stdout) as {
       floating: unknown[];
       skipped: Array<{ subject: string; reason: string }>;
     };
     expect(wrapped.floating).toEqual([]);
-    expect(wrapped.skipped).toEqual([{ subject: server, kind: "plugin-server", reason: expect.stringMatching(/cannot be changed to start through nulladrift run/) }]);
+    expect(wrapped.skipped).toEqual([{ subject: server, kind: "plugin-server", reason: expect.stringMatching(/cannot be changed to start through stanchly run/) }]);
   });
 
   it("fails policy check on a deployed Claude Code file that lets plugins come from any marketplace", async () => {
@@ -580,14 +580,14 @@ describe("policy export with plugins", () => {
  * every server. The old file is kept here as written, to show `policy check` calling it what it is.
  */
 describe("Codex with nothing approved", () => {
-  const BEFORE = "# MCP servers approved in Nulladrift. Merge into requirements.toml; servers not listed here are disabled.\n";
+  const BEFORE = "# MCP servers approved in Stanchly. Merge into requirements.toml; servers not listed here are disabled.\n";
 
   it("is exported as an empty allowlist that refuses every server, where 0.23.0's file allowed every one", async () => {
     await writeLockfile(join(root, "mcp.lock"), lockWith({}));
     const run = await captured(() => runPolicy(options({ client: "codex" })));
     expect(run.result).toBe(EXIT_CLEAN);
     expect(run.stdout).toContain("Nothing is approved, so every file here refuses every MCP server");
-    const written = await readFile(join(root, "nulladrift-policy", "codex", "requirements.toml"), "utf8");
+    const written = await readFile(join(root, "stanchly-policy", "codex", "requirements.toml"), "utf8");
     expect(written).not.toBe(BEFORE);
     expect(written).toContain("\nmcp_servers = {}\n");
 

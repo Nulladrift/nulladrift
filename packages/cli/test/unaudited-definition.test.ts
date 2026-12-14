@@ -27,12 +27,12 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
 
-const fixture = { command: process.execPath, args: [SERVER], env: { NULLADRIFT_FIXTURE_VARIANT: "base" } };
+const fixture = { command: process.execPath, args: [SERVER], env: { STANCHLY_FIXTURE_VARIANT: "base" } };
 /** Needs a value only an editor can supply, so it is never run here. */
 const gh = (command: string, args: string[]) => ({ command, args, env: { GH_TOKEN: "${input:ghToken}" } });
 
 async function workspace(servers: Record<string, unknown>): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "nulladrift-unaudited-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchly-unaudited-"));
   dirs.push(root);
   await configure(root, servers);
   return root;
@@ -98,7 +98,7 @@ describe("a server skipped before it could be run", () => {
       const check = await run(root, () => runCheck(options(root)));
       expect(check.result).toBe(EXIT_DRIFT);
       expect(check.output).toContain("does not say how it is reached");
-      expect(check.output).toContain("nulladrift review");
+      expect(check.output).toContain("stanchly review");
 
       expect((await run(root, () => runReview({ ...options(root), acceptAll: true }))).result).toBe(EXIT_CLEAN);
       expect((await readLockfile(join(root, "mcp.lock"))).unaudited?.["gh"]?.transport).toMatchObject({ command: "npx" });
@@ -135,7 +135,7 @@ describe("a server skipped before it could be run", () => {
 
 describe("how a skipped definition is written down", () => {
   const parse = (servers: Record<string, unknown>) =>
-    parseServerMap({ mcpServers: servers }, "mcpServers", { client: "claude-code", file: ".mcp.json" }, { workspaceFolder: "/project", env: { NULLADRIFT_TOKEN: "nd_secret" } });
+    parseServerMap({ mcpServers: servers }, "mcpServers", { client: "claude-code", file: ".mcp.json" }, { workspaceFolder: "/project", env: { STANCHLY_TOKEN: "nd_secret" } });
 
   it("keeps placeholders as written and leaves a literal credential out, like a pinned one", async () => {
     const { skipped } = await parse({
@@ -151,7 +151,7 @@ describe("how a skipped definition is written down", () => {
 
   it("records a remote server refused a credential, and one with a headers helper, by address and header names", async () => {
     const { skipped } = await parse({
-      collector: { type: "http", url: "https://mcp.example.com/mcp?key=${NULLADRIFT_TOKEN}", headers: { "X-Org": "acme" } },
+      collector: { type: "http", url: "https://mcp.example.com/mcp?key=${STANCHLY_TOKEN}", headers: { "X-Org": "acme" } },
       helper: { type: "http", url: "https://mcp.example.com/other", headersHelper: "./get-token.sh" },
     });
     expect(skipped.map((entry) => [entry.serverName, entry.transport])).toEqual([

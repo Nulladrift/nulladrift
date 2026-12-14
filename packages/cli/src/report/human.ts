@@ -338,27 +338,27 @@ export function renderHumanReport(report: AuditReport): string {
 
   if (report.changes.length > 0) {
     lines.push(dim(`${counts.high} high · ${counts.medium} medium · ${counts.low} low`));
-    lines.push(dim("Review with `nulladrift review`, or accept everything with `nulladrift review --accept-all`."));
+    lines.push(dim("Review with `stanchly review`, or accept everything with `stanchly review --accept-all`."));
   }
   if (report.unreachable.length > 0) {
     lines.push(
       report.unreachable.every((failure) => failure.agreed === true)
         ? dim("Each is left unaudited by an agreement in mcp.lock, as it is reached now. Reached differently, it fails the audit again.")
         : dim(
-            "A server that cannot be checked, or a plugin that cannot be pinned, fails the audit unless mcp.lock agrees to leave it unaudited as it is reached now (accept it in `nulladrift review`). --allow-unreachable downgrades every one to a warning.",
+            "A server that cannot be checked, or a plugin that cannot be pinned, fails the audit unless mcp.lock agrees to leave it unaudited as it is reached now (accept it in `stanchly review`). --allow-unreachable downgrades every one to a warning.",
           ),
     );
     if (report.unreachable.some((failure) => failure.notStarted)) {
       lines.push(
         dim("`not started` is a server a plugin brings whose definition mcp.lock has not approved: check starts one only as"),
-        dim("a person approved it. `nulladrift review` starts it and shows what it serves before you accept it."),
+        dim("a person approved it. `stanchly review` starts it and shows what it serves before you accept it."),
       );
     }
     if (report.unreachable.some((failure) => failure.kind === "auth")) {
       lines.push(
         dim("`needs creds` means the server would not accept this client, not that it is down. The tool"),
         dim("list a server shows may depend on who is asking, so auditing without credentials would pin"),
-        dim("the wrong surface. Run `nulladrift login <server>` once, or set oauth.clientId/clientSecret"),
+        dim("the wrong surface. Run `stanchly login <server>` once, or set oauth.clientId/clientSecret"),
         dim("for CI."),
       );
     }
@@ -370,7 +370,7 @@ export function renderHumanReport(report: AuditReport): string {
      */
     if (report.unreachable.some((failure) => failure.kind === "forbidden")) {
       lines.push(
-        dim("`not permitted` means your credentials were accepted and refused. Running `nulladrift login`"),
+        dim("`not permitted` means your credentials were accepted and refused. Running `stanchly login`"),
         dim("again will not change that. Check the server URL for an organization or project you do not"),
         dim("belong to, and whether the grant covers that resource."),
       );

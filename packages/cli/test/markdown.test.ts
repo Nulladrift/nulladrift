@@ -64,7 +64,7 @@ describe("what gets posted", () => {
       "https://app.example/drift",
     );
     // Without one, it says what to run instead of pointing nowhere.
-    expect(renderMarkdownReport(report({ changes: [change()] }))).toContain("nulladrift review");
+    expect(renderMarkdownReport(report({ changes: [change()] }))).toContain("stanchly review");
   });
 });
 

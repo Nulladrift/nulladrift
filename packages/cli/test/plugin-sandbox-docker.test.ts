@@ -4,7 +4,7 @@
  * every way out. Skipped, and said so, where Docker cannot run Linux containers (a Mac without a
  * Docker VM, GitHub's macOS and Windows runners). GitHub's Ubuntu runners have Docker, so CI runs it.
  *
- * Every container and volume a run makes carries the `nulladrift.sandbox` label with its run, and
+ * Every container and volume a run makes carries the `stanchly.sandbox` label with its run, and
  * each test ends by checking none of them is left.
  */
 import { spawnSync } from "node:child_process";
@@ -54,8 +54,8 @@ let market: string;
 const saved: Record<string, string | undefined> = {};
 
 beforeAll(() => {
-  for (const name of ["NULLADRIFT_TEST_LOCAL_SOURCES", "HOME", "SANDBOX_CANARY", "GITHUB_TOKEN", "GH_TOKEN"]) saved[name] = process.env[name];
-  process.env["NULLADRIFT_TEST_LOCAL_SOURCES"] = "1";
+  for (const name of ["STANCHLY_TEST_LOCAL_SOURCES", "HOME", "SANDBOX_CANARY", "GITHUB_TOKEN", "GH_TOKEN"]) saved[name] = process.env[name];
+  process.env["STANCHLY_TEST_LOCAL_SOURCES"] = "1";
   delete process.env["GITHUB_TOKEN"];
   delete process.env["GH_TOKEN"];
 });
@@ -68,7 +68,7 @@ afterAll(() => {
 });
 
 beforeEach(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), "nulladrift-sandbox-docker-")));
+  base = await realpath(await mkdtemp(join(tmpdir(), "stanchly-sandbox-docker-")));
   root = join(base, "project");
   market = join(base, "market");
   process.env["HOME"] = join(base, "home");
@@ -156,7 +156,7 @@ describe.skipIf(!DOCKER)("the sandbox, on Docker", () => {
       expect(init.result).toBe(EXIT_CLEAN);
       expect(init.output).toContain(`✓ ${SERVER}  2 tools`);
       expect(init.output).toContain("Started in a sandbox (Docker, no network, the plugin read-only, nothing from this machine) to read its tools: 2 tools");
-      expect(init.output).toContain("lockfileVersion 5 and needs nulladrift 0.26.0 or later");
+      expect(init.output).toContain("lockfileVersion 5 and needs stanchly 0.26.0 or later");
       const lock = await readLockfile(join(root, "mcp.lock"));
       const pinned = lock.subjects[SERVER];
       const plugin = lock.subjects[KEY];

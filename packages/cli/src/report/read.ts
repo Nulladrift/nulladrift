@@ -7,7 +7,7 @@
  * kind, refuses the file rather than rendering it.
  */
 import { readFile, stat } from "node:fs/promises";
-import { ADVISORY_FAIL_LEVELS, ADVISORY_SEVERITIES, advisoryUrl, CAPABILITY_KINDS, CAPABILITY_SEVERITIES, CHANGE_KINDS, isAdvisoryId, isIgnoreDate, SEVERITIES, STEERING_KINDS } from "@nulladrift/core";
+import { ADVISORY_FAIL_LEVELS, ADVISORY_SEVERITIES, advisoryUrl, CAPABILITY_KINDS, CAPABILITY_SEVERITIES, CHANGE_KINDS, isAdvisoryId, isIgnoreDate, SEVERITIES, STEERING_KINDS } from "@stanchly/core";
 import { z } from "zod";
 import type { ExitCode } from "../lib/exit";
 import type { AuditReport } from "./types";

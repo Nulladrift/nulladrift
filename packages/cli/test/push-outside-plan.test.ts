@@ -69,7 +69,7 @@ afterEach(async () => {
 
 /** A project with one real stdio server, and GitHub Actions' environment, for the length of `run`. */
 async function inActions<T>(env: Record<string, string | undefined>, run: (root: string) => Promise<T>): Promise<T> {
-  const root = await mkdtemp(join(tmpdir(), "nulladrift-push-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchly-push-"));
   dirs.push(root);
   await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { wire: { command: process.execPath, args: [SERVER] } } }), "utf8");
 
@@ -99,7 +99,7 @@ async function printed(): Promise<{ text: string; code: number }> {
   const chunks: string[] = [];
   const write = vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => (chunks.push(String(chunk)), true));
   try {
-    const code = await inActions({ GITHUB_ACTIONS: undefined, NULLADRIFT_ID_TOKEN: undefined }, push);
+    const code = await inActions({ GITHUB_ACTIONS: undefined, STANCHLY_ID_TOKEN: undefined }, push);
     // eslint-disable-next-line no-control-regex -- colour codes start with ESC, which is what is being removed
     return { text: chunks.join("").replace(/\x1b\[[0-9;]*m/g, ""), code };
   } finally {

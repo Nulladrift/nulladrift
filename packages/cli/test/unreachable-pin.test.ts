@@ -29,10 +29,10 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
 
-const fixture = (variant: string) => ({ command: process.execPath, args: [SERVER], env: { NULLADRIFT_FIXTURE_VARIANT: variant } });
+const fixture = (variant: string) => ({ command: process.execPath, args: [SERVER], env: { STANCHLY_FIXTURE_VARIANT: variant } });
 
 async function workspace(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "nulladrift-unread-pin-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchly-unread-pin-"));
   dirs.push(root);
   return root;
 }
@@ -126,7 +126,7 @@ describe("a pinned server that does not answer this time", () => {
       const root = await workspace();
       const script = join(root, "server.mjs");
       await writeFile(script, `await import(${JSON.stringify(pathToFileURL(SERVER).href)});\n`, "utf8");
-      await configure(root, { local: { command: process.execPath, args: ["./server.mjs"], env: { NULLADRIFT_FIXTURE_VARIANT: "base" } } });
+      await configure(root, { local: { command: process.execPath, args: ["./server.mjs"], env: { STANCHLY_FIXTURE_VARIANT: "base" } } });
       await run(root, () => runInit(options(root, { allowUnreachable: false, provenance: true })));
       expect(serverIn(await readLockfile(join(root, "mcp.lock")), "local")?.provenance?.ecosystem).toBe("file");
 

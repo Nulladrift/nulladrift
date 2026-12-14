@@ -49,7 +49,7 @@ let base: string;
 let root: string;
 let market: string;
 const saved: Record<string, string | undefined> = {};
-const ENV = ["NULLADRIFT_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN", "GITHUB_ACTIONS", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "NULLADRIFT_ID_TOKEN", "NULLADRIFT_BUILD_AUDIENCE"];
+const ENV = ["STANCHLY_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN", "GITHUB_ACTIONS", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "STANCHLY_ID_TOKEN", "STANCHLY_BUILD_AUDIENCE"];
 
 /** What a control plane answers, with or without the `plugins` count 0.8.0 adds. */
 function verdict(extra: Record<string, unknown> = {}): Record<string, unknown> {
@@ -58,7 +58,7 @@ function verdict(extra: Record<string, unknown> = {}): Record<string, unknown> {
 
 beforeAll(async () => {
   for (const name of ENV) saved[name] = process.env[name];
-  process.env["NULLADRIFT_TEST_LOCAL_SOURCES"] = "1";
+  process.env["STANCHLY_TEST_LOCAL_SOURCES"] = "1";
   for (const name of ENV.slice(2)) delete process.env[name];
 
   server = createServer((request, response) => {
@@ -88,7 +88,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), "nulladrift-push-plugins-")));
+  base = await realpath(await mkdtemp(join(tmpdir(), "stanchly-push-plugins-")));
   root = join(base, "project");
   market = join(base, "market");
   process.env["HOME"] = join(base, "home");
@@ -169,7 +169,7 @@ describe("push with plugins", () => {
       expect(body.unreachablePlugins).toEqual([]);
       // The reading token is still minted for exactly the bytes that arrived.
       const digest = createHash("sha256").update(received[0]!.body).digest("hex");
-      expect(received[0]!.headers["nulladrift-reading-token"]).toBe(`minted-for:${origin}#sha256:${digest}`);
+      expect(received[0]!.headers["stanchly-reading-token"]).toBe(`minted-for:${origin}#sha256:${digest}`);
       expect(run.stdout).toContain("· web · 1 server(s) and 1 plugin(s) · reading 01234567");
       expect(run.stderr).not.toContain("does not record plugins");
     },

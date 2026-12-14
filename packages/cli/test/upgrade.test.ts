@@ -11,15 +11,15 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { capabilityViolations, reseal } from "@nulladrift/core";
-import { diffLockfiles } from "@nulladrift/core";
+import { capabilityViolations, reseal } from "@stanchly/core";
+import { diffLockfiles } from "@stanchly/core";
 import { LOCKFILE_VERSION } from "../src/lock/types";
 import { readLockfile } from "../src/lock/io";
 import type { Lockfile } from "../src/lock/types";
 import { configured, lockWith, makeTool, surface, serverIn } from "./helpers";
 
 async function writeRaw(body: unknown): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "nulladrift-upgrade-"));
+  const dir = await mkdtemp(join(tmpdir(), "stanchly-upgrade-"));
   const path = join(dir, "mcp.lock");
   await writeFile(path, JSON.stringify(body, null, 2), "utf8");
   return path;

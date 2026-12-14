@@ -41,7 +41,7 @@ async function tempDir(prefix: string): Promise<string> {
 
 /** A project holding `files`, each a path relative to it and its text. */
 async function project(files: Record<string, string | Buffer>): Promise<string> {
-  const root = await tempDir("nulladrift-outside-");
+  const root = await tempDir("stanchly-outside-");
   for (const [path, text] of Object.entries(files)) {
     await mkdir(join(root, path, ".."), { recursive: true });
     await writeFile(join(root, path), text);
@@ -225,7 +225,7 @@ describe("skills-lock.json", () => {
 
 describe("reading safely", () => {
   it("does not follow a link out of the repository, and says so", async () => {
-    const outside = await tempDir("nulladrift-outside-elsewhere-");
+    const outside = await tempDir("stanchly-outside-elsewhere-");
     await writeFile(join(outside, "devcontainer.json"), DEVCONTAINER);
     await writeFile(join(outside, "skills-lock.json"), SKILLS_LOCK);
     await mkdir(join(outside, "agents"));
@@ -255,7 +255,7 @@ describe("reading safely", () => {
   });
 
   it("names a .devcontainer that leaves the repository once", async () => {
-    const outside = await tempDir("nulladrift-outside-elsewhere-");
+    const outside = await tempDir("stanchly-outside-elsewhere-");
     await writeFile(join(outside, "devcontainer.json"), DEVCONTAINER);
     const root = await project({});
     await symlink(outside, join(root, ".devcontainer"));
@@ -345,7 +345,7 @@ describe("where it is said", () => {
   });
 
   it("survives comment --report, which reads the JSON back, and is refused when malformed", async () => {
-    const dir = await tempDir("nulladrift-outside-report-");
+    const dir = await tempDir("stanchly-outside-report-");
     const path = join(dir, "report.json");
     await writeFile(path, renderJsonReport(report, EXIT_CLEAN), "utf8");
     expect((await readCheckReport(path)).report.outsideSources).toEqual(scan);
@@ -471,7 +471,7 @@ describe("init and check", () => {
   });
 
   it("prints no section for a project with none of these files", async () => {
-    const root = await project({ "mcp.lock": `${JSON.stringify({ lockfileVersion: 2, generatedBy: "nulladrift@test", subjects: {} }, null, 2)}\n` });
+    const root = await project({ "mcp.lock": `${JSON.stringify({ lockfileVersion: 2, generatedBy: "stanchly@test", subjects: {} }, null, 2)}\n` });
     const human = await captured(root, () => runCheck(options(root)));
     expect(human.result).toBe(EXIT_CLEAN);
     expect(human.output).not.toContain("outside the repository");

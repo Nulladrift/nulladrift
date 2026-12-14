@@ -10,7 +10,7 @@
  * The fingerprint is the SARIF report's, so a change keeps one identity whichever way it is shown,
  * and the same change on the next pipeline is recognised rather than reported as new.
  */
-import type { Severity } from "@nulladrift/core";
+import type { Severity } from "@stanchly/core";
 import { visibleControls } from "../lib/ui";
 import { escapeInvisibleJson } from "./json";
 import { COMMITTED_STEERING_RULE, committedFingerprint, fingerprint, fingerprintOf, sarifUri } from "./sarif";

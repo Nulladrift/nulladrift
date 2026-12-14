@@ -60,7 +60,7 @@ describe("a login that fails", () => {
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     cleanups.push(() => new Promise((resolve) => server.close(() => resolve())));
-    const root = await mkdtemp(join(tmpdir(), "nulladrift-login-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchly-login-"));
     cleanups.push(() => rm(root, { recursive: true, force: true }));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
     await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { gated: { type: "http", url } } }), "utf8");

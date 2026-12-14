@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 import { NPM_EXACT, NPM_TAG, resolverNpmRegistry, splitNpmSpec } from "../lock/provenance";
 import type { LockedPluginOrigin } from "../lock/types";
-import { sanitizeUrl } from "@nulladrift/core";
+import { sanitizeUrl } from "@stanchly/core";
 import { tarballEntries } from "./archives";
 import { download, DownloadError } from "./http";
 import { MAX_PLUGIN_BYTES, type TreeEntry } from "./tree";

@@ -14,7 +14,7 @@ together, and you are credited unless you ask otherwise.
 
 ## What counts as a vulnerability here
 
-`nulladrift` exists to answer one question, *did the capability surface I approved change?*, so the security bugs that matter most are the ones that make it answer "no" when the truth is
+`stanchly` exists to answer one question, *did the capability surface I approved change?*, so the security bugs that matter most are the ones that make it answer "no" when the truth is
 "yes":
 
 - **A missed change.** Any edit to a server's declared surface that `check` reports as clean,
@@ -32,7 +32,7 @@ together, and you are credited unless you ask otherwise.
   the rule). A way
   to make either send another name, or anything about the project besides the name and version,
   is in scope, and so is a lookup that did not finish failing the check or reading as "none known".
-- **Weak handling of stored tokens.** `nulladrift login` writes to the user's config directory
+- **Weak handling of stored tokens.** `stanchly login` writes to the user's config directory
   owner-only. Anything that widens that, or leaks a token into output or logs, is in scope.
 - **The CI identity tokens.** `push` sends the job's OpenID Connect token so the control plane can
   verify which build sent a reading and, on GitHub Actions, Buildkite and CircleCI, a second one
@@ -76,12 +76,12 @@ together, and you are credited unless you ask otherwise.
   it, or a call, get or read of something withheld that reaches the server. Remote servers,
   tool-call arguments and the servers a plugin starts itself are outside what it covers, as the
   README says, and so is a server's own code (below).
-- **A checkout choosing what nulladrift runs or where it writes.** The project under audit must
-  not be able to substitute the nulladrift that audits it or the command `run` starts (a
-  committed `node_modules/nulladrift`, a project `.npmrc`, a program first on `PATH`, or on Windows
+- **A checkout choosing what stanchly runs or where it writes.** The project under audit must
+  not be able to substitute the stanchly that audits it or the command `run` starts (a
+  committed `node_modules/stanchly`, a project `.npmrc`, a program first on `PATH`, or on Windows
   a file named like the launcher in the folder the server starts in), choose the
   registry an artifact is checked against, or make `policy export` or `run --log` write through a
-  link it planted. [GHSA-x8fr-ph45-66gq](https://github.com/Nulladrift/nulladrift/security/advisories/GHSA-x8fr-ph45-66gq) was of this kind.
+  link it planted. [GHSA-x8fr-ph45-66gq](https://github.com/Stanchly/stanchly/security/advisories/GHSA-x8fr-ph45-66gq) was of this kind.
 - **Script injection in the shipped workflows, the GitHub Action (`action.yml`) or the CI
   integrations in `integrations/`,** or any other path by which a pull request can make CI run
   attacker-controlled code or exfiltrate a secret.
@@ -105,14 +105,14 @@ together, and you are credited unless you ask otherwise.
   `${VAR}`, which `check` refuses, is in scope.
 
   That refusal stops a config from handing a credential to a server; it is not a boundary
-  between the two. A stdio server runs as the job's user, as a child of `nulladrift`, and can
+  between the two. A stdio server runs as the job's user, as a child of `stanchly`, and can
   read the environment its parent started with (`ps eww` on macOS, `/proc/<pid>/environ` on
   Linux), so everything in the environment of the step that runs `check` or `push` is within
-  reach of every server the config names. That includes `NULLADRIFT_TOKEN`; on GitHub Actions,
+  reach of every server the config names. That includes `STANCHLY_TOKEN`; on GitHub Actions,
   `ACTIONS_ID_TOKEN_REQUEST_TOKEN`; on Buildkite and CircleCI, the agent, which mints an identity
   token for anyone in the step who asks, a reading token for bytes of their choosing included;
   a `--comment` token, which can write on the pull request; and a token that can open issues.
-  Those last two are why `nulladrift comment --report` and `nulladrift issue --report` read a
+  Those last two are why `stanchly comment --report` and `stanchly issue --report` read a
   `check --json` report from a step that starts no server. Removing a variable from inside the
   process would not help, because a server reads the environment as it was at start. Give the
   step that starts servers only what you would give the servers themselves,

@@ -232,7 +232,7 @@ describe("round trip", () => {
 describe("refusing what it does not understand", () => {
   it("rejects a future lockfileVersion instead of guessing", () => {
     expect(() => parseLockfile(JSON.stringify({ lockfileVersion: 99, subjects: {} }), "mcp.lock")).toThrow(LockfileError);
-    expect(() => parseLockfile(JSON.stringify({ lockfileVersion: 99, subjects: {} }), "mcp.lock")).toThrow(/Upgrade nulladrift/);
+    expect(() => parseLockfile(JSON.stringify({ lockfileVersion: 99, subjects: {} }), "mcp.lock")).toThrow(/Upgrade stanchly/);
   });
 
   it("rejects malformed JSON with the path in the message", () => {

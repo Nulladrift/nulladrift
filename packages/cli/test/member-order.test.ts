@@ -10,7 +10,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { reseal } from "@nulladrift/core";
+import { reseal } from "@stanchly/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCheck } from "../src/commands/check";
 import { runInit } from "../src/commands/init";
@@ -51,7 +51,7 @@ describe("members that share a name", () => {
     const older = reseal({ ...entry, resources: [...entry.resources!].reverse() }) as LockedMcpServer;
     expect(older.digest).not.toBe(entry.digest);
 
-    const root = await mkdtemp(join(tmpdir(), "nulladrift-order-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchly-order-"));
     dirs.push(root);
     await writeLockfile(join(root, "mcp.lock"), { ...fresh, subjects: { demo: older } });
     const read = await readLockfile(join(root, "mcp.lock"));
@@ -62,7 +62,7 @@ describe("members that share a name", () => {
 describe("a server that lists two resources with one name", () => {
   /** The fixture server, listing A and B in the order ORDER says. */
   async function project(order: "ab" | "ba"): Promise<string> {
-    const root = await mkdtemp(join(tmpdir(), "nulladrift-order-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchly-order-"));
     dirs.push(root);
     const original = 'reply(id, { resources: [{ uri: "file:///README.md", name: "readme", mimeType: "text/markdown" }], ...cacheable });';
     const source = await readFile(SERVER, "utf8");

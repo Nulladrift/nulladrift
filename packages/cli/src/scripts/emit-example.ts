@@ -108,7 +108,7 @@ export function buildExampleLockfile(): Lockfile {
   for (const entry of [filesystem, payments]) {
     subjects[entry.config.name] = buildLockedServer(entry.config, entry.surface);
   }
-  return { lockfileVersion: LOCKFILE_VERSION, generatedBy: `nulladrift@${VERSION}`, subjects };
+  return { lockfileVersion: LOCKFILE_VERSION, generatedBy: `stanchly@${VERSION}`, subjects };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

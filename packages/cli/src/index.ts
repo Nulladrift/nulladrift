@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** `nulladrift` entry point: flag parsing and dispatch. */
+/** `stanchly` entry point: flag parsing and dispatch. */
 import { parseArgs } from "node:util";
 import { resolve } from "node:path";
 import { runCheck } from "./commands/check";
@@ -21,33 +21,33 @@ import { bold, dim, red, visibleControls } from "./lib/ui";
 import { VERSION } from "./lib/version";
 
 /*
- * `--prefix=/` makes npm look for nulladrift, and for a project .npmrc, at the filesystem root
+ * `--prefix=/` makes npm look for stanchly, and for a project .npmrc, at the filesystem root
  * instead of the project the client starts it in. Without it, npx ran a copy a pull request
  * committed to node_modules, or fetched one from the registry the project's .npmrc names, and the
- * allowlist that only admits servers started through nulladrift admitted whatever that copy did.
+ * allowlist that only admits servers started through stanchly admitted whatever that copy did.
  */
-const DEFAULT_WRAPPER = ["npx", "-y", "--prefix=/", `nulladrift@${VERSION}`];
+const DEFAULT_WRAPPER = ["npx", "-y", "--prefix=/", `stanchly@${VERSION}`];
 
-const HELP = `${bold("nulladrift")} ${VERSION} - pin what your MCP servers are allowed to do
+const HELP = `${bold("stanchly")} ${VERSION} - pin what your MCP servers are allowed to do
 
 ${bold("Usage")}
-  nulladrift init                 discover servers, capture capabilities, write the lock
-  nulladrift check                re-capture, diff against the lock, fail on drift
-  nulladrift review               show what changed and accept it into the lock
-  nulladrift push                 send the surface to a control plane, which decides the verdict
-  nulladrift login <server>       authorize a remote server once, in a browser
-  nulladrift logout <server>      delete the stored credentials for a server
-  nulladrift policy export        write each MCP client's allowlist of the servers and plugins mcp.lock approves
-  nulladrift policy check         compare a deployed allowlist with what mcp.lock approves
-  nulladrift scan                 check this machine's MCP configs, user files included, against mcp.lock
-  nulladrift comment --report <file>
+  stanchly init                 discover servers, capture capabilities, write the lock
+  stanchly check                re-capture, diff against the lock, fail on drift
+  stanchly review               show what changed and accept it into the lock
+  stanchly push                 send the surface to a control plane, which decides the verdict
+  stanchly login <server>       authorize a remote server once, in a browser
+  stanchly logout <server>      delete the stored credentials for a server
+  stanchly policy export        write each MCP client's allowlist of the servers and plugins mcp.lock approves
+  stanchly policy check         compare a deployed allowlist with what mcp.lock approves
+  stanchly scan                 check this machine's MCP configs, user files included, against mcp.lock
+  stanchly comment --report <file>
                                   post a check --json report on the pull request, starting no server
-  nulladrift issue --report <file>
+  stanchly issue --report <file>
                                   keep one issue open while the branch drifts (scheduled runs), starting no server
-  nulladrift run --server <name> -- <command...>
+  stanchly run --server <name> -- <command...>
                                   start a server, and compare what started with mcp.lock (observe only;
                                   with --enforce, refuse what differs and withhold what the lock does not pin)
-  nulladrift telemetry <on|off|status>
+  stanchly telemetry <on|off|status>
 
 ${bold("Options")}
   --lock <path>          lockfile to read or write (default: ./${DEFAULT_LOCK_FILENAME})
@@ -58,7 +58,7 @@ ${bold("Options")}
   --allow-partial        a server whose tool list could not be read in full warns instead of failing
   --no-provenance        do not look up what each stdio server runs (air-gapped runs)
   --no-advisories        check, review, push: do not look up known advisories for the pinned npm and
-                         PyPI releases on osv.dev (or NULLADRIFT_ADVISORIES=off, or policy.advisories.lookup;
+                         PyPI releases on osv.dev (or STANCHLY_ADVISORIES=off, or policy.advisories.lookup;
                          push looks them up only when the control plane's policy does)
   --user-configs         also pin servers from your own configs (~/.claude.json, Claude Desktop, ...)
   --no-sandbox           init, review: start no plugin's own server in a Docker sandbox to read its tools
@@ -71,8 +71,8 @@ ${bold("Options")}
   --sarif-steering       also emit steering passages as SARIF notes (off: an alert is a gate)
   --accept-all           accept every change without prompting (review)
   --force                re-pin over an existing lockfile, discarding it (init)
-  --api <url>            control plane to push to (push; or NULLADRIFT_API_URL), or to compare with (policy check)
-  --token <token>        collector token (push), or read token (policy check --api); or NULLADRIFT_TOKEN
+  --api <url>            control plane to push to (push; or STANCHLY_API_URL), or to compare with (policy check)
+  --token <token>        collector token (push), or read token (policy check --api); or STANCHLY_TOKEN
   --project <name>       project to report under (push; else from CI, then the git remote, then the folder);
                          policy check --api: compare with that project's approvals only
   --ref <branch>         branch or tag to record (push, issue; else from CI, then the checked-out branch)
@@ -80,12 +80,12 @@ ${bold("Options")}
   --watch                mark this as a scheduled reading rather than one a build asked for (push)
   --comment              post the findings on the pull request being reviewed (check; needs CI)
   --client <name>        claude-code, copilot, cursor or codex (policy; export defaults to all)
-  --out <dir>            where policy export writes (default: ./nulladrift-policy)
+  --out <dir>            where policy export writes (default: ./stanchly-policy)
   --deployed <file>      the deployed policy file to compare (policy check; with --api, against the control plane's approvals)
   --strict               fail when an approved server or plugin cannot be named exactly or floats (policy export)
-  --wrap                 allow each stdio server only when started through nulladrift run (policy)
+  --wrap                 allow each stdio server only when started through stanchly run (policy)
   --wrap-lock <path>     the absolute path of mcp.lock on every machine the policy reaches (policy --wrap)
-  --wrapper <command>    how nulladrift is started there (policy --wrap; default: npx -y --prefix=/ nulladrift@<this version>)
+  --wrapper <command>    how stanchly is started there (policy --wrap; default: npx -y --prefix=/ stanchly@<this version>)
   --enforce              run: refuse to start a server that differs from mcp.lock or cannot be checked, and
                          withhold each listed tool, prompt and resource the lock does not approve;
                          policy --wrap: write each wrapped server as run --enforce
@@ -232,7 +232,7 @@ async function main(): Promise<ExitCode> {
         deployed: values.deployed,
         strict: values.strict,
         json: values.json,
-        // Only an explicit --api: NULLADRIFT_API_URL is set in jobs that push, and must not quietly change what `check` compares with.
+        // Only an explicit --api: STANCHLY_API_URL is set in jobs that push, and must not quietly change what `check` compares with.
         apiUrl: values.api,
         token: values.token,
         project: values.project,
@@ -270,7 +270,7 @@ async function main(): Promise<ExitCode> {
     case "telemetry":
       return runTelemetry(positionals[1]);
     default:
-      process.stderr.write(`${red(`unknown command "${command}".`)}\n${dim("Run `nulladrift --help`.")}\n`);
+      process.stderr.write(`${red(`unknown command "${command}".`)}\n${dim("Run `stanchly --help`.")}\n`);
       return EXIT_INCOMPLETE;
   }
 }
@@ -293,6 +293,6 @@ main()
      * parser's words, which quote the file, and the file is a pull request's to write: escape
      * sequences in it reached the terminal through this line.
      */
-    process.stderr.write(`${red("nulladrift failed:")} ${visibleControls(message, { multiline: true })}\n`);
+    process.stderr.write(`${red("stanchly failed:")} ${visibleControls(message, { multiline: true })}\n`);
     process.exitCode = EXIT_INCOMPLETE;
   });

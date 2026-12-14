@@ -41,7 +41,7 @@
 import { parseJsonc, withoutBom } from "../config/jsonc";
 import { pluginKey, type LockedPluginWhence } from "../lock/types";
 import { own } from "../lib/own";
-import { reseal } from "@nulladrift/core";
+import { reseal } from "@stanchly/core";
 import { emptyReaderResult, failureOf, fetchSource, GITHUB_REPO, isObject, record, sealPlugin, str, Unpinned, whereOf, type Fetches, type FetchOptions, type Marketplace, type ReaderResult, type Sealed } from "./resolve";
 import { readSettings } from "./settings";
 import { insidePath } from "./tree";

@@ -72,7 +72,7 @@ afterEach(async () => {
 
 /** A project and a home directory, apart, with `servers` in the home directory's Windsurf file. */
 async function withWindsurfFile(servers: Record<string, unknown>): Promise<{ root: string; project: string; home: string }> {
-  const root = await mkdtemp(join(tmpdir(), "nulladrift-windsurf-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchly-windsurf-"));
   dirs.push(root);
   const [project, home] = [join(root, "project"), join(root, "home")];
   await mkdir(project, { recursive: true });
@@ -333,7 +333,7 @@ describe("init --user-configs with Windsurf's file", () => {
         { WINDSURF_FIXTURE_PORT: port, WINDSURF_FIXTURE_NODE: process.execPath, WINDSURF_FIXTURE_SERVER: WIRE_SERVER },
       );
       expect(code, printed).toBe(EXIT_CLEAN);
-      const release = (text: string) => text.replace(/"generatedBy": "nulladrift@[^"]+"/, '"generatedBy": "nulladrift"');
+      const release = (text: string) => text.replace(/"generatedBy": "stanchly@[^"]+"/, '"generatedBy": "stanchly"');
       expect(release(lock)).toBe(release(await readFile(EXPECTED_LOCK, "utf8")));
       expect(lock).not.toContain(SECRET);
     },

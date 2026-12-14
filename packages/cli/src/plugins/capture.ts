@@ -14,7 +14,7 @@
  * Their keys cannot collide: phase 1's are `plugin:<name>@<marketplace>` with no `:` after the
  * prefix, Devin's are `plugin:<name>@devin:<source>` and Codex's `plugin:<name>@codex:<marketplace>`.
  */
-import type { SteeringSignal } from "@nulladrift/core";
+import type { SteeringSignal } from "@stanchly/core";
 import type { LockedPlugin } from "../lock/types";
 import { setOwn } from "../lib/own";
 import { captureCodex, CODEX_CONFIG_FILE, CODEX_MARKETPLACE_FILES } from "./codex";

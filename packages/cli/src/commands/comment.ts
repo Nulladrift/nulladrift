@@ -1,5 +1,5 @@
 /**
- * `nulladrift comment --report <file>`: post a `check --json` report on the pull request.
+ * `stanchly comment --report <file>`: post a `check --json` report on the pull request.
  *
  * `check --comment` needs a token that can write to the pull request, in the environment of the
  * process that starts every stdio server the pull request configures. Such a server cannot name the
@@ -25,7 +25,7 @@ export interface CommentOptions {
 
 export async function runComment(options: CommentOptions): Promise<ExitCode> {
   if (!options.report) {
-    process.stderr.write(`${red("comment needs --report <file>: the output of `nulladrift check --json`.")}\n`);
+    process.stderr.write(`${red("comment needs --report <file>: the output of `stanchly check --json`.")}\n`);
     return EXIT_INCOMPLETE;
   }
   let report: AuditReport;

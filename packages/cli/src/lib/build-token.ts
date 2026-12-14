@@ -14,10 +14,10 @@
 import { execFile } from "node:child_process";
 
 /** The header the control plane reads it from. Kept in step with the server by hand: two repos. */
-export const BUILD_TOKEN_HEADER = "nulladrift-build-token";
+export const BUILD_TOKEN_HEADER = "stanchly-build-token";
 
 /** What the token must be minted for. The control plane checks it, so a token for another service is refused. */
-export const DEFAULT_AUDIENCE = "nulladrift";
+export const DEFAULT_AUDIENCE = "stanchly";
 
 /**
  * Where a token minted for one reading's exact bytes goes. Kept in step with the server by hand.
@@ -28,7 +28,7 @@ export const DEFAULT_AUDIENCE = "nulladrift";
  * body, so the provider's signature covers the bytes too. Both are sent, because a control plane
  * from before 0.7.0 knows only the build token.
  */
-export const READING_TOKEN_HEADER = "nulladrift-reading-token";
+export const READING_TOKEN_HEADER = "stanchly-reading-token";
 
 /** The audience a reading token is minted for. Must match the control plane's, byte for byte. */
 export function readingAudience(base: string, digest: string): string {
@@ -36,13 +36,13 @@ export function readingAudience(base: string, digest: string): string {
 }
 
 /**
- * Whom a reading token is for: `NULLADRIFT_BUILD_AUDIENCE` when it is set, which the control
+ * Whom a reading token is for: `STANCHLY_BUILD_AUDIENCE` when it is set, which the control
  * plane accepts too, and otherwise the origin of the address being pushed to. Naming the control
  * plane is what stops a token sent to one being replayed against another; the build token's fixed
- * `nulladrift` could be.
+ * `stanchly` could be.
  */
 export function readingAudienceBase(apiUrl: string, env: NodeJS.ProcessEnv = process.env): string {
-  return env["NULLADRIFT_BUILD_AUDIENCE"] || new URL(apiUrl).origin;
+  return env["STANCHLY_BUILD_AUDIENCE"] || new URL(apiUrl).origin;
 }
 
 export type BuildToken = { token: string; source: "github-actions" | "buildkite" | "circleci" | "environment" };
@@ -54,7 +54,7 @@ export interface AcquireOptions {
   env?: NodeJS.ProcessEnv;
   /**
    * The control plane's address. A build token is minted for its origin, which is what the
-   * control plane expects unless NULLADRIFT_BUILD_AUDIENCE names something else on both sides.
+   * control plane expects unless STANCHLY_BUILD_AUDIENCE names something else on both sides.
    */
   apiUrl?: string;
   fetch?: typeof fetch;
@@ -97,7 +97,7 @@ async function fromAgent(source: "buildkite" | "circleci", audience: string, opt
 /**
  * The token for this build, a hint about how to get one, or nothing at all outside CI.
  *
- * `NULLADRIFT_ID_TOKEN` comes first, because it is the one somebody set on purpose: GitLab's
+ * `STANCHLY_ID_TOKEN` comes first, because it is the one somebody set on purpose: GitLab's
  * `id_tokens:` puts a token in a variable of your choosing, and any other provider can do the
  * same. GitHub Actions is asked directly, which works only when the job has
  * `permissions: id-token: write` -- the request URL is absent otherwise, and that absence is the
@@ -105,7 +105,7 @@ async function fromAgent(source: "buildkite" | "circleci", audience: string, opt
  */
 export async function acquireBuildToken(options: AcquireOptions = {}): Promise<BuildToken | BuildTokenHint | undefined> {
   const env = options.env ?? process.env;
-  const explicit = env["NULLADRIFT_ID_TOKEN"];
+  const explicit = env["STANCHLY_ID_TOKEN"];
   if (explicit) return { token: explicit, source: "environment" };
   const audience = buildAudience(options.apiUrl, env);
   if (env["BUILDKITE"] === "true") return fromAgent("buildkite", audience, options);
@@ -114,11 +114,11 @@ export async function acquireBuildToken(options: AcquireOptions = {}): Promise<B
    * Bitbucket mints a step's token before it runs, with the workspace as an audience: the token an
    * AWS role or any other relying party set up for that workspace accepts. So it is never sent on
    * its own initiative. A step that adds this control plane's audience (`oidc: audiences:`) and
-   * hands the token over in NULLADRIFT_ID_TOKEN is the opt-in, above.
+   * hands the token over in STANCHLY_ID_TOKEN is the opt-in, above.
    */
   if (env["BITBUCKET_BUILD_NUMBER"] !== undefined) {
     return env["BITBUCKET_STEP_OIDC_TOKEN"]
-      ? { hint: `Bitbucket's step token is not sent unasked; add \`oidc: audiences: [${audience}]\` to the step and pass the token as NULLADRIFT_ID_TOKEN` }
+      ? { hint: `Bitbucket's step token is not sent unasked; add \`oidc: audiences: [${audience}]\` to the step and pass the token as STANCHLY_ID_TOKEN` }
       : undefined;
   }
 
@@ -127,13 +127,13 @@ export async function acquireBuildToken(options: AcquireOptions = {}): Promise<B
 }
 
 /**
- * Whom a build token is for: NULLADRIFT_BUILD_AUDIENCE when it is set, else the control plane's
+ * Whom a build token is for: STANCHLY_BUILD_AUDIENCE when it is set, else the control plane's
  * origin, as it expects. `||`, not `??`: a workflow's `${{ vars.X }}` for an unset variable is the
- * empty string, which asked GitHub for a token with an empty audience. `nulladrift`, the audience
+ * empty string, which asked GitHub for a token with an empty audience. `stanchly`, the audience
  * before 0.28.0, only when there is no address to take an origin from.
  */
 export function buildAudience(apiUrl: string | undefined, env: NodeJS.ProcessEnv = process.env): string {
-  const configured = env["NULLADRIFT_BUILD_AUDIENCE"];
+  const configured = env["STANCHLY_BUILD_AUDIENCE"];
   if (configured) return configured;
   if (apiUrl) {
     try {
@@ -148,7 +148,7 @@ export function buildAudience(apiUrl: string | undefined, env: NodeJS.ProcessEnv
 /**
  * A token minted for this reading's bytes, where the CI mints one for any audience the job asks:
  * GitHub Actions, Buildkite and CircleCI. Nothing elsewhere: GitLab's `id_tokens:`, Bitbucket's
- * step token, and any token handed over in `NULLADRIFT_ID_TOKEN`, are minted before the job runs,
+ * step token, and any token handed over in `STANCHLY_ID_TOKEN`, are minted before the job runs,
  * for an audience fixed outside it, so they cannot carry a hash of what the job went on to find.
  */
 export async function acquireReadingToken(audience: string, options: AcquireOptions = {}): Promise<BuildToken | BuildTokenHint | undefined> {

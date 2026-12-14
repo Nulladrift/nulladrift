@@ -11,7 +11,7 @@
  * - Read from another npm registry, a mirror or a private one (`npm_config_registry`): an unscoped
  *   name is looked up, since an unscoped name lives in npm's public namespace; a scoped one is not,
  *   since `@company/...` on a company's registry is how private packages are named.
- * - Read from another Python index (`NULLADRIFT_PYPI_URL`): not looked up. PyPI has no scopes, so a
+ * - Read from another Python index (`STANCHLY_PYPI_URL`): not looked up. PyPI has no scopes, so a
  *   private package's name looks like any other.
  * - Not read on this run (a pin carried forward because the registry did not answer, or
  *   `--no-provenance`): not looked up, since nothing on this run vouched for the name.
@@ -19,7 +19,7 @@
  * A launcher pointed at another registry by the project (`.npmrc`, `@scope:registry`, an index flag
  * or variable) never has a pin to look up: `fetchedElsewhere` keeps it from being pinned at all.
  */
-import { judgeAdvisories, type AdvisoryPolicy, type PinnedRelease } from "@nulladrift/core";
+import { judgeAdvisories, type AdvisoryPolicy, type PinnedRelease } from "@stanchly/core";
 import type { CaptureResult } from "../audit";
 import { isMcpServer } from "../lock/types";
 import { NPM_PUBLIC, PYPI_JSON_API } from "../lock/provenance";
@@ -95,9 +95,9 @@ export function releasesToLookUp(capture: Capture, only?: ReadonlySet<string>): 
   return { releases: releases.sort(byServer), notLookedUp: notLookedUp.sort(byServer) };
 }
 
-/** `NULLADRIFT_ADVISORIES=off` (or `0`, `false`, `no`) turns the lookup off. */
+/** `STANCHLY_ADVISORIES=off` (or `0`, `false`, `no`) turns the lookup off. */
 export function advisoriesOffByEnv(env: Record<string, string | undefined> = process.env): boolean {
-  const value = env["NULLADRIFT_ADVISORIES"]?.trim().toLowerCase();
+  const value = env["STANCHLY_ADVISORIES"]?.trim().toLowerCase();
   return value === "off" || value === "0" || value === "false" || value === "no";
 }
 
@@ -124,7 +124,7 @@ export async function adviseOn(capture: Capture, options: AdviseOptions = {}): P
   const off = options.off
     ? "turned off by --no-advisories"
     : advisoriesOffByEnv(options.env)
-      ? "turned off by NULLADRIFT_ADVISORIES"
+      ? "turned off by STANCHLY_ADVISORIES"
       : options.policy?.lookup === false
         ? "turned off by policy.advisories.lookup in mcp.lock"
         : undefined;

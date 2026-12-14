@@ -3,7 +3,7 @@
  * `mcp.lock` between listing them and turning them into tools.
  *
  *     import { createMCPClient } from "@ai-sdk/mcp";
- *     import { observeTools } from "@nulladrift/core/adapters/ai-sdk";
+ *     import { observeTools } from "@stanchly/core/adapters/ai-sdk";
  *
  *     const lock = JSON.parse(readFileSync("mcp.lock", "utf8"));
  *     const client = await createMCPClient({ transport });
@@ -33,7 +33,7 @@ export function observeTools<T extends ToolListing>(lock: Lockfile, server: stri
     check = checkTools(lock, server, definitions);
   } catch (error) {
     // Observe only: a lock that cannot be read is said, and the agent keeps its tools.
-    console.warn(`nulladrift: ${printable(server)}: the tools could not be compared with mcp.lock: ${printable(error instanceof Error ? error.message : String(error))}`);
+    console.warn(`stanchly: ${printable(server)}: the tools could not be compared with mcp.lock: ${printable(error instanceof Error ? error.message : String(error))}`);
     return definitions;
   }
   if (hasToolDrift(check)) {

@@ -80,7 +80,7 @@ describe("diagnosticLines", () => {
 /*
  * A config that sets its own User-Agent was meant to keep it: some servers key on it. Written as
  * `User-Agent`, it sat beside the default `user-agent` as a second header, and the server received
- * the two joined -- "nulladrift/0.10.0 (...), Custom/1.0" -- which is neither. Found in an audit.
+ * the two joined -- "stanchly/0.10.0 (...), Custom/1.0" -- which is neither. Found in an audit.
  */
 describe("the User-Agent a server receives", () => {
   async function received(headers: Record<string, string>): Promise<string[]> {
@@ -108,9 +108,9 @@ describe("the User-Agent a server receives", () => {
     }
   });
 
-  it("is nulladrift's when the config sets none", async () => {
+  it("is stanchly's when the config sets none", async () => {
     const seen = await received({});
     expect(seen.length).toBeGreaterThan(0);
-    for (const agent of seen) expect(agent).toMatch(/^nulladrift\//);
+    for (const agent of seen) expect(agent).toMatch(/^stanchly\//);
   });
 });

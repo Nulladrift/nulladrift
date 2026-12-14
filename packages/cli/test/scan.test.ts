@@ -1,5 +1,5 @@
 /**
- * `nulladrift scan`: every config on this machine, user files included, against the lock.
+ * `stanchly scan`: every config on this machine, user files included, against the lock.
  *
  * The home directory is a fixture, so the user-level files (`~/.claude.json`, `~/.cursor/mcp.json`)
  * are written by the test. The case the command exists for is the first one: an npm package that
@@ -19,9 +19,9 @@ let home: string;
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "nulladrift-scan-"));
+  root = await mkdtemp(join(tmpdir(), "stanchly-scan-"));
   // Outside the project, as a real home is: user files are then reported by absolute path.
-  home = await mkdtemp(join(tmpdir(), "nulladrift-scan-home-"));
+  home = await mkdtemp(join(tmpdir(), "stanchly-scan-home-"));
   for (const key of ["HOME", "COPILOT_HOME", "APPDATA"]) saved[key] = process.env[key];
   process.env["HOME"] = home;
   delete process.env["COPILOT_HOME"];
@@ -59,7 +59,7 @@ async function captured<T>(run: () => Promise<T>): Promise<{ result: T; stdout: 
   }
 }
 
-describe("nulladrift scan", () => {
+describe("stanchly scan", () => {
   it("passes when every configured server is approved", async () => {
     const run = await captured(() => runScan(options()));
     expect(run.result).toBe(EXIT_CLEAN);

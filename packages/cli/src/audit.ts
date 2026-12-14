@@ -2,7 +2,7 @@
 import type { Discovery } from "./config/discover";
 import { profileServers } from "./config/profiles";
 import { discoverServers } from "./config/discover";
-import { isCredentialName, REDACTED, redactArgs, redactCommand, redactIssuerFormats, redactPath, redactTransport, SEVERITY, sortChanges, stableKey, type ServerSteering, type SteeringSignal } from "@nulladrift/core";
+import { isCredentialName, REDACTED, redactArgs, redactCommand, redactIssuerFormats, redactPath, redactTransport, SEVERITY, sortChanges, stableKey, type ServerSteering, type SteeringSignal } from "@stanchly/core";
 import { diffLockfiles } from "./diff";
 import type { Change } from "./diff/types";
 import { buildLockedServer, lockTransport } from "./lock/build";
@@ -708,7 +708,7 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   return {
     lock: {
       lockfileVersion: lockfileVersionFor(subjects),
-      generatedBy: `nulladrift@${VERSION}`,
+      generatedBy: `stanchly@${VERSION}`,
       policy: options.policy,
       subjects,
     },
@@ -843,7 +843,7 @@ function unagreed(agreed: LockedUnaudited | undefined, now: LockedUnaudited, rea
   if (now.transport === undefined) return `could not be audited, and how it is reached could not be read either, so it cannot be agreed to: ${reason}`;
   if (agreed === undefined) return `new server, which could not be audited: ${reason}`;
   if (agreed.transport === undefined) {
-    return `left unaudited by an agreement that does not say how it is reached, as an older mcp.lock's does, so nothing can tell whether it changed since; accept it with \`nulladrift review\` to record how. It could not be audited: ${reason}`;
+    return `left unaudited by an agreement that does not say how it is reached, as an older mcp.lock's does, so nothing can tell whether it changed since; accept it with \`stanchly review\` to record how. It could not be audited: ${reason}`;
   }
   return `a server left unaudited is now reached differently, and could not be audited: ${reason}`;
 }
@@ -882,7 +882,7 @@ function unreadPin(name: string, pinned: LockedMcpServer, now: LockedUnaudited, 
      * Through the engine, so the artifact is held to the rules a captured server is. The surface is
      * the pinned one with its digest marked unread: nobody saw it, so nothing may be said of it.
      * How it starts is compared too: NODE_OPTIONS pointed at code that exits when the client is
-     * nulladrift makes a server unreachable, and that must not make the change to it a warning.
+     * stanchly makes a server unreachable, and that must not make the change to it a warning.
      */
     const unread: LockedMcpServer = { ...pinned, ...(runs ? { provenance: runs } : {}), ...(launch ? { launch } : {}), digest: "unread" };
     changes.push(...diffLockfiles({ lockfileVersion: LOCKFILE_VERSION, subjects: { [name]: pinned } }, { lockfileVersion: LOCKFILE_VERSION, subjects: { [name]: unread } }));
@@ -898,7 +898,7 @@ function unreadPin(name: string, pinned: LockedMcpServer, now: LockedUnaudited, 
  *   what runs and is accepted, deliberately, like one.
  * - A server added that could not be audited. The diff only sees servers that were captured, so
  *   under `--allow-unreachable` a new server that refused the auditor -- one that exits when the
- *   client says it is nulladrift -- never appeared at all, and the build passed with it in it.
+ *   client says it is stanchly -- never appeared at all, and the build passed with it in it.
  * - A pinned server that could not be read: how it is reached and what it runs, not its surface.
  */
 export function compareWithLock(committed: Lockfile, result: CaptureResult): Change[] {

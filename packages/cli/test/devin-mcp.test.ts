@@ -73,7 +73,7 @@ describe("Devin's project file, .devin/mcp_config.json, read by default", () => 
   let servers: Record<string, ConfiguredServer>;
 
   beforeAll(async () => {
-    const home = await mkdtemp(join(tmpdir(), "nulladrift-devin-home-"));
+    const home = await mkdtemp(join(tmpdir(), "stanchly-devin-home-"));
     dirs.push(home);
     discovery = await withEnv({ HOME: home }, () => discoverServers(PROJECT));
     servers = byName(discovery);
@@ -124,7 +124,7 @@ describe("Devin's project file, .devin/mcp_config.json, read by default", () => 
 
 describe("Devin's older project file, mcpServers in .devin/config.json", () => {
   it("is read by default, beside the other settings in it", async () => {
-    const home = await temporary("nulladrift-devin-home-");
+    const home = await temporary("stanchly-devin-home-");
     const discovery = await withEnv({ HOME: home }, () => discoverServers(join(FIXTURES, "legacy")));
     expect(discovery.problems).toEqual([]);
     expect(discovery.servers.map((server) => [server.name, server.source])).toEqual([["devin-legacy", { client: "devin", file: ".devin/config.json", scope: "project" }]]);
@@ -132,7 +132,7 @@ describe("Devin's older project file, mcpServers in .devin/config.json", () => {
   });
 
   it("reads both files in a project that has both, as Devin runs the servers of both", async () => {
-    const home = await temporary("nulladrift-devin-home-");
+    const home = await temporary("stanchly-devin-home-");
     const discovery = await withEnv({ HOME: home }, () => discoverServers(join(FIXTURES, "both")));
     expect(discovery.problems).toEqual([]);
     expect(discovery.servers.map((server) => [server.name, server.source.file])).toEqual([
@@ -152,7 +152,7 @@ describe("Devin's personal files, read only with --user-configs", () => {
   const USER_FILES = ["~/.config/devin/mcp_config.json", "~/.config/devin/config.json"];
 
   it("names them and pins none of them without the flag", async () => {
-    const project = await temporary("nulladrift-devin-project-");
+    const project = await temporary("stanchly-devin-project-");
     const discovery = await withEnv({ HOME }, () => discoverServers(project));
     expect(discovery.servers).toEqual([]);
     expect(discovery.userConfigsSkipped).toEqual(expect.arrayContaining(USER_FILES));
@@ -186,7 +186,7 @@ describe("each Devin file with a byte order mark, CRLF, or broken", () => {
 
   /** A project, and a home directory, holding only `file` with `text`, discovered as a run that reads it would. */
   async function discoverOnly(file: string, text: string): Promise<Discovery> {
-    const root = await temporary("nulladrift-devin-one-");
+    const root = await temporary("stanchly-devin-one-");
     // Apart, so a file in the home directory is written `~/...` and not as a path in the project.
     const [project, home] = [join(root, "project"), join(root, "home")];
     return withEnv({ HOME: home }, async () => {
@@ -288,8 +288,8 @@ describe("Devin's placeholders", () => {
   });
 
   it("never fills this run's own credentials", () => {
-    const result = value("${env:NULLADRIFT_TOKEN}", "headers", { NULLADRIFT_TOKEN: "collector-secret" });
-    expect(result.refused).toEqual(["${env:NULLADRIFT_TOKEN}"]);
+    const result = value("${env:STANCHLY_TOKEN}", "headers", { STANCHLY_TOKEN: "collector-secret" });
+    expect(result.refused).toEqual(["${env:STANCHLY_TOKEN}"]);
     expect(result.value).not.toMatch(/secret/);
   });
 });
@@ -334,7 +334,7 @@ describe("init with only .devin/mcp_config.json", () => {
   it(
     "pins its servers with no flags, under Devin's name",
     async () => {
-      const root = await temporary("nulladrift-devin-init-");
+      const root = await temporary("stanchly-devin-init-");
       await mkdir(join(root, ".devin"), { recursive: true });
       await writeFile(
         join(root, ".devin", "mcp_config.json"),
@@ -351,7 +351,7 @@ describe("init with only .devin/mcp_config.json", () => {
   );
 
   it("stops on a broken one as an unfinished audit, never as no servers found", async () => {
-    const root = await temporary("nulladrift-devin-init-");
+    const root = await temporary("stanchly-devin-init-");
     await mkdir(join(root, ".devin"), { recursive: true });
     await writeFile(join(root, ".devin", "mcp_config.json"), '{ "mcpServers": { "wire": { "command": "node" }', "utf8");
     const { result: code, printed } = await withEnv({ HOME: join(root, "home") }, () => quietly(() => runInit(options(root))));

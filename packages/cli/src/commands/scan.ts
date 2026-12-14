@@ -1,5 +1,5 @@
 /**
- * `nulladrift scan`: the MCP servers this machine's clients are configured to start, against what
+ * `stanchly scan`: the MCP servers this machine's clients are configured to start, against what
  * `mcp.lock` approves.
  *
  * `check` reads a project's configs in CI. A developer's machine has more: `~/.claude.json`,
@@ -15,7 +15,7 @@
 import { pathToFileURL } from "node:url";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { redactTransport, stableKey } from "@nulladrift/core";
+import { redactTransport, stableKey } from "@stanchly/core";
 import { discoverServers } from "../config/discover";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, green, red, visibleControls, yellow } from "../lib/ui";
@@ -138,9 +138,9 @@ function sarif(result: ScanResult): unknown {
       {
         tool: {
           driver: {
-            name: "nulladrift",
+            name: "stanchly",
             version: VERSION,
-            informationUri: "https://nulladrift.com",
+            informationUri: "https://stanchly.io",
             rules: RULES.map((rule) => ({ id: rule.id, shortDescription: { text: rule.text } })),
           },
         },

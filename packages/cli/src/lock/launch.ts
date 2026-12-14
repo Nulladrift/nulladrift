@@ -21,7 +21,7 @@
  * laptop and in CI.
  */
 import { resolve } from "node:path";
-import { isCredentialName, redactArgs } from "@nulladrift/core";
+import { isCredentialName, redactArgs } from "@stanchly/core";
 import type { ConfiguredStdio } from "../config/types";
 import { portablePath } from "../config/discover";
 import { readNodeEnvFile } from "../config/envfile";

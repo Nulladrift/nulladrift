@@ -31,15 +31,15 @@ interface Step {
   with?: { command?: string };
 }
 
-/** What one GitHub Actions step of nulladrift's does: start servers, deliver a report, or neither. */
+/** What one GitHub Actions step of stanchly's does: start servers, deliver a report, or neither. */
 function role(step: Step): "starts servers" | "delivers" | undefined {
-  if (step.uses?.startsWith("Nulladrift/nulladrift@")) {
+  if (step.uses?.startsWith("Stanchly/stanchly@")) {
     const command = step.with?.command ?? "check";
     return command === "comment" || command === "issue" ? "delivers" : "starts servers";
   }
   if (typeof step.run === "string") {
-    if (/nulladrift\S*"?\s+(comment|issue)\b/.test(step.run)) return "delivers";
-    if (/nulladrift\S*"?\s+(check|push|init|review)\b/.test(step.run)) return "starts servers";
+    if (/stanchly\S*"?\s+(comment|issue)\b/.test(step.run)) return "delivers";
+    if (/stanchly\S*"?\s+(check|push|init|review)\b/.test(step.run)) return "starts servers";
   }
   return undefined;
 }
@@ -64,10 +64,10 @@ describe("the README's workflows", () => {
   it("deliver in GitLab from a job of its own too", () => {
     const jobs = blocks.flatMap((block) => Object.entries(block).filter(([, job]) => typeof job === "object" && job !== null && Array.isArray((job as { script?: unknown }).script)));
     const scripts = jobs.map(([name, job]) => [name, ((job as { script: string[] }).script).join("\n")] as const);
-    expect(scripts.some(([, script]) => /nulladrift\S*"?\s+issue\b/.test(script))).toBe(true);
+    expect(scripts.some(([, script]) => /stanchly\S*"?\s+issue\b/.test(script))).toBe(true);
     for (const [name, script] of scripts) {
-      const delivers = /nulladrift\S*"?\s+(issue|comment)\b/.test(script);
-      const starts = /nulladrift\S*"?\s+(check|push)\b/.test(script);
+      const delivers = /stanchly\S*"?\s+(issue|comment)\b/.test(script);
+      const starts = /stanchly\S*"?\s+(check|push)\b/.test(script);
       expect(delivers && starts, `job ${name}`).toBe(false);
     }
   });

@@ -8,7 +8,7 @@
  *
  *  - **Client credentials**, from `oauth.clientId` / `oauth.clientSecret` in the client config.
  *    Non-interactive, so it works in CI. The SDK's own provider handles it.
- *  - **Authorization code with PKCE**, through `nulladrift login <server>`, which opens a browser
+ *  - **Authorization code with PKCE**, through `stanchly login <server>`, which opens a browser
  *    once and stores the resulting tokens. `check` then refreshes them silently.
  *
  * `check` never starts a browser. A run that needs authorization fails with an instruction
@@ -36,7 +36,7 @@ export const DEFAULT_CALLBACK_PATH = "/callback";
 
 /** Under the user's config directory, never the project's; see configHome. */
 export function authDir(): string {
-  return join(configHome(), "nulladrift", "auth");
+  return join(configHome(), "stanchly", "auth");
 }
 
 /**
@@ -86,7 +86,7 @@ export function tokensUsedFor(serverUrl: string): string[] {
 
 export class InteractiveAuthRequiredError extends Error {
   constructor(readonly serverName: string) {
-    super(`authorization required. Run \`nulladrift login ${serverName}\` once, then re-run.`);
+    super(`authorization required. Run \`stanchly login ${serverName}\` once, then re-run.`);
     this.name = "InteractiveAuthRequiredError";
   }
 }
@@ -161,7 +161,7 @@ export class FileTokenProvider implements OAuthClientProvider {
 
   get clientMetadata(): OAuthClientMetadata {
     return {
-      client_name: `nulladrift ${VERSION}`,
+      client_name: `stanchly ${VERSION}`,
       // A command-line tool is a native client: it cannot keep a secret in a shipped binary.
       application_type: "native",
       redirect_uris: this.options.redirectUrl === undefined ? [] : [this.options.redirectUrl],
@@ -330,7 +330,7 @@ export function createAuthProvider(server: ConfiguredServer, options: { interact
       clientSecret: oauth.clientSecret,
       // The SDK then refuses to send the secret to any other authorization server (SEP-2352).
       ...(oauth.issuer === undefined ? {} : { expectedIssuer: oauth.issuer }),
-      clientName: `nulladrift ${VERSION}`,
+      clientName: `stanchly ${VERSION}`,
       ...(oauth.scope === undefined ? {} : { scope: oauth.scope }),
     });
     // The token it mints lives only in the SDK's provider; see `handedOver`.

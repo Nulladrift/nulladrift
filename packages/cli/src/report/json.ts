@@ -1,5 +1,5 @@
 /** Machine-readable output. The shape is part of the CLI's contract. */
-import { INVISIBLE_CHARACTERS } from "@nulladrift/core";
+import { INVISIBLE_CHARACTERS } from "@stanchly/core";
 import { VERSION } from "../lib/version";
 import { instructionPassages } from "../instructions/scan";
 import type { ExitCode } from "../lib/exit";
@@ -34,7 +34,7 @@ export function renderJsonReport(report: AuditReport, exitCode: ExitCode): strin
   const text = JSON.stringify(
     {
       schema: 1,
-      tool: { name: "nulladrift", version: VERSION },
+      tool: { name: "stanchly", version: VERSION },
       lockfile: report.lockPath,
       serversChecked: report.serversChecked,
       pluginsChecked: report.pluginsChecked ?? 0,

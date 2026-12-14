@@ -7,7 +7,7 @@
  * to the client, so every copy is compared, and a copy that matches nothing that was pinned is
  * described by how it differs from the one that was.
  */
-import { reseal } from "@nulladrift/core";
+import { reseal } from "@stanchly/core";
 import { describe, expect, it } from "vitest";
 import { diffLockfiles } from "../src/diff";
 import type { Change, ChangeKind } from "../src/diff/types";

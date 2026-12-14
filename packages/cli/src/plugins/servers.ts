@@ -40,7 +40,7 @@
  * the lock's pin of the plugin does. Otherwise a plugin update could run a new command in CI with
  * CI's secrets before anybody had read it. `init` and `review`, which a person runs, start it.
  */
-import { MARKETPLACE_ENTRY_FILE, redactTransport, stableKey, type LockedTransport, type Lockfile, type LockPolicy, type SteeringSignal } from "@nulladrift/core";
+import { MARKETPLACE_ENTRY_FILE, redactTransport, stableKey, type LockedTransport, type Lockfile, type LockPolicy, type SteeringSignal } from "@stanchly/core";
 import { posix } from "node:path";
 import { anchorCwd } from "../config/discover";
 import { parseJsonc, withoutBom } from "../config/jsonc";
@@ -732,7 +732,7 @@ export async function planPluginServers(definitions: Readonly<Record<string, Plu
             if (changed === "unpinned") {
               plan.held.push({
                 key,
-                reason: `not started: its plugin is not pinned in mcp.lock yet, and check starts a plugin's server only as a person approved it. \`nulladrift review\` starts it.`,
+                reason: `not started: its plugin is not pinned in mcp.lock yet, and check starts a plugin's server only as a person approved it. \`stanchly review\` starts it.`,
                 transport,
                 notStarted: true,
               });
@@ -741,7 +741,7 @@ export async function planPluginServers(definitions: Readonly<Record<string, Plu
                 key,
                 reason:
                   `not started: what defines it in the plugin changed since mcp.lock was approved (${changed.join(", ")}), and check starts a plugin's server only as a person approved it, ` +
-                  `so that a plugin update cannot run a new command here before anybody reads it. The plugin's change is reported on its own; \`nulladrift review\` starts it.`,
+                  `so that a plugin update cannot run a new command here before anybody reads it. The plugin's change is reported on its own; \`stanchly review\` starts it.`,
                 transport,
                 notStarted: true,
               });
@@ -758,7 +758,7 @@ export async function planPluginServers(definitions: Readonly<Record<string, Plu
             } else {
               plan.held.push({
                 key,
-                reason: "not started: it is not pinned in mcp.lock, and check starts a plugin's server only as a person approved it. `nulladrift review` starts it and pins it.",
+                reason: "not started: it is not pinned in mcp.lock, and check starts a plugin's server only as a person approved it. `stanchly review` starts it and pins it.",
                 transport,
                 notStarted: true,
               });

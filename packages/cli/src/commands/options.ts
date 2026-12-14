@@ -36,7 +36,7 @@ export interface CommonOptions {
   provenance?: boolean;
   /**
    * Whether to look up known advisories for the exact npm and PyPI releases the servers run, on
-   * osv.dev. On by default; `--no-advisories` turns it off, as do `NULLADRIFT_ADVISORIES=off` and
+   * osv.dev. On by default; `--no-advisories` turns it off, as do `STANCHLY_ADVISORIES=off` and
    * `policy.advisories.lookup: false` in mcp.lock.
    */
   advisories?: boolean;

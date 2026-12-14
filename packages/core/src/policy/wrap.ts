@@ -1,7 +1,7 @@
 /**
  * Policies that require the launch wrapper.
  *
- * `nulladrift run --server <name> --lock <path> -- <command>` starts a server and compares, while
+ * `stanchly run --server <name> --lock <path> -- <command>` starts a server and compares, while
  * it runs, what started with what `mcp.lock` pins (see the collector's `commands/run.ts`). On its
  * own a developer can leave it out of their config. Written into the allowlist instead of the bare
  * command, the client refuses the server unless it starts through the wrapper, because the clients
@@ -16,7 +16,7 @@ import { REDACTED } from "../lock/credentials";
 import type { PolicyClient, PolicyEntry, PolicyInput } from "./model";
 
 export interface Wrapper {
-  /** How the wrapper starts on every machine the policy reaches: `["npx", "-y", "nulladrift@0.17.0"]`. */
+  /** How the wrapper starts on every machine the policy reaches: `["npx", "-y", "stanchly@0.17.0"]`. */
   command: readonly string[];
   /** The lock the wrapper reads, at the same absolute path on every machine. */
   lock: string;
@@ -47,7 +47,7 @@ function wrap(wrapper: Wrapper, entry: PolicyEntry): PolicyEntry {
 
 /** Why a stdio server a plugin brings cannot be allowed when the wrapper is required. */
 export const PLUGIN_SERVER_UNWRAPPABLE =
-  "its plugin defines the command that starts it, which cannot be changed to start through nulladrift run, so a policy that requires the wrapper refuses it";
+  "its plugin defines the command that starts it, which cannot be changed to start through stanchly run, so a policy that requires the wrapper refuses it";
 
 /**
  * The same policy, with every approved stdio server allowed only through the wrapper. A refused

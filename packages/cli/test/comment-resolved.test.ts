@@ -17,7 +17,7 @@ import { runInit } from "../src/commands/init";
 import { EXIT_CLEAN } from "../src/lib/exit";
 
 const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
-const MARKER = "<!-- nulladrift:surface -->";
+const MARKER = "<!-- stanchly:surface -->";
 const TIMEOUT_MS = 20_000;
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -50,11 +50,11 @@ async function github(comments: Array<{ id: number; body: string; user: { login:
 }
 
 async function cleanCheck(api: string): Promise<number> {
-  const root = await mkdtemp(join(tmpdir(), "nulladrift-resolved-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchly-resolved-"));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   await writeFile(
     join(root, ".mcp.json"),
-    JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [SERVER], env: { NULLADRIFT_FIXTURE_VARIANT: "base" } } } }),
+    JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [SERVER], env: { STANCHLY_FIXTURE_VARIANT: "base" } } } }),
     "utf8",
   );
   const env = { HOME: join(root, "no-home"), GITHUB_TOKEN: "t", GITHUB_REPOSITORY: "acme/web", GITHUB_REF: "refs/pull/7/merge", GITHUB_API_URL: api };

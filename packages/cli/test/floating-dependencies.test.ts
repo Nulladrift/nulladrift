@@ -196,7 +196,7 @@ describe("in each report format", () => {
   });
 
   it("survives comment --report, which reads the JSON back, and is refused when malformed", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "nulladrift-deps-report-"));
+    const dir = await mkdtemp(join(tmpdir(), "stanchly-deps-report-"));
     try {
       const path = join(dir, "report.json");
       await writeFile(path, renderJsonReport(report, EXIT_CLEAN), "utf8");
@@ -300,7 +300,7 @@ describe("init, check and push", () => {
   }
 
   async function project(): Promise<string> {
-    const root = await mkdtemp(join(tmpdir(), "nulladrift-deps-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchly-deps-"));
     dirs.push(root);
     await mkdir(join(root, "bin"));
     const launcher = async (name: string) => {
@@ -334,10 +334,10 @@ describe("init, check and push", () => {
 
   /** Everything written to stdout and stderr while `body` runs, with no home directory to read config from. */
   async function captured<T>(root: string, body: () => Promise<T>): Promise<{ result: T; output: string }> {
-    const saved = { HOME: process.env["HOME"], GITHUB_ACTIONS: process.env["GITHUB_ACTIONS"], NULLADRIFT_ID_TOKEN: process.env["NULLADRIFT_ID_TOKEN"] };
+    const saved = { HOME: process.env["HOME"], GITHUB_ACTIONS: process.env["GITHUB_ACTIONS"], STANCHLY_ID_TOKEN: process.env["STANCHLY_ID_TOKEN"] };
     process.env["HOME"] = join(root, "home");
     delete process.env["GITHUB_ACTIONS"];
-    delete process.env["NULLADRIFT_ID_TOKEN"];
+    delete process.env["STANCHLY_ID_TOKEN"];
     const writes = [process.stdout.write.bind(process.stdout), process.stderr.write.bind(process.stderr)] as const;
     let output = "";
     const capture = ((chunk: string | Uint8Array) => {

@@ -1,6 +1,6 @@
 # Client policy formats
 
-`nulladrift policy export` writes MCP allowlists, and plugin marketplace allowlists, in each
+`stanchly policy export` writes MCP allowlists, and plugin marketplace allowlists, in each
 client's own format. This page records what each format is, where it was read, and what was not
 documented, so a change on a vendor's side can be checked against it. The MCP keys were read on
 **30 November 2026**, the plugin keys on **8 December 2026**, and the open questions about both
@@ -10,8 +10,8 @@ documented".
 
 A policy names servers by how they start (command and arguments) or where they are reached (URL).
 No client compares a tool's definition, so a server that changes a tool under the same name still
-starts. `nulladrift check` in CI is what catches that. On a developer's machine, a stdio server
-started through `nulladrift run --enforce`, which `policy export --wrap --enforce` requires, is
+starts. `stanchly check` in CI is what catches that. On a developer's machine, a stdio server
+started through `stanchly run --enforce`, which `policy export --wrap --enforce` requires, is
 refused when it differs from `mcp.lock`, and a tool it changes is withheld from the client; a
 remote server is not filtered (see the README).
 
@@ -37,7 +37,7 @@ Source: <https://code.claude.com/docs/en/managed-mcp>, <https://code.claude.com/
 
 - **File:** `managed-settings.json`, or a drop-in in `managed-settings.d/` beside it. Drop-ins merge
   after the main file in alphabetical order; lists are combined and single values replaced.
-  Nulladrift writes `managed-settings.d/50-nulladrift.json`, so it never replaces an administrator's
+  Stanchly writes `managed-settings.d/50-stanchly.json`, so it never replaces an administrator's
   own settings.
 - **Paths:** `/Library/Application Support/ClaudeCode/` (macOS), `/etc/claude-code/` (Linux, WSL),
   `C:\Program Files\ClaudeCode\` (Windows). MDM alternatives: the `com.anthropic.claudecode`
@@ -50,7 +50,7 @@ Source: <https://code.claude.com/docs/en/managed-mcp>, <https://code.claude.com/
   - Commands match exactly, every argument in order.
   - `env` is not compared.
   - Whether `cwd` is compared is not documented.
-  - URLs allow `*` wildcards, so Nulladrift leaves out a URL that contains a literal `*`.
+  - URLs allow `*` wildcards, so Stanchly leaves out a URL that contains a literal `*`.
   - With no port, a URL matches only the scheme's default port.
   - Once the allowlist has a `serverCommand` entry, every stdio server must match one; the same
     holds for `serverUrl` and remote servers.
@@ -65,7 +65,7 @@ Source: <https://code.claude.com/docs/en/managed-mcp>, <https://code.claude.com/
     `cache/<marketplace>/<plugin>/<version>/` under the user's Claude directory
     (<https://code.claude.com/docs/en/plugins/loading.md>), so no entry names it on every machine.
     `allowedMcpServers` takes a `serverName` only as letters, digits, `-` and `_`, so a `plugin:`
-    name can't be written there, and Nulladrift writes no `serverName` anyway.
+    name can't be written there, and Stanchly writes no `serverName` anyway.
 
 **Plugins** (source: <https://code.claude.com/docs/en/plugins/org.md>, read 8 December 2026):
 
@@ -75,7 +75,7 @@ Source: <https://code.claude.com/docs/en/managed-mcp>, <https://code.claude.com/
   absolute `path`. `[]` refuses every source, the official marketplace included. It "doesn't ...
   restrict entries inside an allowed marketplace". Drop-ins combine the lists.
 - **`enabledPlugins`:** `true` force-enables, `false` "blocks at every scope and hides the
-  plugin". Nulladrift writes `false` for a refused plugin and never `true`.
+  plugin". Stanchly writes `false` for a refused plugin and never `true`.
 - **`disableCommandPluginSources`:** "Blocks plugins with a `command` source from installing,
   updating, or loading".
 - **Not written:** `extraKnownMarketplaces`, `blockedMarketplaces`, `disableSideloadFlags`
@@ -139,7 +139,7 @@ read 8 December 2026):
 - **`allowManagedMcpServersOnly`** (Copilot CLI, by MDM): eligible servers are the managed
   allowlist, "servers from managed or force-enabled plugins, and any fixed managed-MCP deployment".
   Whether a force-enabled plugin's server must also match `allowedMcpServers` is not stated.
-  Nulladrift never force-enables a plugin, and doesn't write this key in the Copilot file.
+  Stanchly never force-enables a plugin, and doesn't write this key in the Copilot file.
 - **Organization level:** not documented. The plugin keys are documented for enterprise-managed
   settings, kept in a `.github-private` repository owned by an organization the enterprise
   designates, and for enterprise-team files. Organization settings are named only as a source that
@@ -151,17 +151,17 @@ read 8 December 2026):
 
 Source: <https://cursor.com/docs/enterprise/model-and-integration-management>.
 
-- **Dashboard:** MCP Configuration, MCP Allowlist, takes command strings and URLs. Nulladrift
+- **Dashboard:** MCP Configuration, MCP Allowlist, takes command strings and URLs. Stanchly
   writes these one per line in `cursor/dashboard-allowlist.txt`.
 - **File:** `~/.cursor/permissions.json`, distributed by MDM, with `mcpAllowlist` as an array of
-  `server:tool` strings. Nulladrift writes `<command string>:*`. The dashboard takes precedence over
+  `server:tool` strings. Stanchly writes `<command string>:*`. The dashboard takes precedence over
   the file, and they do not merge.
 - **Matching:**
   - A stdio server matches "the `command` value and all `args` values joined with spaces".
   - `*` matches any sequence of characters, and there is no escape for it.
-- **What Nulladrift does differently from Cursor's own examples:**
+- **What Stanchly does differently from Cursor's own examples:**
   - Cursor's docs suggest a leading `*`, because a shell may resolve `npx` to a full path.
-    Nulladrift writes entries exactly instead. A leading `*` makes an entry a suffix match, and
+    Stanchly writes entries exactly instead. A leading `*` makes an entry a suffix match, and
     `sh -c "anything; npx -y pkg"` ends the same way. Where Cursor resolves the full path, add that
     form by hand.
   - A server with a space inside an argument is left out, because `["a b"]` and `["a", "b"]` join to
@@ -180,7 +180,7 @@ Source: <https://learn.chatgpt.com/docs/enterprise/managed-configuration.md>.
 - **Format:** `[mcp_servers.<name>.identity]`, with either `url = "..."` or
   `command = { executable = "...", args = [{ match = "exact", value = "..." }, ...] }`. The executable,
   the argument count and each argument in order must match. Argument rules can be `exact`,
-  `prefix` or `regex`; Nulladrift writes `exact` only.
+  `prefix` or `regex`; Stanchly writes `exact` only.
 - **Matching:** Codex enables a server only when both its name and its identity match, so the
   server must be named in the user's Codex config as it is in `mcp.lock`.
   - There is no denylist: anything not listed is disabled.
@@ -214,7 +214,7 @@ Codex's source at commit `04710249`, read 8 December 2026):
   approved, the top level lists one server that matches nothing, at an `.invalid` address, instead
   of an empty table.
 - **With no Codex plugin approved** (from 0.26.0), a plugin that doesn't exist,
-  `nulladrift-refuses-unlisted-plugin-servers@nulladrift`, gets `mcp_servers = {}`, which turns the
+  `stanchly-refuses-unlisted-plugin-servers@stanchly`, gets `mcp_servers = {}`, which turns the
   filter on for every plugin. Before, no plugin table was written, so whenever the top-level list
   wasn't empty, a plugin the marketplace rules don't cover (a bundled one, or one installed from
   the workspace) started every server it brings (`filter_plugin_mcp_servers_by_requirements`).
@@ -233,7 +233,7 @@ Codex's source at commit `04710249`, read 8 December 2026):
   the allowlist applies whenever `mcp_servers` is set (`constrain_mcp_servers` checks
   `is_none()`, not emptiness). The docs say so too: "If `mcp_servers` is present but empty, the
   local client disables all MCP servers." The one emptiness check, `PluginMcpRequirements::is_empty`,
-  only decides whether a requirements file holds anything at all, and Nulladrift's file always
+  only decides whether a requirements file holds anything at all, and Stanchly's file always
   holds `[marketplaces]`. Merged with another layer that lists servers, though, an empty table adds
   nothing to that list.
 - **IDE extension:** reads the same requirements. "Local requirements constrain runtime behavior

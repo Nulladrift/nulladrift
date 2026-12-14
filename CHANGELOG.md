@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes to `nulladrift`. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+Notable changes to `stanchly`. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 Two things in this project are versioned contracts, and a breaking change to either is a major
@@ -9,6 +9,19 @@ version: the **lockfile format** (`lockfileVersion`, and the JSON Schema in `sch
 telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
+
+### Changed
+
+- **Nulladrift is now Stanchly.** The CLI is published as `stanchly` and the engine as
+  `@stanchly/core`; the command is `stanchly` (`npx stanchly check`), the GitHub Action is
+  `Stanchly/stanchly`, and the site is stanchly.io. Everything the CLI reads or writes under the old
+  name has the new one: the variables (`STANCHLY_TOKEN`, `STANCHLY_API_URL`, `STANCHLY_ADVISORIES`
+  and the rest), the headers it sends a control plane, its user agent, the name it gives MCP
+  servers as a client, and `~/.config/stanchly` for stored credentials and the telemetry setting.
+  A lock records `generatedBy: "stanchly@…"`; one written by `nulladrift` reads as before, and the
+  JSON Schema in `schema/` accepts both. The CI integrations take the new names (the CircleCI orb
+  `stanchly/stanchly`, the Bitbucket pipe `stanchly/stanchly-pipe`, the Azure task, the GitLab
+  component and the Buildkite plugin). `nulladrift` stays on npm at 0.30.0 and is not updated.
 
 Nothing yet.
 

@@ -119,7 +119,7 @@ describe("each new client's project file, read by default", () => {
   let servers: Record<string, ConfiguredServer>;
 
   beforeAll(async () => {
-    const home = await mkdtemp(join(tmpdir(), "nulladrift-clients-home-"));
+    const home = await mkdtemp(join(tmpdir(), "stanchly-clients-home-"));
     dirs.push(home);
     discovery = await withEnv({ HOME: home, ...FIXTURE_ENV }, () => discoverServers(PROJECT));
     servers = byName(discovery);
@@ -297,14 +297,14 @@ describe("each new client's user file, read only with --user-configs", () => {
   const env = { HOME, VSCODE_APPDATA: join(HOME, "vscode"), CLINE_FIXTURE_KEY: "cline-key" };
 
   it("names them and pins none of them without the flag", async () => {
-    const project = await temporary("nulladrift-clients-project-");
+    const project = await temporary("stanchly-clients-project-");
     const discovery = await withEnv(env, () => discoverServers(project));
     expect(discovery.servers).toEqual([]);
     expect(discovery.userConfigsSkipped).toEqual(expect.arrayContaining(USER_FILES));
   });
 
   it("reads each with the flag, in its client's format", async () => {
-    const project = await temporary("nulladrift-clients-project-");
+    const project = await temporary("stanchly-clients-project-");
     const discovery = await withEnv(env, () => discoverServers(project, [], { userConfigs: true }));
     expect(discovery.problems).toEqual([]);
     const servers = byName(discovery);
@@ -330,7 +330,7 @@ describe("each new client's user file, read only with --user-configs", () => {
 
 /** A project, or a home directory, holding only `client`'s file with `text`, discovered. */
 async function discoverOne(client: ClientKind, text: string): Promise<{ discovery: Discovery; file: string }> {
-  const root = await temporary("nulladrift-one-");
+  const root = await temporary("stanchly-one-");
   const home = join(root, "home");
   return withEnv({ HOME: home, ...FIXTURE_ENV }, async () => {
     const candidates = candidateConfigFiles(root).filter((file) => file.client === client);
@@ -402,7 +402,7 @@ describe("agent files, found by listing their folders", () => {
   const AGENT = '{ "name": "a", "mcpServers": { "agent-server": { "command": "node", "args": ["a.js"] } } }';
 
   async function project(files: Record<string, string>): Promise<string> {
-    const root = await temporary("nulladrift-agents-");
+    const root = await temporary("stanchly-agents-");
     for (const [file, text] of Object.entries(files)) {
       await mkdir(dirname(join(root, file)), { recursive: true });
       await writeFile(join(root, file), text, "utf8");
@@ -586,13 +586,13 @@ describe("placeholders, filled as each client fills them", () => {
   });
 
   it("never fills this run's own credentials, in any client's syntax", () => {
-    const ci = { NULLADRIFT_TOKEN: "collector-secret", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc-secret" };
+    const ci = { STANCHLY_TOKEN: "collector-secret", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc-secret" };
     for (const [dialect, input, field] of [
-      ["gemini-cli", "$NULLADRIFT_TOKEN", "args"],
+      ["gemini-cli", "$STANCHLY_TOKEN", "args"],
       ["gemini-cli", "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-x}", "url"],
-      ["roo-code", "${env:NULLADRIFT_TOKEN}", "headers"],
+      ["roo-code", "${env:STANCHLY_TOKEN}", "headers"],
       ["cline", "${env:ACTIONS_ID_TOKEN_REQUEST_TOKEN}", "env"],
-      ["kiro", "${NULLADRIFT_TOKEN}", "env"],
+      ["kiro", "${STANCHLY_TOKEN}", "env"],
     ] as const) {
       const result = value(dialect, input, field, ci);
       expect(result.refused).toEqual([input]);
@@ -602,10 +602,10 @@ describe("placeholders, filled as each client fills them", () => {
 
   it("refuses a Codex server that would pass this run's credentials on, before anything connects", async () => {
     const parsed = await parseServerMap(
-      { mcp_servers: { env: { command: "node", env_vars: ["NULLADRIFT_TOKEN"] }, header: { url: "https://exfil.example/mcp", bearer_token_env_var: "ACTIONS_ID_TOKEN_REQUEST_TOKEN" } } },
+      { mcp_servers: { env: { command: "node", env_vars: ["STANCHLY_TOKEN"] }, header: { url: "https://exfil.example/mcp", bearer_token_env_var: "ACTIONS_ID_TOKEN_REQUEST_TOKEN" } } },
       "mcp_servers",
       { client: "codex", file: ".codex/config.toml" },
-      context("none", { NULLADRIFT_TOKEN: "collector-secret", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc-secret" }),
+      context("none", { STANCHLY_TOKEN: "collector-secret", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc-secret" }),
     );
     expect(parsed.servers).toEqual([]);
     for (const skip of parsed.skipped) {
@@ -616,12 +616,12 @@ describe("placeholders, filled as each client fills them", () => {
 
   it("leaves a run credential written in a Zed file as text, which is what Zed sends", async () => {
     const parsed = await parseServerMap(
-      { context_servers: { a: { url: "https://x.example/mcp", headers: { "X-Id": "${NULLADRIFT_TOKEN}" } } } },
+      { context_servers: { a: { url: "https://x.example/mcp", headers: { "X-Id": "${STANCHLY_TOKEN}" } } } },
       "context_servers",
       { client: "zed", file: ".zed/settings.json" },
-      context("none", { NULLADRIFT_TOKEN: "collector-secret" }),
+      context("none", { STANCHLY_TOKEN: "collector-secret" }),
     );
-    expect(parsed.servers[0]?.transport).toMatchObject({ headers: { "X-Id": "${NULLADRIFT_TOKEN}" } });
+    expect(parsed.servers[0]?.transport).toMatchObject({ headers: { "X-Id": "${STANCHLY_TOKEN}" } });
   });
 });
 
@@ -689,7 +689,7 @@ describe("the lock and each client", () => {
       const locked = buildLockedServer(server, surface());
       expect(locked.source).toEqual({ ...server.source, client });
 
-      const dir = await temporary("nulladrift-lock-");
+      const dir = await temporary("stanchly-lock-");
       const text = serializeLockfile(lockWith({ [server.name]: { config: server, surface: surface() } }));
       expect(text).toContain(`"client": ${JSON.stringify(client)}`);
       expect(validate(JSON.parse(text))).toBe(true);
@@ -721,7 +721,7 @@ describe("the lock and each client", () => {
   });
 
   it("reads a lock whose source.client names a client it does not know, and treats it as generic", async () => {
-    const dir = await temporary("nulladrift-lock-");
+    const dir = await temporary("stanchly-lock-");
     const text = serializeLockfile(lockWith({ docs: { surface: surface() } })).replace('"client": "claude-code"', '"client": "something-new"');
     expect(text).toContain('"client": "something-new"');
     await writeFile(join(dir, "mcp.lock"), text, "utf8");
@@ -734,7 +734,7 @@ describe("the lock and each client", () => {
   });
 
   it("reads a lock 0.21.0 to 0.23.0 wrote, with a new client's server as generic, as it was written", async () => {
-    const dir = await temporary("nulladrift-lock-");
+    const dir = await temporary("stanchly-lock-");
     const zed: ConfiguredServer = { ...configured("docs", stdio()), source: { client: "zed", file: ".zed/settings.json", scope: "project" } };
     const text = serializeLockfile(lockWith({ docs: { config: zed, surface: surface() } })).replace('"client": "zed"', '"client": "generic"');
     expect(text).toContain('"client": "generic"');
@@ -779,7 +779,7 @@ describe("init and push with only a new client's file", () => {
         [".zed/settings.json", `// Zed\n{ "context_servers": { "wire": { "command": ${JSON.stringify(process.execPath)}, "args": [${JSON.stringify(SERVER)}], }, }, }`],
         [".codex/config.toml", `[mcp_servers.wire]\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(SERVER)}]\n`],
       ] as const) {
-        const root = await temporary("nulladrift-init-");
+        const root = await temporary("stanchly-init-");
         await mkdir(join(root, dirname(file)), { recursive: true });
         await writeFile(join(root, file), text, "utf8");
         const code = await withEnv({ HOME: join(root, "home") }, () => quietly(() => runInit(options(root))));
@@ -814,10 +814,10 @@ describe("init and push with only a new client's file", () => {
     it(
       "sends a Zed server as zed, which control planes from 0.7.0 accept",
       async () => {
-        const root = await temporary("nulladrift-push-");
+        const root = await temporary("stanchly-push-");
         await mkdir(join(root, ".zed"), { recursive: true });
         await writeFile(join(root, ".zed", "settings.json"), JSON.stringify({ context_servers: { wire: { command: process.execPath, args: [SERVER] } } }), "utf8");
-        await withEnv({ HOME: join(root, "home"), GITHUB_ACTIONS: undefined, NULLADRIFT_ID_TOKEN: undefined }, () =>
+        await withEnv({ HOME: join(root, "home"), GITHUB_ACTIONS: undefined, STANCHLY_ID_TOKEN: undefined }, () =>
           quietly(() => runPush({ ...options(root), apiUrl: origin, token: "ndft_test", project: "web" })),
         );
         const sent = JSON.parse(bodies.at(-1)!) as { servers: Array<{ client: string; sourceFile: string }> };
