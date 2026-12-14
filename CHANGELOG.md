@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.30.0] - 2026-12-14
+
 ### Added
 
 - **`push` sends known advisories.** While it reads the servers, `push` asks the control plane
@@ -62,7 +66,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   where a server starts runs in place of the launcher there, with the pin still describing the
   registry's release. `init`, `check` and `run` now report it as the launcher fetching from
   elsewhere, on every platform, and `run --enforce` refuses to start the server.
-
 ## [0.29.0] - 2026-12-11
 
 ### Changed
