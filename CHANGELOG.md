@@ -8,14 +8,11 @@ version: the **lockfile format** (`lockfileVersion`, and the JSON Schema in `sch
 **change taxonomy** (the `kind` identifiers that appear in `--json`, as SARIF rule ids, and in
 telemetry). Renaming a change kind breaks every consumer that matched on it.
 
-The product was called Nulladrift until 0.30.0: every release up to and including it was published
-as `nulladrift` and `@nulladrift/core`, and the entries below use its current name.
-
 ## [Unreleased]
 
 ### Changed
 
-- **Nulladrift is now Stanchly.** The CLI is published as `stanchly` and the engine as
+- **Renamed to Stanchly.** The CLI is published as `stanchly` and the engine as
   `@stanchly/core`; the command is `stanchly` (`npx stanchly check`), the GitHub Action is
   `Stanchly/stanchly`, and the site is stanchly.io. Everything the CLI reads or writes under the old
   name has the new one: the variables (`STANCHLY_TOKEN`, `STANCHLY_API_URL`, `STANCHLY_ADVISORIES`
@@ -26,9 +23,7 @@ as `nulladrift` and `@nulladrift/core`, and the entries below use its current na
   `st-<hash>`, so a `requirements.toml` exported before reads as different to `policy check` until
   it is exported again. The CI integrations take the new names (the CircleCI orb
   `stanchly/stanchly`, the Bitbucket pipe `stanchly/stanchly-pipe`, the Azure task, the GitLab
-  component and the Buildkite plugin). `nulladrift` stays on npm at 0.30.0 and is not updated.
-
-Nothing yet.
+  component and the Buildkite plugin).
 
 ## [0.30.0] - 2026-12-14
 
