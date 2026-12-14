@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { runPush } from "../src/commands/push";
 import { EXIT_CLEAN, EXIT_DRIFT } from "../src/lib/exit";
+import { settingsNotFound } from "./helpers";
 
 const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
 
@@ -42,6 +43,7 @@ const answerWith = (exitCode: number, reasons: Array<{ code: string; message: st
 
 beforeAll(async () => {
   server = createServer((request, response) => {
+    if (settingsNotFound(request, response)) return;
     let body = "";
     request.on("data", (chunk) => (body += chunk));
     request.on("end", () => {

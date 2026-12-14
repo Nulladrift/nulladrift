@@ -12,6 +12,60 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 Nothing yet.
 
+## [0.30.0] - 2026-12-14
+
+### Added
+
+- **`push` sends known advisories.** While it reads the servers, `push` asks the control plane
+  whether the organization looks them up (`GET /api/v1/ingest/settings`, control plane 0.15.0 or
+  later), and only then looks up each npm or PyPI release on OSV.dev by the rules `check` uses. It
+  sends `advisories` with the reading: for each server, the release looked up or why none was, and
+  each advisory's id, aliases, rating, summary and fixed release, with no link, which the control
+  plane builds from the id. It lists them in the job log as `check` does. A control plane that does
+  not answer is asked nothing more and sent nothing; one that answers with an error is not taken
+  for a yes. `--no-advisories` and `NULLADRIFT_ADVISORIES=off` turn it off for one run without
+  asking. A lookup that fails is sent as not checked and never changes the exit code, which stays
+  the control plane's.
+- **Known advisories for the pinned release.** `check` and `review` look up each npm or PyPI
+  release the lock pins on OSV.dev, by exact name and version, and list what it holds under the
+  server it applies to: the advisory's id, its rating, its summary, the first release that fixes
+  it, and a link to the record. It looks up the release, never its dependencies. It warns by
+  default; `policy.advisories.failOn` in `mcp.lock` (`critical`, `high`, `medium`, `low` or `any`)
+  fails `check` with exit 1 on an advisory at or above it, and `policy.advisories.ignore` accepts
+  one by id or alias, with a required reason and an optional `expires` date. A lookup that cannot
+  finish (offline, OSV.dev down, a timeout) prints `advisories not checked: <reason>` and never
+  fails the check, whatever `failOn` says. Only a release this run read from the public registry
+  is sent: a scoped npm package read from another registry, a Python package read from another
+  index and a pin carried forward are not looked up, and container images, remote servers and
+  local files have nothing to look up; each is listed as not looked up. `--json` carries it as
+  `advisories`, SARIF as `server.artifact.advisory`, JUnit and GitLab Code Quality as findings,
+  and the pull request comment as a table when it fails the check. `--no-advisories`,
+  `NULLADRIFT_ADVISORIES=off` or `policy.advisories.lookup: false` turns it off. OSV.dev is a new
+  host the CLI reaches; the README's "What this is not" lists it. The schema in `schema/` accepts
+  `policy.advisories`, and `@nulladrift/core` exports the model (`readOsvRecord`,
+  `judgeAdvisories` and the types) so the control plane can read records the same way.
+
+### Fixed
+
+- **`run` starts `npx` on Windows.** It started the server with Node's own `spawn`, which on Windows
+  neither finds a `.cmd` file by its bare name nor starts one without a shell, so `run -- npx ...`,
+  and any server npm installed, failed with `could not start npx: ENOENT`, with or without
+  `--enforce`. It now starts the server as the MCP SDK does (cross-spawn), so `run` starts what
+  `init` and `check` audited. On Windows a signal `run` passes on ends the server's whole process
+  tree, since a `.cmd` server runs under cmd.exe. The `run` tests now run on Windows in CI.
+- **A server written as `cmd /c ...` is pinned by what it runs.** Claude Code's documentation has
+  native Windows configs start npx servers as `cmd /c npx -y <package>`, and the README says to give
+  the command that way. The launcher read was `cmd`, so no package was pinned for such a server and
+  `run --enforce` started it with no artifact to compare. Every reader of the launcher now takes the
+  command cmd.exe runs, when the line after `/c` holds nothing cmd.exe reads as syntax (`&`, `|`,
+  `<`, `>`, `^`, `%`, `!`, quotes, parentheses, a space inside an argument); otherwise it names no
+  artifact, as before. `check` reports nothing new for a lock written earlier, but `run --enforce`
+  refuses such a server, with exit 2, until `review` pins its package.
+- **A file in the project named like the launcher is reported.** Windows looks for a command named
+  without a path in the folder it starts in before `PATH`, so an `npx.cmd` or `node.exe` committed
+  where a server starts runs in place of the launcher there, with the pin still describing the
+  registry's release. `init`, `check` and `run` now report it as the launcher fetching from
+  elsewhere, on every platform, and `run --enforce` refuses to start the server.
 ## [0.29.0] - 2026-12-11
 
 ### Changed

@@ -19,6 +19,9 @@ import { isPluginName } from "../report/subjects";
 import { sandboxSetting } from "../plugins/measure";
 import { askToStart } from "./launches";
 import type { CommonOptions } from "./options";
+import { adviseOn, releasesToLookUp } from "../advisories";
+import { advisoryDetail, notCheckedLine, releaseSpec } from "../report/advisories";
+import type { AdvisoryCheck } from "../report/types";
 
 
 /**
@@ -123,6 +126,28 @@ function dropStaleMeasurements(committed: Lockfile, next: Lockfile, result: Capt
   return changed;
 }
 
+/**
+ * Under each server shown: the known advisories for the release that would be accepted, one line
+ * each, with whether `check` fails on it; or that none is known; or why it was not looked up. The
+ * screen where a person says yes is where an advisory for the new release matters most.
+ */
+function describeAdvisories(server: string, check: AdvisoryCheck, lookedUp: ReadonlyMap<string, string>): string[] {
+  if (check.status !== "checked") return [];
+  const found = check.found.filter((advisory) => advisory.server === server);
+  if (found.length > 0) {
+    return found.map((advisory) => {
+      const verdict = advisory.fails ? red(` check fails on it (policy.advisories.failOn is ${check.failOn})`) : "";
+      const mark = advisory.ignored !== undefined ? dim : advisory.severity === "critical" || advisory.severity === "high" ? red : yellow;
+      // OSV's text and the lock's reasons: shown, not obeyed.
+      return `  ${mark(`${advisory.severity} advisory`)} ${visibleControls(advisory.id)} for ${visibleControls(releaseSpec(advisory))}:${verdict} ${visibleControls(advisoryDetail(advisory))}  ${dim(visibleControls(advisory.url))}`;
+    });
+  }
+  const release = lookedUp.get(server);
+  if (release !== undefined) return [dim(visibleControls(`  no known advisories for ${release} (osv.dev)`))];
+  const skipped = check.notLookedUp.find((entry) => entry.server === server);
+  return skipped === undefined ? [] : [dim(visibleControls(`  advisories not looked up: ${skipped.reason}`))];
+}
+
 interface ReviewOptions extends CommonOptions {
   acceptAll: boolean;
 }
@@ -194,6 +219,22 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
     grouped.set(change.server, bucket);
   }
 
+  /*
+   * Only the servers about to be shown: what would be accepted is what an advisory is about, and a
+   * server with nothing to review is `check`'s to report. Never part of the exit code here.
+   */
+  const shown = new Set(grouped.keys());
+  const advisories = await adviseOn(result, {
+    policy: committed.policy?.advisories,
+    off: options.advisories === false,
+    only: shown,
+    timeoutMs: options.timeoutMs,
+    ...(options.advisoryFetch ? { fetch: options.advisoryFetch } : {}),
+  });
+  const lookedUp = new Map(releasesToLookUp(result, shown).releases.map((release) => [release.server, releaseSpec(release)]));
+  if (advisories.status === "not-checked") process.stdout.write(`\n${yellow("advisories not checked:")} ${visibleControls(notCheckedLine(advisories))}\n`);
+  else if (advisories.status === "off") process.stdout.write(`\n${dim(`Advisories were not looked up: ${advisories.reason ?? "turned off"}.`)}\n`);
+
   const next: Lockfile = { ...committed, subjects: { ...committed.subjects }, generatedBy: result.lock.generatedBy };
   const readline = options.acceptAll ? undefined : createInterface({ input: process.stdin, output: process.stdout });
   let accepted = 0;
@@ -204,7 +245,9 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
   try {
     for (const [serverName, serverChanges] of grouped) {
       const now = own(result.lock.subjects, serverName);
-      const context = isPlugin(now) ? describePlugin(serverName, committed, result) : describeSurface(now, own(committed.subjects, serverName));
+      const context = isPlugin(now)
+        ? describePlugin(serverName, committed, result)
+        : [...describeSurface(now, own(committed.subjects, serverName)), ...describeAdvisories(serverName, advisories, lookedUp)];
       process.stdout.write(
         `\n${bold(visibleControls(serverName))}\n${serverChanges.map(describe).join("\n")}\n${context.length > 0 ? `${context.join("\n")}\n` : ""}`,
       );

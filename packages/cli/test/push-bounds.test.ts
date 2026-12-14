@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { runPush } from "../src/commands/push";
 import { EXIT_CLEAN, EXIT_INCOMPLETE } from "../src/lib/exit";
+import { settingsNotFound } from "./helpers";
 
 const WIRE = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
 const TIMEOUT = 30_000;
@@ -55,6 +56,7 @@ beforeAll(async () => {
   for (const name of ENV) saved[name] = process.env[name];
   for (const name of ENV.slice(1)) delete process.env[name];
   server = createServer((request, response) => {
+    if (settingsNotFound(request, response)) return;
     let body = "";
     request.on("data", (chunk) => (body += chunk));
     request.on("end", () => {

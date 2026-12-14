@@ -434,6 +434,44 @@ by server:
 direct dependencies resolve at launch, by the rules above; always at least 1. `comment --report`
 reads the field back, and accepts a report written before it existed.
 
+**So are known advisories for the pinned release.** `check` and `review` ask OSV.dev
+(`api.osv.dev`, `POST /v1/querybatch` by exact name and version, then `GET /v1/vulns/{id}` for each
+id) about each npm or PyPI release this run read from the public registry, and report what it holds
+under the server it applies to. Nothing about it is written to the lock, which records what a
+release is, not what is known about it. The release a lookup is about, and which are not looked
+up, are in the README's "Known advisories for the pinned release". It changes the exit code only
+under `policy.advisories.failOn` (§14), and a lookup that does not finish never does. In SARIF an
+advisory is `server.artifact.advisory`, a warning, or an error when the policy fails the check on
+it, fingerprinted by rule, server and id; one the lock ignores is not a result. In `--json` it is
+`summary.advisories`, a count of those not ignored, `summary.advisoriesFailing`, and `advisories`:
+
+```json
+"advisories": {
+  "status": "checked",
+  "source": "osv.dev",
+  "lookedUp": 1,
+  "failOn": "high",
+  "found": [
+    {
+      "server": "filesystem", "ecosystem": "npm", "name": "@modelcontextprotocol/server-filesystem", "version": "0.6.2",
+      "id": "GHSA-hc55-p739-j48w", "aliases": ["CVE-2025-53110"], "severity": "high",
+      "summary": "@modelcontextprotocol/server-filesystem vulnerability allows for path validation bypass via colliding path prefix",
+      "fixed": "2025.7.1", "url": "https://osv.dev/vulnerability/GHSA-hc55-p739-j48w", "fails": true
+    }
+  ],
+  "notLookedUp": [{ "server": "docs", "reason": "remote server" }]
+}
+```
+
+`status` is `checked`, `off` (turned off; `reason` says by what) or `not-checked` (the lookup did
+not finish; `reason` says why, and `found` is empty). `lookedUp` counts distinct releases.
+`severity` is `critical`, `high`, `medium`, `low` or `unrated`. `fixed` is the first release after
+the pinned one that the record says fixes it, absent when none does. `ignored` (`reason`, and
+`expires` when the ignore has one) marks one the lock accepts, `ignoreExpired` one whose ignore
+has run out, and `fails` one at or above `failOn` and not ignored. `found` is sorted by server, and
+within a server worst first. `comment --report` reads the field back strictly, refusing a `url`
+that is not the record's on osv.dev, and accepts a report written before it existed.
+
 **Naming the release is not a different server.** Writing the version into the command edits
 the command, and an edited command is `server.transport.changed`, high, because a name pointing
 at a different command is a different server. When the only difference is which release of the
@@ -679,6 +717,17 @@ other there until it can hold both.
 - **`policy.allowUnreachable`**: the lock's default for `--allow-unreachable`. Unless it is
   `true`, a server that cannot be reached leaves the audit incomplete, and `check` exits 2.
   `policy.allowPartial` makes the same choice about a surface read in part (section 11).
+- **`policy.advisories`**: known advisories for the exact npm or PyPI release behind each server
+  (§9). `lookup: false` turns the lookup off for everyone who checks the repository. `failOn`
+  (`critical`, `high`, `medium`, `low` or `any`) is the lowest rating that fails `check`, exit 1;
+  without it nothing fails, and `any` is the only value that fails on an advisory with no rating.
+  `ignore` lists advisories the project accepts, each `{ "id", "reason", "expires"? }`: the id or
+  one of its aliases, why, and a date (`YYYY-MM-DD`, UTC) from which it no longer applies. A reason
+  is required. Read strictly: an unknown key, a rating that is not one, or an ignore without a
+  reason refuses the lock rather than reading as a rule that is not in force. A lookup that cannot
+  finish never fails the check, whatever `failOn` says. A lock that sets it is still version 2 to
+  5; a CLI before it reads the lock and ignores the key, and its `review` writes the lock back
+  without it.
 - **`policy.deniedCapabilities`**: capability kinds no server in the project may have:
   `process-exec`, `code-eval`, `credential-access`, `file-write`, `network-egress`, `database`,
   `privilege`, `agent-control`, `env-access` and `file-read`. Checked against each server's

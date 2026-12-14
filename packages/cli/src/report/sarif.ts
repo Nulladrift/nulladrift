@@ -18,6 +18,7 @@ import { escapeInvisibleJson } from "./json";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
 import { undeclaredLine } from "./undeclared";
 import { codeReadLines, sandboxLines } from "./plugin-code";
+import { ADVISORY_ATTRIBUTION, advisoryDetail, releaseSpec } from "./advisories";
 
 const LEVEL: Record<Severity, "error" | "warning" | "note"> = {
   high: "error",
@@ -88,6 +89,14 @@ const UNDECLARED_RULE = "server.capability.undeclared";
  * change to its code is a change to the plugin, reported as one. Not a change kind; nothing moved.
  */
 const PLUGIN_CODE_RULE = "plugin.server.code";
+/*
+ * A known advisory for the exact release a server runs, from osv.dev. A warning, beside the verdict
+ * like an unread server, and an error only when `policy.advisories.failOn` fails the check on it:
+ * the level says what the exit code did. No `security-severity`, on purpose: GitHub fails a pull
+ * request's check on a high one by default, and the gate belongs to the lock's policy, which a
+ * project opts into. Not a change kind; nothing moved, and the alert goes when the release does.
+ */
+const ADVISORY_RULE = "server.artifact.advisory";
 
 const RULE_HELP: Partial<Record<ChangeKind, string>> = {
   "tool.capability.gained":
@@ -192,6 +201,8 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
   const floatingDependencies = report.floatingDependencies ?? [];
   const undeclared = report.undeclared ?? [];
   const pluginCode = report.pluginCodeServers ?? [];
+  // One the lock ignores, with its reason, is not an alert: the decision is in the lock, in review.
+  const advisories = (report.advisories?.found ?? []).filter((advisory) => advisory.ignored === undefined);
 
   /*
    * One shape for all three sources. Without it the three `map`s infer three different literal
@@ -293,6 +304,17 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
           shortDescription: { text: "A plugin's MCP server that runs code from the plugin" },
           fullDescription: { text: "A server a plugin brings whose definition names the plugin's own files (${CLAUDE_PLUGIN_ROOT}, a relative working directory, a script in the plugin). It is never started by the audit: the plugin's files pin that code, and a change to them is a change to the plugin. The files it runs, and those they plainly load, are read as text for passages addressed to the model, which are reported with the plugin's steering. It does not affect the exit code." },
           defaultConfiguration: { level: "note" as const },
+        }]
+      : []),
+    ...(advisories.length > 0
+      ? [{
+          id: ADVISORY_RULE,
+          name: "ServerArtifactAdvisory",
+          shortDescription: { text: "A known advisory for the release a server runs" },
+          fullDescription: {
+            text: `OSV.dev holds an advisory for the exact npm or PyPI release mcp.lock pins for this server. Only that release is looked up, not its dependencies. A warning that does not affect the exit code, unless policy.advisories.failOn in mcp.lock is set and the advisory is at or above it, when it is an error and fails the check. ${ADVISORY_ATTRIBUTION}`,
+          },
+          defaultConfiguration: { level: "warning" as const },
         }]
       : []),
     ...(floatingDependencies.length > 0
@@ -411,6 +433,14 @@ export function renderSarifReport(report: AuditReport, options: { steering?: boo
             message: { text: [`${entry.server}: ${entry.reason}.`, ...codeReadLines(entry), ...sandboxLines(entry)].join(" ") },
             locations: at(entry.server, entry.server),
             partialFingerprints: { "mcpAuditChange/v1": `${entry.server}/plugin-code` },
+          })),
+          ...advisories.map<SarifResult>((advisory) => ({
+            ruleId: ADVISORY_RULE,
+            level: advisory.fails ? "error" : "warning",
+            message: { text: `${advisory.server}: ${releaseSpec(advisory)} has a known ${advisory.severity} advisory, ${advisory.id}: ${advisoryDetail(advisory)}. ${advisory.url}` },
+            locations: at(advisory.server, advisory.server),
+            // By server and advisory, not release: an upgrade to a release it still affects is the same alert, and the fixed one closes it.
+            partialFingerprints: { "mcpAuditChange/v1": fingerprintOf([ADVISORY_RULE, advisory.server, advisory.id]) },
           })),
           ...floatingDependencies.map<SarifResult>((entry) => ({
             ruleId: FLOATING_DEPENDENCIES_RULE,

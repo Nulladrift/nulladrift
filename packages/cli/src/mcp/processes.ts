@@ -112,8 +112,8 @@ function signal(pid: number, group: boolean, name: NodeJS.Signals): void {
   }
 }
 
-/** `taskkill /T`: the process and every process it started that is still running. */
-function killTree(pid: number): void {
+/** `taskkill /T`: the process and every process it started that is still running. Windows only. */
+export function killProcessTree(pid: number): void {
   try {
     spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", windowsHide: true, timeout: 5_000 });
   } catch {
@@ -134,7 +134,7 @@ export function endServer(pid: number): void {
   if (entry === undefined || ending.has(pid)) return;
   if (WINDOWS) {
     started.delete(pid);
-    killTree(pid);
+    killProcessTree(pid);
     return;
   }
   ending.add(pid);
@@ -149,7 +149,7 @@ export function endServer(pid: number): void {
 /** Every server this run started and has not seen the end of, killed now, with no grace. */
 function killAll(): void {
   for (const [pid, { group }] of started) {
-    if (WINDOWS) killTree(pid);
+    if (WINDOWS) killProcessTree(pid);
     else signal(pid, group, "SIGKILL");
   }
   started.clear();

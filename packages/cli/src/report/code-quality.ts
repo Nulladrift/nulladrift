@@ -15,6 +15,7 @@ import { visibleControls } from "../lib/ui";
 import { escapeInvisibleJson } from "./json";
 import { COMMITTED_STEERING_RULE, committedFingerprint, fingerprint, fingerprintOf, sarifUri } from "./sarif";
 import { AUDIT_FAILURE_LABEL, type AuditReport } from "./types";
+import { advisoryLine, releaseSpec } from "./advisories";
 
 type CodeQualitySeverity = "info" | "minor" | "major" | "critical" | "blocker";
 
@@ -66,6 +67,21 @@ export function renderCodeQualityReport(report: AuditReport): string {
     ...(report.partial ?? []).map((entry) =>
       issue(entry.server, "server.partial", "major", `${entry.server}: could not be read in full. ${entry.reasons.join("; ")}`, fingerprintOf(["server.partial", entry.server])),
     ),
+    /*
+     * Known advisories for the release a server runs. A blocker when the lock's policy fails the
+     * check on it, like a denied capability; information otherwise, and none for one it ignores.
+     */
+    ...(report.advisories?.found ?? [])
+      .filter((advisory) => advisory.ignored === undefined)
+      .map((advisory) =>
+        issue(
+          advisory.server,
+          "server.artifact.advisory",
+          advisory.fails ? "blocker" : "info",
+          `${advisory.server}: ${releaseSpec(advisory)} has a known advisory, ${advisoryLine(advisory)}`,
+          fingerprintOf(["server.artifact.advisory", advisory.server, advisory.id]),
+        ),
+      ),
     // Beside the verdict: text addressing the model, which never fails a build.
     ...(report.steering ?? []).flatMap(({ server, signals }) =>
       signals.map((signal) =>

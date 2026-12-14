@@ -7,7 +7,7 @@
  * kind, refuses the file rather than rendering it.
  */
 import { readFile, stat } from "node:fs/promises";
-import { CAPABILITY_KINDS, CAPABILITY_SEVERITIES, CHANGE_KINDS, SEVERITIES, STEERING_KINDS } from "@nulladrift/core";
+import { ADVISORY_FAIL_LEVELS, ADVISORY_SEVERITIES, advisoryUrl, CAPABILITY_KINDS, CAPABILITY_SEVERITIES, CHANGE_KINDS, isAdvisoryId, isIgnoreDate, SEVERITIES, STEERING_KINDS } from "@nulladrift/core";
 import { z } from "zod";
 import type { ExitCode } from "../lib/exit";
 import type { AuditReport } from "./types";
@@ -17,6 +17,41 @@ const MAX_REPORT_BYTES = 16 * 1024 * 1024;
 
 const text = z.string().max(100_000);
 const signal = z.object({ kind: z.enum(STEERING_KINDS), quote: text, field: text });
+const advisoryId = z.string().refine(isAdvisoryId, "expected an advisory id");
+/*
+ * Every field, strictly. The link is checked to be the one this tool builds from the id, so a file
+ * edited between the steps cannot send the comment's reader somewhere else under an advisory's name.
+ */
+const advisory = z
+  .object({
+    server: text,
+    ecosystem: z.enum(["npm", "pypi"]),
+    name: text,
+    version: text,
+    id: advisoryId,
+    aliases: z.array(advisoryId).max(100),
+    severity: z.enum([...ADVISORY_SEVERITIES, "unrated"]),
+    summary: text.optional(),
+    fixed: text.optional(),
+    url: text,
+    ignored: z.object({ reason: text, expires: z.string().refine(isIgnoreDate).optional() }).strict().optional(),
+    ignoreExpired: z.string().refine(isIgnoreDate).optional(),
+    fails: z.literal(true).optional(),
+  })
+  .strict()
+  .refine((entry) => entry.url === advisoryUrl(entry.id), "an advisory's link is its record on osv.dev");
+const advisories = z
+  .object({
+    status: z.enum(["checked", "off", "not-checked"]),
+    reason: text.optional(),
+    source: z.literal("osv.dev"),
+    lookedUp: z.number().int().nonnegative(),
+    failOn: z.enum(ADVISORY_FAIL_LEVELS).optional(),
+    found: z.array(advisory),
+    notLookedUp: z.array(z.object({ server: text, reason: text }).strict()),
+  })
+  .strict();
+
 const reportSchema = z
   .object({
     schema: z.literal(1),
@@ -90,6 +125,8 @@ const reportSchema = z
         stopped: text.optional(),
       })
       .optional(),
+    // Absent from a report written before advisories were looked up.
+    advisories: advisories.optional(),
     // Absent from a report written before outside content was reported.
     outsideSources: z
       .object({
@@ -124,6 +161,7 @@ export async function readCheckReport(path: string): Promise<{ report: AuditRepo
     ...(parsed.floatingDependencies !== undefined ? { floatingDependencies: parsed.floatingDependencies } : {}),
     ...(parsed.instructionFiles !== undefined ? { instructionFiles: parsed.instructionFiles } : {}),
     ...(parsed.outsideSources !== undefined ? { outsideSources: parsed.outsideSources } : {}),
+    ...(parsed.advisories !== undefined ? { advisories: parsed.advisories } : {}),
     serversChecked: parsed.serversChecked,
     ...(parsed.pluginsChecked !== undefined ? { pluginsChecked: parsed.pluginsChecked } : {}),
     ...(parsed.pluginGaps !== undefined ? { pluginGaps: parsed.pluginGaps } : {}),

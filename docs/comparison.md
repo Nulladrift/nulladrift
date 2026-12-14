@@ -914,7 +914,9 @@ recorded with the product documentation, which is not in this repository.
   enable, never one person's installed plugins.
 - **Want to verify who built a package, or whether it is vulnerable:** `ftaakash/MCP-Lock` for
   attestations, `npm audit` and OSV for advisories. This project pins the bytes a server runs and
-  reports when they change; it checks neither.
+  reports when they change, and verifies no attestation. It looks up known advisories on OSV.dev
+  for the one npm or PyPI release it pins for each server, but not for anything that release
+  depends on, which is what `npm audit` and OSV-Scanner read.
 
 ## What follows from this
 

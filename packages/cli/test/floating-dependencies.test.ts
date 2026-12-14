@@ -27,6 +27,7 @@ import { renderMarkdownReport } from "../src/report/markdown";
 import { readCheckReport } from "../src/report/read";
 import { renderSarifReport } from "../src/report/sarif";
 import type { AuditReport, FloatingDependencies } from "../src/report/types";
+import { settingsNotFound } from "./helpers";
 
 const FILESYSTEM = "@modelcontextprotocol/server-filesystem";
 const DIGEST = `sha256:${"d".repeat(64)}`;
@@ -252,6 +253,7 @@ describe("init, check and push", () => {
 
   beforeAll(async () => {
     controlPlane = createServer((request, response) => {
+      if (settingsNotFound(request, response)) return;
       request.resume();
       request.on("end", () =>
         response.writeHead(201, { "content-type": "application/json" }).end(
@@ -325,8 +327,9 @@ describe("init, check and push", () => {
     return root;
   }
 
+  // Advisories off: they are not what this tests, and they have tests of their own (advisories.test.ts).
   function options(root: string, overrides: Partial<CommonOptions> = {}): CommonOptions {
-    return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, startServers: true, allowUnreachable: false, format: "human", provenance: true, ...overrides };
+    return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT_MS, startServers: true, allowUnreachable: false, format: "human", provenance: true, advisories: false, ...overrides };
   }
 
   /** Everything written to stdout and stderr while `body` runs, with no home directory to read config from. */

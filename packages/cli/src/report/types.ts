@@ -1,4 +1,4 @@
-import type { CapabilityViolation, ServerSteering } from "@nulladrift/core";
+import type { AdvisoryFailLevel, CapabilityViolation, JudgedAdvisory, ServerSteering } from "@nulladrift/core";
 import type { Change } from "../diff/types";
 import type { InstructionScan } from "../instructions/scan";
 import type { OutsideSources } from "../outside/scan";
@@ -31,6 +31,40 @@ export interface FloatingDependencies {
    * PyPI: its `Requires-Dist`, less those only an extra installs. Always at least 1.
    */
   dependencies: number;
+}
+
+/**
+ * One known advisory for the release one server runs, with what the lock's policy makes of it.
+ * `advisories.found` in `check --json`; the field names are a contract.
+ */
+export interface ServerAdvisory extends JudgedAdvisory {
+  server: string;
+  ecosystem: "npm" | "pypi";
+  /** As the registry names it. */
+  name: string;
+  /** The release the lock pins, exactly as looked up. */
+  version: string;
+}
+
+/**
+ * The advisory lookup on this run: what was looked up on osv.dev, what it found, and what was not
+ * looked up and why. `advisories` in `check --json`; the field names are a contract.
+ */
+export interface AdvisoryCheck {
+  /**
+   * `checked`: looked up, and `found` is the answer. `off`: turned off, by the flag, the variable or
+   * the policy (`reason` says which). `not-checked`: the lookup did not finish (`reason` says why),
+   * which never fails anything.
+   */
+  status: "checked" | "off" | "not-checked";
+  reason?: string;
+  source: "osv.dev";
+  /** How many distinct releases were looked up. */
+  lookedUp: number;
+  /** `policy.advisories.failOn`, when the lock sets it. */
+  failOn?: AdvisoryFailLevel;
+  found: ServerAdvisory[];
+  notLookedUp: Array<{ server: string; reason: string }>;
 }
 
 export interface Unreachable {
@@ -95,6 +129,13 @@ export interface AuditReport {
   violations?: CapabilityViolation[];
   /** Servers we could not reach, or configs we could not resolve. Drives exit code 2. */
   unreachable: Unreachable[];
+  /**
+   * Known advisories for the exact npm and PyPI releases the servers run, from osv.dev. Beside the
+   * verdict unless `policy.advisories.failOn` is set, when an advisory at or above it, not ignored,
+   * fails the check like a denied capability. A lookup that did not finish never fails it. Absent
+   * from a report written before advisories were looked up.
+   */
+  advisories?: AdvisoryCheck;
   /**
    * Servers that answered, but whose artifact could not be established on this run.
    *

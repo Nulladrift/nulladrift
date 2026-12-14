@@ -38,7 +38,7 @@ import { EXIT_CLEAN } from "../src/lib/exit";
 import { buildLockedServer, lockTransport } from "../src/lock/build";
 import { readLockfile, serializeLockfile } from "../src/lock/io";
 import { LOCK_CLIENTS, lockClient, type ClientKind } from "../src/lock/types";
-import { configured, lockWith, stdio, surface, serverIn } from "./helpers";
+import { configured, lockWith, serverIn, settingsNotFound, stdio, surface } from "./helpers";
 
 const FIXTURES = fileURLToPath(new URL("./fixtures/clients/", import.meta.url));
 const PROJECT = join(FIXTURES, "project");
@@ -798,6 +798,7 @@ describe("init and push with only a new client's file", () => {
     const bodies: string[] = [];
     beforeAll(async () => {
       server = createServer((request, response) => {
+        if (settingsNotFound(request, response)) return;
         let body = "";
         request.on("data", (chunk) => (body += chunk));
         request.on("end", () => {

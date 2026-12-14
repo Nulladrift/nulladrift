@@ -25,7 +25,8 @@ What it reports beside the verdict, which never changes the exit code: passages 
 model in the skill and instruction files committed in the repository, content a committed file
 pulls in that nothing can pin (Zed's dev container extensions, Gemini CLI's remote agents,
 `skills-lock.json`), and servers that name no exact version or resolve their dependencies at
-launch.
+launch. Known advisories for the exact npm or PyPI release each server runs are reported the same
+way, unless `mcp.lock`'s policy asks for the build to fail on them.
 
 | Command | What it does |
 | --- | --- |
@@ -344,7 +345,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.29.0
+      - uses: Nulladrift/nulladrift@v0.30.0
 ```
 
 That runs `check` against the committed lock, with the nulladrift release the action came with,
@@ -358,7 +359,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.29.0
+      - uses: Nulladrift/nulladrift@v0.30.0
         with:
           args: --comment
         env:
@@ -369,7 +370,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Nulladrift/nulladrift@v0.29.0
+      - uses: Nulladrift/nulladrift@v0.30.0
         with:
           command: push
           api-url: ${{ vars.NULLADRIFT_API_URL }}
@@ -415,7 +416,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.29.0
+      - uses: Nulladrift/nulladrift@v0.30.0
         id: nulladrift
         with:
           sarif: nulladrift.sarif
@@ -454,7 +455,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.29.0
+      - uses: Nulladrift/nulladrift@v0.30.0
         id: check
         with:
           report: nulladrift-report.json
@@ -474,7 +475,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: nulladrift-report
-      - uses: Nulladrift/nulladrift@v0.29.0
+      - uses: Nulladrift/nulladrift@v0.30.0
         with:
           command: comment
           args: --report nulladrift-report.json
@@ -524,7 +525,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Nulladrift/nulladrift@v0.29.0
+      - uses: Nulladrift/nulladrift@v0.30.0
         id: check
         with:
           report: nulladrift-report.json
@@ -544,7 +545,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: nulladrift-report
-      - uses: Nulladrift/nulladrift@v0.29.0
+      - uses: Nulladrift/nulladrift@v0.30.0
         with:
           command: issue
           args: --report nulladrift-report.json
@@ -586,7 +587,7 @@ nulladrift-drift:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.29.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.30.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" check --json > nulladrift-report.json'
   artifacts:
     when: always
@@ -602,7 +603,7 @@ nulladrift-issue:
     action: prepare
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.29.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.30.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" issue --report nulladrift-report.json'
 ```
 
@@ -632,7 +633,7 @@ nulladrift:
   script:
     # From registry.npmjs.org into a fresh directory, with no .npmrc and no install scripts
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.29.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.30.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - nulladrift="$tool/node_modules/.bin/nulladrift"
     - '"$nulladrift" check --code-quality > gl-code-quality.json || status=$?'
     - '"$nulladrift" check --junit > nulladrift.xml || true'
@@ -851,7 +852,7 @@ shell adds to the environment. `nulladrift run` can, because it starts the serve
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "--prefix=/", "nulladrift@0.29.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
+  "args": ["-y", "--prefix=/", "nulladrift@0.30.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
@@ -893,6 +894,17 @@ changes how nulladrift itself is started, for example where it is installed glob
 `npx -y --prefix=/ nulladrift@<version>`). `policy export` refuses to write through a symbolic
 link anywhere in its output folder: a checkout can commit one to send the files elsewhere. On Windows,
 give the server's command as the client would run it, for example `cmd /c npx ...`.
+
+**On Windows**, `run` starts the server as the MCP SDK does, so `npx` and the other `.cmd` files npm
+installs start through it. A server written as `cmd /c npx ...` is pinned and compared by the
+package behind `npx`, as long as nothing after `/c` is cmd.exe syntax (`&`, `|`, `<`, `>`, `^`, `%`,
+`!`, quotes, parentheses, a space inside an argument). A client that starts commands without a shell
+cannot start `npx` itself; give it the wrapper the same way, `--wrapper "cmd /c npx -y --prefix=/
+nulladrift@<version>"`. Windows looks for a command named without a path in the folder it starts in
+before `PATH`, so a file there named like the launcher (`npx.cmd`, `node.exe`) runs in its place;
+`init`, `check` and `run` report it, and `run --enforce` refuses to start the server. A client that
+ends a session on Windows ends `run` outright, with no signal to pass on, and the server sees its
+input close; Ctrl+C, Ctrl+Break and a closing console end the server's whole process tree.
 
 #### Refuse a server, and withhold what it changed
 
@@ -1081,6 +1093,110 @@ costs no extra request, and it is information only: it is never written to `mcp.
 drift and never changes the exit code. `--json` carries it as `floatingDependencies`, and SARIF as
 `server.dependencies.floating`, a note. The lock does not pin the tree itself, which would fail
 the build on every patch release anywhere below the server; see "Not a dependency scanner" below.
+
+### Known advisories for the pinned release
+
+**`check` and `review` look up the exact release each server runs on [OSV.dev](https://osv.dev).**
+The lock already holds the package's name, version and integrity, so the question is a narrow one:
+does a published advisory name this release? For each npm or PyPI release the lock pins, `check`
+asks OSV.dev by exact version, so OSV matches it by the ecosystem's own version rules, and lists
+what it finds under the server it applies to: the advisory's id, its rating, its summary, the first
+release after the pinned one that fixes it, and a link to the record. From a run against OSV.dev on
+11 December 2026, with a lock that pins `@modelcontextprotocol/server-filesystem@0.6.2`:
+
+```text
+2 known advisory(ies) for the release 1 server(s) run:
+  filesystem  @modelcontextprotocol/server-filesystem@0.6.2
+      high     GHSA-hc55-p739-j48w  @modelcontextprotocol/server-filesystem vulnerability allows for path validation bypass via colliding path prefix; fixed in 2025.7.1  https://osv.dev/vulnerability/GHSA-hc55-p739-j48w
+      high     GHSA-q66q-fx2p-7w4m  @modelcontextprotocol/server-filesystem allows for path validation bypass via prefix matching and symlink handling; fixed in 2025.7.1  https://osv.dev/vulnerability/GHSA-q66q-fx2p-7w4m
+  This did not change the verdict; policy.advisories.failOn in mcp.lock can make it.
+```
+
+**It warns, unless the lock says otherwise.** An advisory is a published fact about a release, not
+a guess, so a project can choose to fail on one:
+
+```json
+"policy": {
+  "advisories": {
+    "failOn": "high",
+    "ignore": [
+      { "id": "GHSA-hc55-p739-j48w", "reason": "Given one root, and no path from the model reaches it.", "expires": "2027-03-01" }
+    ]
+  }
+}
+```
+
+`failOn` is the lowest rating that fails `check` (exit 1): `critical`, `high`, `medium` or `low`,
+or `any`, which also fails on an advisory with no rating; the four ratings never do. An advisory in
+`ignore` is still listed, with its reason, and never fails. An entry matches the advisory's id or
+any of its aliases, so a CVE id covers the GitHub advisory that carries it; it needs a reason, and
+stops applying on its `expires` date (UTC), if it has one. Without it, an advisory that names no
+fixed release would fail the build until the server was removed. Accepting a change in `review`
+does not clear an advisory, as it does not clear a denied capability: the release has to change,
+or the lock has to say why the advisory is accepted.
+
+The rating is the database's own word where it gives one (GitHub's `CRITICAL`, `HIGH`, `MODERATE`,
+`LOW`), else the CVSS 3 vector's base score, else none. A record of malicious code (an id starting
+`MAL-`), which carries no rating, counts as critical. OSV holds a record from each database that
+published one, so a PyPI release can come back with a `GHSA-` and a `PYSEC-` record of one flaw;
+they are shown as one advisory, with the other ids as its aliases.
+
+**A lookup that cannot finish never fails the check.** Offline, air-gapped, OSV.dev down or slower
+than `--timeout`: `check` prints `advisories not checked: <reason>` and exits as it would have
+without the lookup, `failOn` or not. A lookup that did not finish is never reported as "none
+known", and nothing from a lookup cut short is shown.
+
+**Turn it off** with `--no-advisories` for one run, `NULLADRIFT_ADVISORIES=off` in the
+environment, or `"lookup": false` under `policy.advisories` for everyone who checks the repository.
+
+**What is sent.** A request to `api.osv.dev` carries a package's name and exact version, and
+nothing else about the project. A name is sent only when this run has reason to believe it is
+public, because the lock does not record which registry a release came from:
+
+- A release this run read from the public registry (registry.npmjs.org, pypi.org) is looked up.
+- A scoped npm package read from another registry (`npm_config_registry`, a mirror or a company's
+  own) is not: `@company/...` is how private packages are named. An unscoped name read from a
+  mirror is looked up, since it is in npm's public namespace.
+- A Python package read from another index (`NULLADRIFT_PYPI_URL`) is not: PyPI has no scopes, so a
+  private package's name looks like any other.
+- A pin carried forward because its registry did not answer, or under `--no-provenance`, is not:
+  nothing on this run vouched for the name.
+- A launcher the project points at another registry (a `.npmrc`, an `@scope:registry`, an index
+  flag or variable) has no pin to look up at all.
+
+Container images, remote servers, local files, plugin servers that run their plugin's own code and
+commands found on `PATH` have no npm or PyPI release; `check` lists them as not looked up.
+
+**`review`** asks only about the servers it shows, and puts under each the advisories for the
+release that would be accepted, or that none is known, with whether `check` will fail on it.
+
+**`push`** reads no lock, so `policy.advisories` does not reach it: whether a project that pushes
+looks them up is the organization's choice, under **Known advisories** in its policy on the control
+plane, on unless turned off there. `push` asks before it looks anything up, and looks up nothing for
+a control plane that does not answer (one older than 0.15.0) or does not say yes. It sends what it
+found with the reading, and lists it in the job log as `check` does; `--no-advisories` and
+`NULLADRIFT_ADVISORIES=off` turn it off for one run. The control plane shows them on the server's
+page, where it is approved. They do not change its verdict. See
+[The hosted control plane](#the-hosted-control-plane).
+
+**Where it shows.** The readable report, on a clean run too. `--json` as `advisories` (`status`,
+`reason`, `lookedUp`, `failOn`, `found` and `notLookedUp`), with `summary.advisories` and
+`summary.advisoriesFailing`. SARIF as `server.artifact.advisory`, a warning, or an error when
+`failOn` fails the check on it; it carries no `security-severity`, so GitHub code scanning fails a
+pull request on one only when the lock's policy does. JUnit as a failure of the server's case when
+it fails the check, and a note otherwise; GitLab Code Quality as a blocker or as information. The
+pull request comment lists the ones that fail the check in a table, and the rest collapsed when it
+has something else to say: an advisory is published on its own day, not a pull request's, and on
+its own it would comment on every pull request until the release changed.
+
+**It looks up the release, not its dependencies.** `npm audit`, `pip-audit` and OSV-Scanner cover
+the tree; see "Not a dependency scanner" below.
+
+**The records are OSV.dev's**, collected from the GitHub Advisory Database and the PyPI Advisory
+Database, both published under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/), and from
+others, such as OpenSSF's malicious packages (Apache 2.0). The readable report and the comment say
+so where they show one; summaries are shown as published, cut at 300 characters, and each finding
+links to its record on osv.dev, whose page links to its source.
 
 ### Credentials stay out
 
@@ -1440,7 +1556,7 @@ shown with its old and new text, and the steering scan reads it. The text scan s
 | Code | Meaning |
 | ---- | ------- |
 | `0`  | Every server and plugin matched the lock. |
-| `1`  | At least one server or plugin drifted. |
+| `1`  | At least one server or plugin drifted, or `mcp.lock`'s policy fails the check: a denied capability (`policy.deniedCapabilities`), or a known advisory at or above `policy.advisories.failOn`. |
 | `2`  | The audit could not be completed: a server was unreachable, or a plugin could not be pinned, and `mcp.lock` does not agree to leave it unaudited (below); a plugin's server was not started; a server's tools were read only in part; the config or lockfile could not be read; or `init` or `review` started nothing, because a server `mcp.lock` does not pin was not agreed to. |
 
 If one server drifts and another is unreachable, the exit code is `2`. An incomplete audit
@@ -1486,11 +1602,14 @@ scanning, or any AppSec tool that reads SARIF, with no integration to write.
 - **Not a hosted scanner.** The audit runs where your servers are: stdio servers are local
   processes with your environment, and credentials for gated servers never leave your machine.
   The CLI alone needs no account, and reaches nothing but the servers it audits, the package
-  registries behind them (`--no-provenance` skips those), the sources of the plugins your
-  settings enable and, through Docker, Docker Hub for the two images its sandbox runs in. That
-  stays true.
+  registries behind them (`--no-provenance` skips those), OSV.dev for known advisories on the
+  exact releases they pin (`--no-advisories` skips it), the sources of the plugins your settings
+  enable and, through Docker, Docker Hub for the two images its sandbox runs in. That stays true.
 - **Not a dependency scanner.** `npm audit` and OSV already cover the servers' own
-  dependency trees. The capability layer is the part they do not cover.
+  dependency trees, and nothing here reads them. What it does check is narrower: known advisories
+  for the one release the lock pins for each server, looked up on OSV.dev by exact version (see
+  [Known advisories for the pinned release](#known-advisories-for-the-pinned-release)). The
+  capability layer is the part they do not cover.
 - **Not a guarantee of behaviour.** It pins what a server *declares* and, for a stdio server,
   which artifact runs. It does not analyse the code: a release that changes what a tool does
   shows up as a different artifact, not as a description of the change. (The code of a plugin's
@@ -1510,8 +1629,8 @@ audit log. In CI it replaces `check` with `push`, and the verdict comes back fro
 a pull request cannot widen what its own build is allowed to do.
 
 **Nothing in this repository depends on it.** `nulladrift check` needs no account and no token,
-and reaches only what it audits (the servers, their registries and the plugins' sources), and
-that does not change.
+and reaches only what it audits (the servers, their registries and the plugins' sources) and
+OSV.dev, for known advisories on the releases it pins, and that does not change.
 
 **What a reading holds.** `push` reads the project as `check` does and sends each MCP server and
 each plugin it pinned, with its pinned entry. A server it could not reach and a plugin it could not
@@ -1547,6 +1666,16 @@ the rest in `unreachablePluginServers` with why, which the control plane counts 
 None ever goes in `servers`. The three lists need control plane 0.10.0 or later: an older one drops
 them unread, and `push` exits 2 rather than pass an audit nobody recorded.
 
+**Known advisories.** While it reads the servers, `push` asks the control plane whether the
+organization looks up known advisories (`GET /api/v1/ingest/settings`, control plane 0.15.0 or
+later). Only when it says so does `push` look up each npm or PyPI release on OSV.dev, by the rules
+`check` uses ([Known advisories for the pinned release](#known-advisories-for-the-pinned-release)),
+and send `advisories` with the reading: for each server, the release looked up or why none was, and
+each advisory found by its id, aliases, rating, summary and fixed release. No link is sent: the
+control plane builds each from the id. A control plane that does not answer is asked nothing more and
+sent nothing; one that answers with an error is not taken for a yes, and the reading says the lookup
+was not done. A lookup that fails is sent as not checked and never changes the exit code.
+
 ### Proving which build sent a reading
 
 A reading names its own ref and commit, so the collector token alone lets whoever holds it report
@@ -1579,7 +1708,7 @@ nulladrift:
       aud: https://nulladrift.example.com # your control plane's address, as push is given it
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install nulladrift@0.29.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - (cd "$tool" && npm install nulladrift@0.30.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
     - '"$tool/node_modules/.bin/nulladrift" push'
 ```
 
@@ -1673,7 +1802,7 @@ What a report contains, in full:
   "schema": 2,
   "installId": "3f9c2a7e-...",
   "runId": "9f3c1b80-...",
-  "auditVersion": "0.29.0",
+  "auditVersion": "0.30.0",
   "context": "ci",
   "serverCount": 7,
   "driftedServerCount": 1,
@@ -1750,6 +1879,7 @@ where a flag does the same job the flag wins.
 | `NULLADRIFT_GITHUB_TOKEN` | `comment`, `check --comment`, `issue` | A GitHub token for pull request comments and the drift issue from a CI other than GitHub Actions (CircleCI, Buildkite, Jenkins, Azure Pipelines on a GitHub repository). For `issue`, use a personal access token: it can say which account it is, which `issue` needs to find the issue it opened. `NULLADRIFT_GITHUB_API_URL` for GitHub Enterprise Server. |
 | `GITHUB_TOKEN` or `GH_TOKEN`, `GITLAB_TOKEN` | `init`, `check`, `review`, `push`, `login` | Fetch a plugin from a private repository on github.com (`GITHUB_TOKEN`, else `GH_TOKEN`) or gitlab.com (`GITLAB_TOKEN`). Sent only to that host, and never written to the lock. Your own git credential helpers and SSH keys work as well. |
 | `NULLADRIFT_PYPI_URL` | `init`, `check` | The PyPI JSON API used to record what a Python server runs. Defaults to `https://pypi.org/pypi`; point it at a mirror or an internal proxy. |
+| `NULLADRIFT_ADVISORIES` | `check`, `review`, `push` | `off` (or `0`, `false`, `no`) turns off the lookup of known advisories on OSV.dev, as `--no-advisories` does. Any other value leaves it on; `push` still looks them up only when the control plane's policy does. |
 | `NULLADRIFT_DOCS_URL` | `check --sarif` | Where each finding's "learn more" link points. Unset in this build, so SARIF findings carry no link rather than one that 404s. |
 | `NULLADRIFT_TELEMETRY_ENDPOINT` | `telemetry` | Where opt-in drift counts are sent. No collector is configured in this build; see above. |
 | `NO_COLOR` | all | Set to anything to turn colour off. Colour is also off when the output is not a terminal, or `TERM=dumb`. |

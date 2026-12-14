@@ -34,6 +34,14 @@ export interface CommonOptions {
    * a pin the configuration names exactly is kept either way.
    */
   provenance?: boolean;
+  /**
+   * Whether to look up known advisories for the exact npm and PyPI releases the servers run, on
+   * osv.dev. On by default; `--no-advisories` turns it off, as do `NULLADRIFT_ADVISORIES=off` and
+   * `policy.advisories.lookup: false` in mcp.lock.
+   */
+  advisories?: boolean;
+  /** For tests, which must never reach osv.dev: what the advisory lookup fetches with. */
+  advisoryFetch?: typeof fetch;
   /** Read user-level client configs too (`--user-configs`). Their servers then go into the lock. */
   userConfigs?: boolean;
   /**

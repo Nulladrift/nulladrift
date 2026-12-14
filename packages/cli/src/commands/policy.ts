@@ -37,7 +37,7 @@ import { parse as parseToml } from "smol-toml";
 import { withoutBom } from "../config/jsonc";
 import { readLockfile } from "../lock/io";
 import { refuseApiUrl } from "./push";
-import { floatingRequest, referenceOf } from "../lock/provenance";
+import { floatingRequest, launchedTransport, referenceOf } from "../lock/provenance";
 import type { Lockfile } from "../lock/types";
 import { isMcpServer } from "../lock/types";
 
@@ -85,7 +85,7 @@ function floatingServers(lock: Lockfile, input: PolicyInput, projectRoot: string
   for (const entry of input.allow) {
     if (entry.command === undefined) continue;
     const [command, ...args] = entry.command;
-    const reference = referenceOf({ type: "stdio", command: command!, args, env: {} }, projectRoot);
+    const reference = referenceOf(launchedTransport({ type: "stdio", command: command!, args, env: {} }), projectRoot);
     if (reference === undefined) continue;
     const pinned = own(lock.subjects, entry.name);
     const floating = floatingRequest(reference, isMcpServer(pinned) ? pinned.provenance : undefined);

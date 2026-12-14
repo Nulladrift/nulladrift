@@ -7,8 +7,8 @@ import { diffLockfiles } from "./diff";
 import type { Change } from "./diff/types";
 import { buildLockedServer, lockTransport } from "./lock/build";
 import { launchOf } from "./lock/launch";
-import { carriedForward, fileArtifact, floatingRequest, launchPinned, referenceOf, resolveArtifact } from "./lock/provenance";
-import { fetchedElsewhere, installedCopy, machineSettings } from "./lock/source";
+import { carriedForward, fileArtifact, floatingRequest, launchedTransport, launchPinned, referenceOf, resolveArtifact, resolverRegistry } from "./lock/provenance";
+import { fetchedElsewhere, installedCopy, machineSettings, shadowedLauncher } from "./lock/source";
 import type { Lockfile, LockedLaunch, LockedMcpServer, LockedPlugin, LockedProvenance, LockedStdioTransport, LockedSubject, LockedUnaudited, LockPolicy } from "./lock/types";
 import type { ConfiguredServer } from "./config/types";
 import { withCodeSignals, type PluginCodeServer } from "./plugins/code";
@@ -183,6 +183,14 @@ export interface CaptureResult {
    * never drift. Only for a release this run read from its registry.
    */
   floatingDependencies: FloatingDependencies[];
+  /**
+   * Where this run read each npm or PyPI pin from, by server: the registry or index the resolver
+   * asked, as `resolverRegistry` names it. Absent for a pin carried forward from the previous lock
+   * (the registry did not answer, or `--no-provenance`) and for anything else. Never written to the
+   * lock, which records what a release is and not where it was read; the advisory lookup reads it
+   * to tell a release the public registry vouched for from one that may be private.
+   */
+  pinsReadFrom: Record<string, string>;
   /** Steering signals in each pinned plugin's files that reach the model, by plugin key and then path. */
   pluginSignals: Record<string, Record<string, SteeringSignal[]>>;
   /** What each plugin's pin does not cover, such as a submodule or a link out of the plugin. Reported, never failed. */
@@ -210,6 +218,8 @@ interface Established {
   displaced?: { previous: LockedProvenance; why: string };
   /** How many of the release's dependencies resolve at launch, when this run read the release; see `ResolvedArtifact`. */
   floatingDependencies?: number;
+  /** The registry or index this run read an npm or PyPI pin from; see `CaptureResult.pinsReadFrom`. */
+  readFrom?: string;
 }
 
 /** A server pinned under this name in the previous lock, or nothing: a plugin there is not one. */
@@ -227,7 +237,9 @@ function previousServer(options: CaptureOptions, name: string): LockedMcpServer 
  */
 async function provenanceOf(server: ConfiguredServer, options: CaptureOptions): Promise<Omit<Established, "launch">> {
   if (server.transport.type !== "stdio") return { unverified: false, reasons: [] };
-  const reference = referenceOf(server.transport, options.projectRoot);
+  // Through any `cmd /c`, as every reader of the launcher below takes it.
+  const launched = launchedTransport(server.transport);
+  const reference = referenceOf(launched, options.projectRoot);
   if (!reference) return { unverified: false, reasons: [] };
   const previous = previousServer(options, server.name)?.provenance;
 
@@ -240,7 +252,7 @@ async function provenanceOf(server: ConfiguredServer, options: CaptureOptions): 
    * a substituted package from a failing `server.artifact.substituted` into "could not
    * establish" and an exit 0, and the author of the pull request chose which.
    */
-  const elsewhere = fetchedElsewhere(server.transport, reference, { projectRoot: options.projectRoot });
+  const elsewhere = shadowedLauncher(server.transport, { projectRoot: options.projectRoot }) ?? fetchedElsewhere(launched, reference, { projectRoot: options.projectRoot });
   if (elsewhere) return { unverified: true, reasons: [elsewhere], ...(previous ? { displaced: { previous, why: elsewhere } } : {}) };
 
   if (options.provenance === false) {
@@ -267,7 +279,8 @@ async function provenanceOf(server: ConfiguredServer, options: CaptureOptions): 
   const resolved = await resolveArtifact(reference, { timeoutMs: options.timeoutMs });
   if (resolved) {
     const floats = resolved.floatingDependencies === undefined ? {} : { floatingDependencies: resolved.floatingDependencies };
-    return { provenance: resolved.provenance, unverified: false, reasons: [], ...floats };
+    const readFrom = reference.ecosystem === "npm" || reference.ecosystem === "pypi" ? { readFrom: resolverRegistry(reference.ecosystem) } : {};
+    return { provenance: resolved.provenance, unverified: false, reasons: [], ...floats, ...readFrom };
   }
   const kept = carriedForward(previous, reference);
   return { ...(kept ? { provenance: kept } : {}), unverified: true, reasons: [] };
@@ -281,11 +294,12 @@ async function provenanceOf(server: ConfiguredServer, options: CaptureOptions): 
 async function establish(server: ConfiguredServer, options: CaptureOptions): Promise<Established> {
   const artifact = await provenanceOf(server, options);
   if (server.transport.type !== "stdio") return artifact;
-  const reference = referenceOf(server.transport, options.projectRoot);
+  const launched = launchedTransport(server.transport);
+  const reference = referenceOf(launched, options.projectRoot);
   const pinned = options.keepBytePins ? previousServer(options, server.name)?.launch : undefined;
-  const { launch, gaps } = await launchOf(server.transport, options.projectRoot, reference, pinned);
+  const { launch, gaps } = await launchOf(launched, options.projectRoot, reference, pinned);
   // The user's own launcher config: reported, never displacement; see `machineSettings`.
-  const machine = reference ? machineSettings(server.transport, reference, { projectRoot: options.projectRoot }) : undefined;
+  const machine = reference ? machineSettings(launched, reference, { projectRoot: options.projectRoot }) : undefined;
   const more = [...gaps, ...(machine ? [machine] : [])];
   return { ...artifact, launch, unverified: artifact.unverified || more.length > 0, reasons: [...artifact.reasons, ...more] };
 }
@@ -299,9 +313,10 @@ async function establish(server: ConfiguredServer, options: CaptureOptions): Pro
  */
 function floatingOf(server: ConfiguredServer, provenance: LockedProvenance | undefined, projectRoot: string): FloatingServer | undefined {
   if (server.transport.type !== "stdio") return undefined;
-  const reference = referenceOf(server.transport, projectRoot);
+  const launched = launchedTransport(server.transport);
+  const reference = referenceOf(launched, projectRoot);
   if (!reference) return undefined;
-  if (reference.ecosystem === "npm" && installedCopy(server.transport, reference, { projectRoot })) return undefined;
+  if (reference.ecosystem === "npm" && installedCopy(launched, reference, { projectRoot })) return undefined;
   const floating = floatingRequest(reference, provenance);
   return floating ? { server: server.name, ...floating } : undefined;
 }
@@ -325,9 +340,10 @@ function floatingOf(server: ConfiguredServer, provenance: LockedProvenance | und
 function floatingDependenciesOf(server: ConfiguredServer, established: Established, projectRoot: string): FloatingDependencies | undefined {
   const { provenance, floatingDependencies: count } = established;
   if (server.transport.type !== "stdio" || count === undefined || count === 0) return undefined;
-  const reference = referenceOf(server.transport, projectRoot);
+  const launched = launchedTransport(server.transport);
+  const reference = referenceOf(launched, projectRoot);
   if (!reference || (reference.ecosystem !== "npm" && reference.ecosystem !== "pypi") || floatingRequest(reference, provenance)) return undefined;
-  if (reference.ecosystem === "npm" && installedCopy(server.transport, reference, { projectRoot })) return undefined;
+  if (reference.ecosystem === "npm" && installedCopy(launched, reference, { projectRoot })) return undefined;
   if (provenance?.ecosystem !== reference.ecosystem || provenance.name !== reference.name || provenance.version === undefined) return undefined;
   return { server: server.name, ecosystem: reference.ecosystem, name: provenance.name, version: provenance.version, dependencies: count };
 }
@@ -364,7 +380,7 @@ export async function unpinnedLaunch(server: ConfiguredServer, read: Read, lock:
    * changes what starts without changing the command.
    */
   if (pinned.ecosystem === "file") {
-    const reference = referenceOf(server.transport, projectRoot);
+    const reference = referenceOf(launchedTransport(server.transport), projectRoot);
     const file = reference?.ecosystem === "file" ? await fileArtifact(reference, pinned.integrity) : undefined;
     return file !== undefined && !("problem" in file) && sameArtifact(pinned, file) ? undefined : "the file it runs differs from the one mcp.lock pins";
   }
@@ -396,6 +412,7 @@ type Captured =
       displaced: Established["displaced"];
       floating: FloatingServer | undefined;
       floatingDependencies: FloatingDependencies | undefined;
+      readFrom: string | undefined;
     }
   | {
       name: string;
@@ -405,6 +422,7 @@ type Captured =
       displaced: Established["displaced"];
       floating: FloatingServer | undefined;
       floatingDependencies: FloatingDependencies | undefined;
+      readFrom: string | undefined;
     };
 
 /** What `establish` found for a server, or why it could not: read before any server starts, when launches are asked about. */
@@ -431,7 +449,7 @@ async function captureOne(server: ConfiguredServer, options: CaptureOptions, rea
     const entry = buildLockedServer(server, surface, options.policy);
     options.onServerDone?.(server.name, "captured");
     const pinned = { ...entry, ...(provenance ? { provenance } : {}), ...(launch ? { launch } : {}) };
-    return { name: server.name, entry: pinned, unverified, reasons, displaced, floating, floatingDependencies };
+    return { name: server.name, entry: pinned, unverified, reasons, displaced, floating, floatingDependencies, readFrom: established.readFrom };
   } catch (error) {
     options.onServerDone?.(server.name, "failed");
     // Cleaned first: a key cut in half by the bound would no longer match the key.
@@ -446,6 +464,7 @@ async function captureOne(server: ConfiguredServer, options: CaptureOptions, rea
       displaced: established?.displaced,
       floating,
       floatingDependencies,
+      readFrom: established?.readFrom,
     };
   }
 }
@@ -597,10 +616,12 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
   const unauditedLaunch: Record<string, LockedLaunch> = {};
   const floating: FloatingServer[] = [];
   const floatingDependencies: FloatingDependencies[] = [];
+  const pinsReadFrom: Record<string, string> = {};
   const configured = new Map([...servers, ...(pluginServers?.start ?? []), ...pluginProfiles.servers].map((server) => [server.name, server]));
   for (const result of [...captured, ...pluginCaptured]) {
     if (result.floating) floating.push(result.floating);
     if (result.floatingDependencies) floatingDependencies.push(result.floatingDependencies);
+    if (result.readFrom !== undefined) setOwn(pinsReadFrom, result.name, result.readFrom);
     if ("entry" in result && result.entry) {
       setOwn(subjects, result.name, result.entry);
       if (result.unverified) unverified.push(result.name);
@@ -705,6 +726,7 @@ export async function captureAll(options: CaptureOptions): Promise<CaptureResult
       .sort((a, b) => a.server.localeCompare(b.server)),
     floating: floating.sort((a, b) => a.server.localeCompare(b.server)),
     floatingDependencies: floatingDependencies.sort((a, b) => a.server.localeCompare(b.server)),
+    pinsReadFrom,
     // The code a plugin's own servers run is read for passages as its skills are, and listed with them.
     pluginSignals: withCodeSignals(plugins?.signals ?? {}, pluginServers?.codeSignals ?? {}),
     pluginGaps: plugins?.gaps ?? {},

@@ -4,6 +4,7 @@ import { VERSION } from "../lib/version";
 import { instructionPassages } from "../instructions/scan";
 import type { ExitCode } from "../lib/exit";
 import type { AuditReport } from "./types";
+import { failingAdvisories } from "./advisories";
 
 /*
  * What `JSON.stringify` writes as it is, and a terminal or a viewer does not show as it is: DEL
@@ -61,6 +62,10 @@ export function renderJsonReport(report: AuditReport, exitCode: ExitCode): strin
         floatingDependencies: (report.floatingDependencies ?? []).length,
         /** Passages in the skill and instruction files committed here, listed or not. Never part of the verdict, like `steering`. */
         instructionSteering: instructionPassages(report.instructionFiles),
+        /** Known advisories for the pinned releases, less those the lock ignores. Part of the verdict only as `advisoriesFailing` counts. */
+        advisories: (report.advisories?.found ?? []).filter((advisory) => advisory.ignored === undefined).length,
+        /** Advisories at or above policy.advisories.failOn, not ignored. These DO decide the exit code, like `violations`. */
+        advisoriesFailing: failingAdvisories(report.advisories).length,
       },
       changes: report.changes.map((change) => ({
         kind: change.kind,
@@ -92,6 +97,8 @@ export function renderJsonReport(report: AuditReport, exitCode: ExitCode): strin
       instructionFiles: report.instructionFiles ?? { read: 0, steering: [], notRead: [] },
       /** Content from outside the repository the project names and the lock does not pin: zedExtensions, geminiRemoteAgents, skillsLock, notRead, stopped. Never part of the verdict. */
       outsideSources: report.outsideSources ?? { zedExtensions: [], geminiRemoteAgents: [], notRead: [] },
+      /** Known advisories for the exact npm and PyPI releases the servers run, from osv.dev: status, reason, source, lookedUp, failOn, found, notLookedUp. A lookup that did not finish (`not-checked`) never decides the exit code. */
+      ...(report.advisories === undefined ? {} : { advisories: report.advisories }),
     },
     null,
     2,

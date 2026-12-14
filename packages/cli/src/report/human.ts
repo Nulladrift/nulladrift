@@ -9,6 +9,8 @@ import type { AuditReport } from "./types";
 import { undeclaredLine } from "./undeclared";
 import { checkedLine, isPluginName } from "./subjects";
 import { codeReadLines, sandboxLines } from "./plugin-code";
+import { ADVISORY_ATTRIBUTION, advisoriesByServer, advisoryDetail, advisoryStatusLine, advisoryVerdictLine, failingAdvisories, notCheckedLine, notLookedUpLine } from "./advisories";
+import type { ServerAdvisory } from "./types";
 
 const MARK: Record<Severity, (text: string) => string> = {
   high: red,
@@ -138,6 +140,42 @@ function renderViolations(report: AuditReport): string[] {
   return lines;
 }
 
+const ADVISORY_MARK: Record<ServerAdvisory["severity"], (text: string) => string> = { critical: red, high: red, medium: yellow, low: dim, unrated: dim };
+
+/**
+ * Known advisories for the releases the servers run, one line each under its server: rating, id,
+ * summary, the release that fixes it, and the record's link. Said on a clean run too, like
+ * `floating`: an advisory is published when it is, not when the project changes. Beside the
+ * verdict unless the lock's policy fails on it; a lookup that did not finish is said, and fails
+ * nothing.
+ */
+export function renderAdvisories(report: Pick<AuditReport, "advisories">): string[] {
+  const check = report.advisories;
+  if (check === undefined) return [];
+  if (check.status === "not-checked") return [`${yellow("advisories not checked:")} ${visibleControls(notCheckedLine(check))}`, ""];
+  if (check.found.length === 0) {
+    const status = advisoryStatusLine(check);
+    return status === undefined ? [] : [dim(visibleControls(status)), ""];
+  }
+
+  const groups = advisoriesByServer(check.found);
+  const failing = failingAdvisories(check).length;
+  const lines = [(failing > 0 ? red : yellow)(`${check.found.length} known advisory(ies) for the release ${groups.length} server(s) run:`)];
+  for (const group of groups) {
+    // OSV's text and the lock's reasons, so escaped like any text this tool did not write.
+    lines.push(`  ${bold(visibleControls(group.server))}  ${dim(visibleControls(group.release))}`);
+    for (const advisory of group.advisories) {
+      const mark = advisory.ignored !== undefined ? dim : ADVISORY_MARK[advisory.severity];
+      const state = advisory.fails ? ` ${red("fails")}` : advisory.ignored !== undefined ? ` ${dim("ignored")}` : "";
+      lines.push(`      ${mark(advisory.severity.padEnd(8))} ${visibleControls(advisory.id)}${state}  ${visibleControls(advisoryDetail(advisory))}  ${dim(visibleControls(advisory.url))}`);
+    }
+  }
+  lines.push(failing > 0 ? red(`  ${advisoryVerdictLine(check)}`) : dim(`  ${advisoryVerdictLine(check)}`));
+  if (check.notLookedUp.length > 0) lines.push(dim(`  Not looked up: ${visibleControls(notLookedUpLine(check.notLookedUp))}.`));
+  lines.push(dim(`  ${ADVISORY_ATTRIBUTION}`), "");
+  return lines;
+}
+
 export function renderHumanReport(report: AuditReport): string {
   const lines: string[] = [];
 
@@ -235,6 +273,8 @@ export function renderHumanReport(report: AuditReport): string {
     lines.push(dim("  This did not change the verdict."), "");
   }
 
+  lines.push(...renderAdvisories(report));
+
   // Said on a clean run too, like `floating`: it describes the surface, not a change to it.
   const undeclared = report.undeclared ?? [];
   if (undeclared.length > 0) {
@@ -282,9 +322,15 @@ export function renderHumanReport(report: AuditReport): string {
   // Said on a clean run too, like `floating`: what the project names that the lock cannot pin.
   lines.push(...renderOutsideSources(report.outsideSources));
 
-  if (report.changes.length === 0 && report.unreachable.length === 0 && (report.violations ?? []).length === 0 && partial.length === 0) {
+  const failing = failingAdvisories(report.advisories).length;
+  if (report.changes.length === 0 && report.unreachable.length === 0 && (report.violations ?? []).length === 0 && partial.length === 0 && failing === 0) {
     lines.push(green(`✓ ${checkedLine(report)} match ${report.lockPath}`));
     return `${lines.join("\n")}\n`;
+  }
+  // Not drift and not cleared by `review`: the release has to change, or the advisory be accepted in the lock, with a reason.
+  if (failing > 0) {
+    lines.push(red(`${failing} known advisory(ies) fail this check under policy.advisories.failOn.`));
+    lines.push(dim("Move the server to the fixed release, or accept the advisory in policy.advisories.ignore with its reason."));
   }
 
   const counts = { high: 0, medium: 0, low: 0 };

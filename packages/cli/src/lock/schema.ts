@@ -5,7 +5,7 @@
  * format; this is the parser that guards against a hand-edited or truncated file. They are kept
  * honest by a test that validates freshly generated locks against the published JSON Schema.
  */
-import { CAPABILITY_KINDS, redactArgs } from "@nulladrift/core";
+import { ADVISORY_FAIL_LEVELS, CAPABILITY_KINDS, isAdvisoryId, isIgnoreDate, redactArgs } from "@nulladrift/core";
 import { z } from "zod";
 import type { JsonValue } from "./types";
 import { LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGIN_SERVERS, LOCKFILE_VERSION_WITH_PLUGINS, LOCKFILE_VERSION_WITH_SANDBOX } from "./types";
@@ -332,6 +332,33 @@ export const lockfileSchema = z.object({
        * in a plugin's server definitions. A value pasted in by mistake is refused, not committed.
        */
       pluginUserConfig: z.record(z.string().startsWith("plugin:", "a plugin is named by its key in mcp.lock, such as plugin:formatter@acme-tools"), pluginSettingsSchema).optional(),
+      /*
+       * Strict, unlike the policy around it. A `failOn` that is not a rating, or a misspelt key,
+       * would otherwise parse, do nothing, and read in the diff of whoever added it as though it
+       * were in force; and an ignore without its reason would let an advisory pass with nothing in
+       * the lock saying why. A reason is checked, never trimmed: the lock is written back as read.
+       */
+      advisories: z
+        .object({
+          lookup: z.boolean().optional(),
+          failOn: z.enum(ADVISORY_FAIL_LEVELS).optional(),
+          ignore: z
+            .array(
+              z
+                .object({
+                  id: z.string().refine(isAdvisoryId, "an advisory is named by its id, such as GHSA-xxxx-xxxx-xxxx, PYSEC-2025-1 or CVE-2025-12345"),
+                  reason: z
+                    .string()
+                    .max(500)
+                    .refine((reason) => reason.trim().length > 0, "an ignored advisory needs a reason: say why it is accepted"),
+                  expires: z.string().refine(isIgnoreDate, "a date, written YYYY-MM-DD").optional(),
+                })
+                .strict(),
+            )
+            .optional(),
+        })
+        .strict()
+        .optional(),
     })
     .optional(),
   /*

@@ -26,6 +26,12 @@ together, and you are credited unless you ask otherwise.
   written, and a credential a config writes literally, in `command`, `args` or `cwd`, in an
   environment value `launch` records, or in a URL's path or userinfo, is supposed to be replaced; a path that lands a value in the file is a vulnerability, not a
   formatting bug. So is one that lands it in the reading `push` sends, which is the same data.
+- **A private package's name reaching OSV.dev.** `check` and `review` send a package's name and
+  version to `api.osv.dev` only for a release that run read from the public registry, or for an
+  unscoped npm name read from a mirror (the README's "Known advisories for the pinned release" has
+  the rule). A way
+  to make either send another name, or anything about the project besides the name and version,
+  is in scope, and so is a lookup that did not finish failing the check or reading as "none known".
 - **Weak handling of stored tokens.** `nulladrift login` writes to the user's config directory
   owner-only. Anything that widens that, or leaks a token into output or logs, is in scope.
 - **The CI identity tokens.** `push` sends the job's OpenID Connect token so the control plane can
@@ -72,7 +78,8 @@ together, and you are credited unless you ask otherwise.
   README says, and so is a server's own code (below).
 - **A checkout choosing what nulladrift runs or where it writes.** The project under audit must
   not be able to substitute the nulladrift that audits it or the command `run` starts (a
-  committed `node_modules/nulladrift`, a project `.npmrc`, a program first on `PATH`), choose the
+  committed `node_modules/nulladrift`, a project `.npmrc`, a program first on `PATH`, or on Windows
+  a file named like the launcher in the folder the server starts in), choose the
   registry an artifact is checked against, or make `policy export` or `run --log` write through a
   link it planted. [GHSA-x8fr-ph45-66gq](https://github.com/Nulladrift/nulladrift/security/advisories/GHSA-x8fr-ph45-66gq) was of this kind.
 - **Script injection in the shipped workflows, the GitHub Action (`action.yml`) or the CI
@@ -81,7 +88,9 @@ together, and you are credited unless you ask otherwise.
 
 ## What does not count
 
-- **Vulnerabilities in the MCP servers you audit.** Report those to their maintainers.
+- **Vulnerabilities in the MCP servers you audit.** Report those to their maintainers. An
+  advisory OSV.dev does not hold, or rates differently than you would, is the advisory database's
+  to fix.
 - **A server that declares one thing and does another.** This is the documented limit of the
   tool, not a defect in it: the lock pins what a server *declares* and which artifact it runs,
   not what the code does. See the Postmark discussion in the README. A backdoor that shipped as a
