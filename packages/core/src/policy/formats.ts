@@ -291,7 +291,7 @@ function codex(input: PolicyInput, notes: PolicyNote[]): PolicyFile {
       notes.push({ subject: plugin.key, kind: "plugin", client: "codex", reason: rule });
       continue;
     }
-    rules.set(`nd-${digest(toJson(Object.fromEntries(rule))).slice("sha256:".length, "sha256:".length + 12)}`, rule);
+    rules.set(`st-${digest(toJson(Object.fromEntries(rule))).slice("sha256:".length, "sha256:".length + 12)}`, rule);
   }
   for (const [name, rule] of [...rules.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
     marketplaceTables.push(`[marketplaces.allowed_sources.${tomlString(name)}]`, ...rule.map(([key, value]) => `${key} = ${tomlString(value)}`), "");

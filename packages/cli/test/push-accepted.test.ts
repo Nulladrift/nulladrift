@@ -82,7 +82,7 @@ async function pushed(others: Record<string, unknown>, files: Record<string, str
       allowUnreachable: false,
       format: "human",
       apiUrl: origin,
-      token: "ndft_test",
+      token: "stch_test",
       project: "web",
       provenance: false,
     });

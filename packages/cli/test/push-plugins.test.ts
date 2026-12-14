@@ -114,7 +114,7 @@ function options(): CommonOptions {
   return { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: TIMEOUT, startServers: true, allowUnreachable: false, format: "human", provenance: false };
 }
 
-const push = () => runPush({ ...options(), apiUrl: origin, token: "ndft_test", project: "web" });
+const push = () => runPush({ ...options(), apiUrl: origin, token: "stch_test", project: "web" });
 
 async function enable(plugins: Record<string, boolean>): Promise<void> {
   await settings(root, { extraKnownMarketplaces: { "acme-tools": { source: { source: "git", url: fileUrl(market) } } }, enabledPlugins: plugins });

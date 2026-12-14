@@ -107,7 +107,7 @@ function push(overrides: { configFiles?: string[]; project?: string | null; proj
     format: "human",
     provenance: false,
     apiUrl: origin,
-    token: "ndft_test",
+    token: "stch_test",
     ...(overrides.project === null ? {} : { project: overrides.project ?? "web" }),
   });
 }

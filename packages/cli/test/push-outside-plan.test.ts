@@ -92,7 +92,7 @@ async function inActions<T>(env: Record<string, string | undefined>, run: (root:
 }
 
 const push = (root: string) =>
-  runPush({ projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 20_000, allowUnreachable: false, format: "human", apiUrl: origin, token: "ndft_test", project: "web", provenance: false });
+  runPush({ projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 20_000, allowUnreachable: false, format: "human", apiUrl: origin, token: "stch_test", project: "web", provenance: false });
 
 /** What push wrote to stdout, colour removed, and its exit code. */
 async function printed(): Promise<{ text: string; code: number }> {

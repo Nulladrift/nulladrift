@@ -187,7 +187,7 @@ async function push(): Promise<{ result: number; output: string }> {
   const stdout = vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => (out.push(String(chunk)), true));
   const stderr = vi.spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => (out.push(String(chunk)), true));
   try {
-    const result = await runPush({ ...options(), apiUrl: planeOrigin, token: "ndft_test", project: "web" });
+    const result = await runPush({ ...options(), apiUrl: planeOrigin, token: "stch_test", project: "web" });
     // eslint-disable-next-line no-control-regex -- colour codes start with ESC, which is what is being removed
     return { result, output: out.join("").replace(/\x1b\[[0-9;]*m/g, "") };
   } finally {
@@ -208,7 +208,7 @@ describe("push and the servers plugins bring", () => {
       expect(askedPins).toHaveLength(1);
       expect(askedPins[0]!.body.project).toBe("web");
       expect(askedPins[0]!.body.plugins.map((plugin) => plugin.name)).toEqual([KEY]);
-      expect(askedPins[0]!.headers.authorization).toBe("Bearer ndft_test");
+      expect(askedPins[0]!.headers.authorization).toBe("Bearer stch_test");
 
       expect(reached.length).toBeGreaterThan(0);
       const [reading] = readings;

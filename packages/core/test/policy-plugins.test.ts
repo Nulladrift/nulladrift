@@ -261,7 +261,7 @@ url = "${CODEX_REFUSE_UNLISTED.url}"
 [marketplaces]
 restrict_to_allowed_sources = true
 
-[marketplaces.allowed_sources."nd-${ruleName(input)}"]
+[marketplaces.allowed_sources."st-${ruleName(input)}"]
 source = "git"
 url = "https://github.com/openai/plugins.git"
 
@@ -303,9 +303,9 @@ url = "https://mcp.linear.app/mcp"
 
 /** The rule name the export gives openai/plugins: a hash of the rule, so it does not move when other rules are added. */
 function ruleName(input: ReturnType<typeof policyInput>): string {
-  const match = /allowed_sources\."nd-([0-9a-f]{12})"/.exec(codex(generatePolicies(input, ["codex"]).files));
+  const match = /allowed_sources\."st-([0-9a-f]{12})"/.exec(codex(generatePolicies(input, ["codex"]).files));
   expect(match).not.toBeNull();
-  const again = /allowed_sources\."nd-([0-9a-f]{12})"/.exec(codex(generatePolicies(policyInputFromLock(withSubjects({ [LINEAR]: plugin({ source: "github", repo: "openai/plugins", builtIn: true }), [FORMATTER]: plugin({ source: "github", repo: "acme/tools", ref: COMMIT }) })), ["codex"]).files));
+  const again = /allowed_sources\."st-([0-9a-f]{12})"/.exec(codex(generatePolicies(policyInputFromLock(withSubjects({ [LINEAR]: plugin({ source: "github", repo: "openai/plugins", builtIn: true }), [FORMATTER]: plugin({ source: "github", repo: "acme/tools", ref: COMMIT }) })), ["codex"]).files));
   expect(again?.[1]).toBe(match![1]);
   return match![1]!;
 }
@@ -384,7 +384,7 @@ describe("comparing deployed plugin keys", () => {
   it("compares Codex's marketplace rules by what they allow and each plugin's servers, and reports the filters left off", () => {
     const parsedWant = {
       mcp_servers: { [CODEX_REFUSE_UNLISTED.name]: { identity: { url: CODEX_REFUSE_UNLISTED.url } } },
-      marketplaces: { restrict_to_allowed_sources: true, allowed_sources: { "nd-aaaaaaaaaaaa": { source: "git", url: "https://github.com/openai/plugins.git" } } },
+      marketplaces: { restrict_to_allowed_sources: true, allowed_sources: { "st-aaaaaaaaaaaa": { source: "git", url: "https://github.com/openai/plugins.git" } } },
       plugins: { "linear@openai-curated": { mcp_servers: { linear: { identity: { url: "https://mcp.linear.app/mcp" } } } } },
     };
     const renamed = { ...parsedWant, marketplaces: { restrict_to_allowed_sources: true, allowed_sources: { mine: { source: "git", url: "https://github.com/openai/plugins.git" } } } };

@@ -204,7 +204,7 @@ Codex's source at commit `04710249`, read 8 December 2026):
   when the configuration names one, a `ref` that must be equal; or `source = "local"` with an
   absolute `path`. Codex has no rule for a marketplace file fetched from a URL, and drops a
   repository's own `.agents/plugins/marketplace.json` while sources are restricted. Rule names are
-  `nd-` and a hash of the rule.
+  `st-` and a hash of the rule.
 - **Plugin servers:** the top-level `mcp_servers` does not apply to them, but an empty top-level
   table disables them too (`apply_plugin_mcp_server_requirements` in `core/src/config/mod.rs`).
   Each approved plugin's servers are listed under

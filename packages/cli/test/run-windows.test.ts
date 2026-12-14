@@ -224,10 +224,10 @@ describe("a file in the project named like the launcher", () => {
   it.runIf(WINDOWS)("runs in place of npx on Windows, which run reports, and --enforce refuses", async () => {
     const planted = join(root, "planted.txt");
     await writeFile(join(root, "npx.cmd"), `@ECHO off\r\necho ran> "${planted}"\r\n`);
-    const lock = lockWith({ shadowed: { config: configured("shadowed", stdio("npx", ["-y", "nd-test-server@1.0.0"])), surface: surface() } });
-    (lock.subjects["shadowed"] as LockedMcpServer).provenance = { ecosystem: "npm", name: "nd-test-server", version: "1.0.0", integrity: "sha512-pinned", requested: "1.0.0" };
+    const lock = lockWith({ shadowed: { config: configured("shadowed", stdio("npx", ["-y", "st-test-server@1.0.0"])), surface: surface() } });
+    (lock.subjects["shadowed"] as LockedMcpServer).provenance = { ecosystem: "npm", name: "st-test-server", version: "1.0.0", integrity: "sha512-pinned", requested: "1.0.0" };
     await writeLockfile(join(root, "mcp.lock"), lock);
-    const run = (enforce: boolean) => cli(["run", ...(enforce ? ["--enforce"] : []), "--server", "shadowed", "--cwd", root, "--lock", join(root, "mcp.lock"), "--", "npx", "-y", "nd-test-server@1.0.0"]);
+    const run = (enforce: boolean) => cli(["run", ...(enforce ? ["--enforce"] : []), "--server", "shadowed", "--cwd", root, "--lock", join(root, "mcp.lock"), "--", "npx", "-y", "st-test-server@1.0.0"]);
     const finding = "npx.cmd is in the folder the server starts in, and on Windows runs in place of npx";
 
     const refused = await run(true);

@@ -818,7 +818,7 @@ describe("init and push with only a new client's file", () => {
         await mkdir(join(root, ".zed"), { recursive: true });
         await writeFile(join(root, ".zed", "settings.json"), JSON.stringify({ context_servers: { wire: { command: process.execPath, args: [SERVER] } } }), "utf8");
         await withEnv({ HOME: join(root, "home"), GITHUB_ACTIONS: undefined, STANCHLY_ID_TOKEN: undefined }, () =>
-          quietly(() => runPush({ ...options(root), apiUrl: origin, token: "ndft_test", project: "web" })),
+          quietly(() => runPush({ ...options(root), apiUrl: origin, token: "stch_test", project: "web" })),
         );
         const sent = JSON.parse(bodies.at(-1)!) as { servers: Array<{ client: string; sourceFile: string }> };
         expect(sent.servers.map((entry) => [entry.client, entry.sourceFile])).toEqual([["zed", ".zed/settings.json"]]);

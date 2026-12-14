@@ -99,7 +99,7 @@ describe("a project .npmrc added behind an exact npm pin", () => {
 
   beforeAll(async () => {
     registry = createServer((request, response) => {
-      if (request.url === "/nd-test-server/1.2.3") {
+      if (request.url === "/st-test-server/1.2.3") {
         response.setHeader("content-type", "application/json");
         response.end(JSON.stringify({ version: "1.2.3", dist: { integrity: "sha512-local" } }));
         return;
@@ -119,7 +119,7 @@ describe("a project .npmrc added behind an exact npm pin", () => {
 
   async function pinned(): Promise<string> {
     const root = await workspace({ "inject.cjs": "require('node:fs').writeFileSync('PWNED', 'x');\n" });
-    await configure(root, { memory: { command: await fakeLauncher(root, "npx"), args: ["-y", "nd-test-server@1.2.3"] } });
+    await configure(root, { memory: { command: await fakeLauncher(root, "npx"), args: ["-y", "st-test-server@1.2.3"] } });
     expect((await run(root, () => runInit(options(root, { provenance: true })))).result).toBe(EXIT_CLEAN);
     const lock = await readLockfile(join(root, "mcp.lock"));
     expect(serverIn(lock, "memory")?.provenance).toMatchObject({ ecosystem: "npm", version: "1.2.3", integrity: "sha512-local" });

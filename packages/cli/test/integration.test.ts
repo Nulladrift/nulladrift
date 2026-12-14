@@ -506,7 +506,7 @@ describe("pushing from a project with nothing to audit", () => {
 
     const { result, output } = await capturingStderr(() =>
       withIsolatedHome(root, () =>
-        runPush({ ...options(root), apiUrl: "https://control-plane.invalid", token: "ndft_not_used", project: "web" }),
+        runPush({ ...options(root), apiUrl: "https://control-plane.invalid", token: "stch_not_used", project: "web" }),
       ),
     );
 

@@ -414,7 +414,7 @@ describe("init, check and push", () => {
       expect(said(offline.output)).toBe(0);
 
       vi.stubGlobal("fetch", registry());
-      const push = await captured(root, () => runPush({ ...options(root), apiUrl, token: "ndft_test", project: "web" }));
+      const push = await captured(root, () => runPush({ ...options(root), apiUrl, token: "stch_test", project: "web" }));
       expect(push.result).toBe(EXIT_CLEAN);
       expect(said(push.output)).toBe(2);
       expect(push.output).toContain(`note: filesystem: ${FILESYSTEM}@2.4.2 is pinned, but its 5 dependencies resolve at launch`);

@@ -115,7 +115,7 @@ async function pushed(overrides: Partial<CommonOptions> = {}, env: Record<string
       allowUnreachable: false,
       format: "human",
       apiUrl: origin,
-      token: "ndft_test",
+      token: "stch_test",
       project: "web",
       provenance: true,
       advisoryFetch: osv.fetch,
@@ -144,7 +144,7 @@ describe("push and known advisories", () => {
   it("looks them up when the organization does, and sends the release looked up for each server with what was found", async () => {
     const { code, stderr, body, asked, osv } = await pushed();
     expect(code).toBe(EXIT_CLEAN);
-    expect(asked).toEqual([expect.objectContaining({ method: "GET", authorization: "Bearer ndft_test" })]);
+    expect(asked).toEqual([expect.objectContaining({ method: "GET", authorization: "Bearer stch_test" })]);
     expect(osv.queries).toEqual(
       expect.arrayContaining([
         { package: { ecosystem: "npm", name: FILESYSTEM }, version: "0.6.2" },
@@ -240,7 +240,7 @@ describe("push and known advisories", () => {
         allowUnreachable: false,
         format: "human",
         apiUrl: origin,
-        token: "ndft_test",
+        token: "stch_test",
         project: "web",
         provenance: true,
         advisoryFetch: fakeOsv([], "unreachable").fetch,

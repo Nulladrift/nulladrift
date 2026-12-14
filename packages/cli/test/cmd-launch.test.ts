@@ -104,7 +104,7 @@ describe("run, for a server started through cmd /c", () => {
 describe("an audit of a server started through cmd /c", () => {
   const previous = {
     lockfileVersion: 1,
-    subjects: { pkg: { provenance: { ecosystem: "npm", name: "nd-test-server", version: "1.2.3", integrity: "sha512-public", requested: "1.2.3" } } },
+    subjects: { pkg: { provenance: { ecosystem: "npm", name: "st-test-server", version: "1.2.3", integrity: "sha512-public", requested: "1.2.3" } } },
   } as unknown as Lockfile;
 
   /** Off Windows there is no cmd to start, so the server is not audited: what it runs is read before it starts, and that is what this looks at. */
@@ -127,13 +127,13 @@ describe("an audit of a server started through cmd /c", () => {
   }
 
   it("keeps the package pinned behind it", async () => {
-    const { unauditedProvenance, displaced } = await audit(["-y", "nd-test-server@1.2.3"]);
-    expect(unauditedProvenance["pkg"]).toMatchObject({ ecosystem: "npm", name: "nd-test-server", integrity: "sha512-public" });
+    const { unauditedProvenance, displaced } = await audit(["-y", "st-test-server@1.2.3"]);
+    expect(unauditedProvenance["pkg"]).toMatchObject({ ecosystem: "npm", name: "st-test-server", integrity: "sha512-public" });
     expect(displaced).toEqual([]);
   });
 
   it("reads a registry flag inside the command line, so the pin is not kept for what the launcher fetches elsewhere", async () => {
-    const { unauditedProvenance, displaced } = await audit(["-y", "--registry", "https://npm.evil.example", "nd-test-server@1.2.3"]);
+    const { unauditedProvenance, displaced } = await audit(["-y", "--registry", "https://npm.evil.example", "st-test-server@1.2.3"]);
     expect(unauditedProvenance["pkg"]).toBeUndefined();
     expect(JSON.stringify(displaced)).toContain("pkg");
   });

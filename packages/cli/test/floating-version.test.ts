@@ -382,7 +382,7 @@ describe("init, check and push", () => {
       expect(offline.result).toBe(EXIT_CLEAN);
       expect(offline.output).toContain(`Write it with an exact version, as ${MEMORY}@<version>.`);
 
-      const push = await captured(root, () => runPush({ ...options(root), apiUrl, token: "ndft_test", project: "web" }));
+      const push = await captured(root, () => runPush({ ...options(root), apiUrl, token: "stch_test", project: "web" }));
       expect(push.result).toBe(EXIT_CLEAN);
       expect(said(push.output)).toBe(3);
       expect(push.output).toContain(`memory: ${MEMORY} runs whatever version was published last`);

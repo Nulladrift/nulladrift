@@ -107,7 +107,7 @@ const pushOptions = (root: string) => ({
   allowUnreachable: false,
   format: "human" as const,
   apiUrl: origin,
-  token: "ndft_test",
+  token: "stch_test",
   project: "web",
   provenance: false,
 });
@@ -121,7 +121,7 @@ const push = (root: string) =>
     allowUnreachable: false,
     format: "human",
     apiUrl: origin,
-    token: "ndft_test",
+    token: "stch_test",
     project: "web",
     provenance: false,
   });
@@ -175,11 +175,11 @@ describe("a token with a line break in it", () => {
 
   it("is refused by name, and the collector token is never printed", async () => {
     const { result, text } = await stderrOf(() =>
-      inActions({ GITHUB_ACTIONS: undefined }, (root) => runPush({ ...pushOptions(root), token: "ndft_SECRET\nrest" })),
+      inActions({ GITHUB_ACTIONS: undefined }, (root) => runPush({ ...pushOptions(root), token: "stch_SECRET\nrest" })),
     );
     expect(result).toBe(EXIT_INCOMPLETE);
     expect(text).toContain("--token");
-    expect(text).not.toContain("ndft_SECRET");
+    expect(text).not.toContain("stch_SECRET");
     expect(received).toHaveLength(0);
   });
 
