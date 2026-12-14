@@ -23,7 +23,7 @@
       "capabilities": {
         "tools": {}
       },
-      "instructions": "Duck Tax checks micro-entity company accounts: raw figures in, validated balance sheet out.\n\nAll money amounts, in every tool, are MAJOR currency units (pounds/euros/dollars, decimals allowed). Never pass pence.\n\nA typical flow: search_companies to find the company, lookup_company for its record and deadlines, get_prior_year_figures for last year's comparatives, check_accounts after every change to the figures, explain_accounts for a plain-English reading, and save_filing (token required) to keep the result. For a bank statement, send categorise_transactions the description strings only, sum the amounts per category yourself, and feed totals_to_figures.\n\nWhen somebody has just discovered a deadline, check_filing_extension before anything else: applying to the registrar for more time is free, takes about 15 minutes, and has to be done BEFORE the deadline, so the option expires on the day the penalty starts. It returns the ranked next action. Neither that tool nor draft_extension_reason submits anything, and this server cannot file: the application is made by a director on the registrar's own service.\n\nWhen somebody is at risk of missing a deadline, track_company_deadlines (token required) is the useful thing to offer: it needs only a company number, no figures, and it sends reminders on a ladder of days before the deadline. Which channels it can actually use is a property of this deployment, not of the request, so the tool's reply reports what will really be sent and may report nothing at all; relay that rather than promising an email. Saved filings are watched automatically, so only offer it for a company they have not saved.\n\nThis server does NOT file accounts with Companies House, HMRC or anyone else, and nothing you build on it should claim otherwise. The output is checked numbers to hand to a filing product or an accountant. It is not accounting, tax or legal advice.\n\nTools that write need a bearer token from https://ducktax.com/docs/mcp. Everything else works anonymously under daily quotas; server_status shows what is configured and what remains.",
+      "instructions": "Duck Tax checks micro-entity company accounts: raw figures in, validated balance sheet out.\n\nAll money amounts, in every tool, are MAJOR currency units (pounds/euros/dollars, decimals allowed). Never pass pence.\n\nA typical flow: search_companies to find the company, lookup_company for its record and deadlines, get_prior_year_figures for last year's comparatives, check_accounts after every change to the figures, explain_accounts for a plain-English reading, and save_filing (token required) to keep the result. For a bank statement, send categorise_transactions the description strings only, sum the amounts per category yourself, and feed totals_to_figures.\n\nWhen somebody has just discovered a deadline, check_filing_extension before anything else: applying to the registrar for more time is free, takes about 15 minutes, and has to be done BEFORE the deadline, so the option expires on the day the penalty starts. It returns the ranked next action. Neither that tool nor draft_extension_reason submits anything, and this server cannot file: the application is made by a director on the registrar's own service.\n\nWhen somebody is at risk of missing a deadline, track_company_deadlines (token required) is the useful thing to offer: it needs only a company number, no figures, and it sends reminders on a ladder of days before the deadline. Which channels it can actually use is a property of this deployment, not of the request, so the tool's reply reports what will really be sent and may report nothing at all; relay that rather than promising an email. Saved filings are watched automatically, so only offer it for a company they have not saved.\n\nFiling: file_accounts transmits micro-entity accounts to Companies House through the XML Gateway, and ch_submission_status asks what the examiner decided. Both need a token AND per-deployment enablement, so on most deployments they refuse; never promise filing before a call has succeeded. A test submission (the default) registers nothing. A LIVE filing is a statutory submission with no undo: send it only with live=true and confirmLive=true, and only after the director has confirmed THIS filing in THIS conversation. Nothing here files with HMRC; the CT600 is a different lane this server does not reach. It is not accounting, tax or legal advice.\n\nTools that write need a bearer token from https://ducktax.com/docs/mcp. Everything else works anonymously under daily quotas; server_status shows what is configured and what remains.",
       "tools": [
         {
           "name": "categorise_transactions",
@@ -64,6 +64,36 @@
             "readOnly": true
           },
           "digest": "sha256:f20e03f03be853e89428803fd56e3ca5958c86c911c6ad4b96ccb2cde329d485"
+        },
+        {
+          "name": "ch_submission_status",
+          "description": "Ask Companies House what became of a submission sent by file_accounts, by its submission number (e.g. AC0003). The examiner usually decides within a working day. The stored record is refreshed with the answer, which is why this is marked as writing.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "submissionNumber": {
+                "pattern": "^[A-Z]{2}\\d{4}$",
+                "type": "string"
+              }
+            },
+            "required": ["submissionNumber"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Ch Submission Status"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:a0cfa407dd943775cc687928f28c3899e632d0bc01453b5c8ebed4601285de66"
         },
         {
           "name": "check_accounts",
@@ -475,6 +505,210 @@
             "readOnly": true
           },
           "digest": "sha256:386e354d8e6ad30104b96a56f8d2d73476a37581179041d6b14f21db4e6390c0"
+        },
+        {
+          "name": "file_accounts",
+          "description": "Transmit a set of UK micro-entity accounts to Companies House through the XML Gateway, as tagged FRS 105 iXBRL built from the figures given. Figures in MAJOR units (pounds). By default this is a TEST submission (GatewayTest=1): Companies House registers nothing and the examiner still reviews it. A LIVE filing requires live=true AND confirmLive=true, is a statutory submission with no undo, and must only be sent when the director has explicitly confirmed THIS filing in THIS conversation. The company authentication code is used for the one transmission and never stored. Returns the submission number; the examiner decides asynchronously, so check back with ch_submission_status.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "companyAuthCode": {
+                "description": "The company's own authentication code. Used once, never stored.",
+                "maxLength": 20,
+                "minLength": 4,
+                "type": "string"
+              },
+              "companyName": {
+                "minLength": 3,
+                "type": "string"
+              },
+              "companyNumber": {
+                "pattern": "^[A-Z0-9]{8}$",
+                "type": "string"
+              },
+              "confirmLive": {
+                "default": false,
+                "type": "boolean"
+              },
+              "disclosures": {
+                "additionalProperties": false,
+                "properties": {
+                  "approvedOn": {
+                    "description": "The date the director approved these accounts. Never guess.",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "type": "string"
+                  },
+                  "averageEmployees": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "averageEmployeesPrior": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "notes": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "body": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "heading": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "key": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["body", "heading", "key"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "principalActivities": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "priorRestated": {
+                    "type": "boolean"
+                  },
+                  "signedBy": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["approvedOn", "averageEmployees", "principalActivities", "signedBy"],
+                "type": "object"
+              },
+              "figures": {
+                "additionalProperties": false,
+                "description": "The figures behind a small-company balance sheet. ALL amounts in major units.",
+                "properties": {
+                  "calledUpShareCapitalNotPaid": {
+                    "default": 0,
+                    "description": "Share capital subscribed for but never paid to the company, an asset on its own line above fixed assets. Usually 1 for a company formed with one unpaid share. Not a debtor and not a current asset.",
+                    "type": "number"
+                  },
+                  "calledUpShareCapitalNotPaidPrior": {
+                    "default": 0,
+                    "description": "Previous year called up share capital not paid. Usually the same as this year.",
+                    "type": "number"
+                  },
+                  "cashAtBank": {
+                    "description": "Bank balance at the year end. Negative means an overdraft.",
+                    "type": "number"
+                  },
+                  "cashAtBankPrior": {
+                    "description": "Previous year-end bank balance. 0 for a first year.",
+                    "type": "number"
+                  },
+                  "creditorsWithinOneYear": {
+                    "description": "Money the company owes, due within a year, expressed positive. Includes director loans owed back.",
+                    "type": "number"
+                  },
+                  "creditorsWithinOneYearPrior": {
+                    "description": "Previous year creditors. 0 for a first year.",
+                    "type": "number"
+                  },
+                  "debtors": {
+                    "description": "Money owed to the company at the year end.",
+                    "type": "number"
+                  },
+                  "debtorsPrior": {
+                    "description": "Previous year debtors. 0 for a first year.",
+                    "type": "number"
+                  },
+                  "directorsLoan": {
+                    "default": 0,
+                    "description": "How much of the creditors above is owed to the company's own directors. Part of that figure, never an addition to it. Usually the largest line on a one-person company's sheet, and repayable to the director free of tax.",
+                    "type": "number"
+                  },
+                  "directorsLoanPrior": {
+                    "default": 0,
+                    "description": "Previous year directors' loan. 0 for a first year.",
+                    "type": "number"
+                  },
+                  "fixedAssets": {
+                    "description": "Equipment and other fixed assets at net book value.",
+                    "type": "number"
+                  },
+                  "fixedAssetsPrior": {
+                    "description": "Previous year fixed assets. 0 for a first year.",
+                    "type": "number"
+                  },
+                  "operatingCosts": {
+                    "description": "Total running costs for the year, expressed positive.",
+                    "type": "number"
+                  },
+                  "operatingCostsPrior": {
+                    "description": "Previous year operating costs. 0 for a first year.",
+                    "type": "number"
+                  },
+                  "shareCapital": {
+                    "description": "Issued share capital or common stock, typically 1 to 100.",
+                    "type": "number"
+                  },
+                  "shareCapitalPrior": {
+                    "description": "Previous year share capital. Usually the same as this year.",
+                    "type": "number"
+                  },
+                  "turnover": {
+                    "description": "Sales income for the year, in major currency units (pounds/euros/dollars).",
+                    "type": "number"
+                  },
+                  "turnoverPrior": {
+                    "description": "Previous year turnover. 0 for a first year.",
+                    "type": "number"
+                  }
+                },
+                "required": ["calledUpShareCapitalNotPaid", "calledUpShareCapitalNotPaidPrior", "cashAtBank", "cashAtBankPrior", "creditorsWithinOneYear", "creditorsWithinOneYearPrior", "debtors", "debtorsPrior", "directorsLoan", "directorsLoanPrior", "fixedAssets", "fixedAssetsPrior", "operatingCosts", "operatingCostsPrior", "shareCapital", "shareCapitalPrior", "turnover", "turnoverPrior"],
+                "type": "object"
+              },
+              "live": {
+                "default": false,
+                "type": "boolean"
+              },
+              "periodEnd": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "periodStart": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "priorEnd": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "priorStart": {
+                "description": "Comparative period start. Pair with priorEnd or omit both.",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              }
+            },
+            "required": ["companyAuthCode", "companyName", "companyNumber", "confirmLive", "disclosures", "figures", "live", "periodEnd", "periodStart"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "File Accounts"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:26c4ca7407193e9603977110046cdb9259b6bfcf5da2b6bd69d7131ac4b9c9ad"
         },
         {
           "name": "get_prior_year_figures",
@@ -1008,7 +1242,7 @@
           "digest": "sha256:5828b545a50ffa92be64adadc124b668aae8252924b720953bad5bf520c55e57"
         }
       ],
-      "digest": "sha256:a617a641239ce1369acc45da32fafa5871f789f97ffd446b914e9215edbb3379"
+      "digest": "sha256:03f00421559e81d203504191ca05efa86372ad2c34a00938045524ca58d732d6"
     }
   }
 }

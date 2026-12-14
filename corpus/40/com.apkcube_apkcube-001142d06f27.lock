@@ -1902,7 +1902,7 @@
                     "type": ["string", "null"]
                   },
                   "scheme": {
-                    "description": "'v2' | 'v3' | 'v3.1'.",
+                    "description": "The primary signer's scheme: 'v1' | 'v2' | 'v3' | 'v3.1' | 'v3.2'.",
                     "type": ["string", "null"]
                   },
                   "status": {
@@ -2006,12 +2006,12 @@
             "openWorld": true,
             "readOnly": true
           },
-          "digest": "sha256:1ad7fafc06a4b3a86ac8bbe8df056554874adcfb71e2f223a38fabfc28cc6bf1"
+          "digest": "sha256:639cac9a8da934028ed334bee8591849acf72b3a86260e720d01954ab0aa4d08"
         },
         {
           "name": "get_signing_history",
           "title": "Trace the signing key",
-          "description": "Which certificate signed which releases of a package, and where the key moved. Android will only install an update signed by the key that signed what is already on the device, so a `hasKeyReplacement: true` means the newer build is not an update of the older one — it is a different app under the same package name, which is what a repackaged app looks like. `unreadVersions` lists releases whose signature we never read; those are gaps, not agreement.",
+          "description": "Which certificate signed which releases of a package, and where the key moved. Android will only install an update signed by the key that signed what is already on the device, so a `hasKeyReplacement: true` means the newer build is not an update of the older one — it is a different app under the same package name, which is what a repackaged app looks like. A developer's own key change reads differently: `transition: 'rotated'` on an era, with `rotationLinks` naming which old key signed which new one over and what the old key kept (no 'installedData' = existing installs will NOT take the update). Each signer's `slots` says which signature blocks it signs and, for v3/v3.1/v3.2, the Android API range — on a rotated build that is what says which key a given phone checks. `unreadVersions` lists releases whose signature we never read; those are gaps, not agreement.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -2040,6 +2040,10 @@
                       "description": "Oldest upload in the era, ISO 8601.",
                       "type": "string"
                     },
+                    "invalidRotationProof": {
+                      "description": "A release in the era carries a proof-of-rotation that does not verify. It proves nothing, and a genuine signing tool does not produce one.",
+                      "type": "boolean"
+                    },
                     "lastSeen": {
                       "description": "Newest upload in the era, ISO 8601.",
                       "type": "string"
@@ -2048,6 +2052,32 @@
                       "description": "Earlier keys (SHA-256) this era's signers' verified proofs of rotation name.",
                       "items": {
                         "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "rotationLinks": {
+                      "description": "On a 'rotated' transition, each proven hand-off across it: a key of the older era (`from`) that signed one of this era's new keys (`to`) over, with what the old key kept. Without 'installedData' an install signed by `from` does NOT accept this update — the rotation does not carry existing users. With 'rollback' a build signed by `from` may still be installed back over it. Empty otherwise.",
+                      "items": {
+                        "properties": {
+                          "capabilities": {
+                            "description": "apksig's lineage capability flags the older key kept.",
+                            "items": {
+                              "enum": ["installedData", "sharedUserId", "permission", "rollback", "auth"],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "from": {
+                            "description": "SHA-256 of the older key.",
+                            "type": "string"
+                          },
+                          "to": {
+                            "description": "SHA-256 of the key it signed over.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["capabilities", "from", "to"],
+                        "type": "object"
                       },
                       "type": "array"
                     },
@@ -2095,6 +2125,28 @@
                     "sha256": {
                       "type": "string"
                     },
+                    "slots": {
+                      "description": "The blocks it signs in the newest release we hold that carries it, each v3-family one with its SDK range. Null when it signs no release we hold, or every scan of one predates reading them.",
+                      "items": {
+                        "properties": {
+                          "maxSdk": {
+                            "description": "Highest API level it covers; null when the signer leaves it open, and on v1 and v2.",
+                            "type": ["integer", "null"]
+                          },
+                          "minSdk": {
+                            "description": "Lowest API level the signer covers. v3 family only; null on v1 and v2, which carry no range in the format.",
+                            "type": ["integer", "null"]
+                          },
+                          "scheme": {
+                            "description": "'v1', 'v2', 'v3', 'v3.1' or 'v3.2'.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["maxSdk", "minSdk", "scheme"],
+                        "type": "object"
+                      },
+                      "type": ["array", "null"]
+                    },
                     "subject": {
                       "type": ["string", "null"]
                     },
@@ -2134,7 +2186,7 @@
             "openWorld": true,
             "readOnly": true
           },
-          "digest": "sha256:cd9e36577ae6d27af03f42933aebc25716165d798314f0ea654fffc570c3ebb2"
+          "digest": "sha256:4f1acaf9fc9ee5e34f28e583000661123a9a9752a065bafc452a59b7128788be"
         },
         {
           "name": "get_variant_status",
@@ -2429,7 +2481,7 @@
                           "type": ["string", "null"]
                         },
                         "scheme": {
-                          "description": "Signature scheme it was found under: 'v1', 'v2', 'v3', 'v3.1' or 'v3.2' (Android 17's hybrid classical + ML-DSA signature).",
+                          "description": "The strongest scheme it signs under: 'v1', 'v2', 'v3', 'v3.1' or 'v3.2' (Android 17's hybrid classical + ML-DSA signature). `slots` has every one.",
                           "type": ["string", "null"]
                         },
                         "sha1": {
@@ -2439,6 +2491,28 @@
                         "sha256": {
                           "description": "SHA-256 fingerprint of the DER certificate — the value that identifies a signing key.",
                           "type": "string"
+                        },
+                        "slots": {
+                          "description": "Every block this key signs, strongest first, each v3-family one with its SDK range. Android 9+ checks, of the v3-family signers whose range covers it, the newest scheme's; below that v2 (from SDK 24), then v1 — so on a build carrying two keys (a v3.1 rotation: old key in v3 for 24–32 plus v2/v1, new key in v3.1 from 33) this is what says which key a given phone checks. Null when the scan predates reading them; never an empty claim.",
+                          "items": {
+                            "properties": {
+                              "maxSdk": {
+                                "description": "Highest API level it covers; null when the signer leaves it open, and on v1 and v2.",
+                                "type": ["integer", "null"]
+                              },
+                              "minSdk": {
+                                "description": "Lowest API level the signer covers. v3 family only; null on v1 and v2, which carry no range in the format.",
+                                "type": ["integer", "null"]
+                              },
+                              "scheme": {
+                                "description": "'v1', 'v2', 'v3', 'v3.1' or 'v3.2'.",
+                                "type": "string"
+                              }
+                            },
+                            "required": ["maxSdk", "minSdk", "scheme"],
+                            "type": "object"
+                          },
+                          "type": ["array", "null"]
                         },
                         "subject": {
                           "description": "Subject CN/O.",
@@ -2542,7 +2616,7 @@
             "openWorld": true,
             "readOnly": true
           },
-          "digest": "sha256:84372886fe6eb5d2b271ff06029803b6424c40ce1e6db417f8ba2ea08a24479f"
+          "digest": "sha256:4d341bfb6c8c464ac0eec07d3fcc793771525d1f687b2b4436e9d0ed35953ff8"
         },
         {
           "name": "list_categories",
@@ -3844,7 +3918,7 @@
                 "items": {
                   "properties": {
                     "addedVia": {
-                      "description": "How the record was made: 'scan' (trust on first use), 'google-play' or 'admin'.",
+                      "description": "How the record was made: 'scan' (trust on first use), 'google-play', 'rotation' (a verified proof of rotation from a key already on record named it) or 'admin'.",
                       "type": "string"
                     },
                     "appName": {
@@ -3909,7 +3983,7 @@
             "openWorld": true,
             "readOnly": true
           },
-          "digest": "sha256:d723985840e6598fa55e7ae4c6b8ea02ae9a0b449d70edb5cd630035d50603d8"
+          "digest": "sha256:d1147237cae9ba20f6a6c1eb0f7a5a82fd2ac16b42e206513dccdac57e8e434e"
         },
         {
           "name": "lookup_hash",
@@ -4457,7 +4531,7 @@
           "digest": "sha256:d67aec69afd291bd01851890510b07aaa16897a82a312ec429e54d72fe5c1f9c"
         }
       ],
-      "digest": "sha256:800477b4b5a75a1e3c40d9007a1f0bc0c74a24306f6b724e3ba7d3b0628a2434"
+      "digest": "sha256:95e29643e0a41bf959c21d337c40cd72eb05207ad723191c4f83bad3f7a3b23f"
     }
   }
 }

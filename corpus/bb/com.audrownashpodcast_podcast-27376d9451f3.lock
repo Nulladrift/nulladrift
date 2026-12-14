@@ -30,22 +30,24 @@
         {
           "name": "get_episode_excerpt",
           "title": "Get Episode Transcript Excerpt",
-          "description": "Fetch chronological transcript turns from a published Episode between start_seconds and end_seconds (default 300s window, max 900s / 40 turns, < 32 KB).",
+          "description": "Fetch chronological transcript turns for one published Episode between start_seconds and end_seconds, with full turn text, speaker labels, and ?t=<seconds> citation URLs. end_seconds defaults to start_seconds + 300 and is clamped (not errored) to at most start_seconds + 900; exceeding 40 turns or 32 KB truncates trailing turns and sets truncated: true. Use after search_transcripts or search_claims to read surrounding context; use search_transcripts to locate timestamps first. Errors if id_or_slug is missing or not found.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
               "end_seconds": {
-                "description": "End offset in seconds (defaults to start_seconds + 300; capped at +900s).",
+                "description": "Optional window end in seconds (defaults to start_seconds + 300; clamped to start_seconds..start_seconds + 900).",
                 "minimum": 0,
                 "type": "integer"
               },
               "id_or_slug": {
-                "description": "Episode 6-char ID, slug, or slug-id (e.g. \"k92mxa\" or \"agility-robotics-k92mxa\").",
+                "description": "Required 6-char Episode ID, bare slug, or slug-id (e.g. \"mc3faw\" or \"agility-pras-velagapudi-mc3faw\").",
+                "maxLength": 120,
+                "minLength": 1,
                 "type": "string"
               },
               "start_seconds": {
                 "default": 0,
-                "description": "Start offset in seconds (default 0).",
+                "description": "Optional window start in seconds (default 0; negative values clamp to 0).",
                 "minimum": 0,
                 "type": "integer"
               }
@@ -53,6 +55,92 @@
             "required": ["id_or_slug"],
             "type": "object"
           },
+          "outputSchema": {
+            "properties": {
+              "as_of": {
+                "type": "string"
+              },
+              "citation_note": {
+                "description": "Required attribution guidance.",
+                "type": "string"
+              },
+              "end_seconds": {
+                "description": "Effective window end in seconds (clamped to +900s).",
+                "type": "integer"
+              },
+              "episode_id": {
+                "type": "string"
+              },
+              "episode_number": {
+                "type": ["integer", "null"]
+              },
+              "episode_slug": {
+                "type": "string"
+              },
+              "episode_title": {
+                "type": "string"
+              },
+              "episode_url": {
+                "type": "string"
+              },
+              "license": {
+                "description": "CC BY 4.0 license URL.",
+                "type": "string"
+              },
+              "organizations": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "schema_version": {
+                "description": "API schema version.",
+                "type": "string"
+              },
+              "start_seconds": {
+                "description": "Effective window start in seconds.",
+                "type": "integer"
+              },
+              "truncated": {
+                "description": "True if >40 turns matched or trimmed to fit 32 KB.",
+                "type": "boolean"
+              },
+              "turns": {
+                "description": "Chronological transcript turns in the window.",
+                "items": {
+                  "properties": {
+                    "citation_url": {
+                      "description": "Episode URL with ?t=<seconds>.",
+                      "type": "string"
+                    },
+                    "end_seconds": {
+                      "type": "integer"
+                    },
+                    "speaker": {
+                      "type": "string"
+                    },
+                    "start_seconds": {
+                      "type": "integer"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "timestamp_label": {
+                      "type": "string"
+                    },
+                    "turn_index": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["citation_url", "end_seconds", "speaker", "start_seconds", "text", "timestamp_label", "turn_index"],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["as_of", "citation_note", "end_seconds", "episode_id", "episode_slug", "episode_title", "episode_url", "license", "organizations", "schema_version", "start_seconds", "truncated", "turns"],
+            "type": "object"
+          },
           "annotations": {
             "destructiveHint": false,
             "idempotentHint": true,
@@ -65,21 +153,493 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:9b0aee58876c2ee383867d4dba85ae7fabd41044f14170590529721768596b8e"
+          "digest": "sha256:c5c4ebaec6b7fe4e6b335a4fb986ffccdce9fec71fe5274bba6beb3769757b15"
         },
         {
           "name": "get_organization_dossier",
           "title": "Get Organization Dossier",
-          "description": "Fetch the full on-record Organization dossier (chronological appearances, benchmarks, and PASS-verified first-party claims with ?t= citation URLs).",
+          "description": "Fetch one Organization's on-the-record dossier: metadata, key numeric benchmarks, and newest-first Episode appearances with transcript-verified first-party claims (no third-party remarks) and ?t=<seconds> citation URLs. Call list_organizations first if you lack the canonical slug. Use get_topic to compare Organizations on a shared trade-off, or search_claims for filtered queries. Errors on invalid or unknown slugs; sets truncated: true if trimmed to 32 KB.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
               "slug": {
-                "description": "Canonical Organization slug (e.g. \"agility-robotics\", \"polymath-robotics\").",
+                "description": "Required lowercase kebab-case Organization slug from list_organizations (e.g. \"agility-robotics\", \"polymath-robotics\").",
+                "minLength": 1,
+                "pattern": "^[a-z0-9][a-z0-9-]{0,79}$",
                 "type": "string"
               }
             },
             "required": ["slug"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "appearances": {
+                "description": "Newest-first Episode appearances with strictly first-party claims.",
+                "items": {
+                  "properties": {
+                    "as_of": {
+                      "type": "string"
+                    },
+                    "compact": {
+                      "type": "boolean"
+                    },
+                    "episode_id": {
+                      "type": "string"
+                    },
+                    "episode_number": {
+                      "type": ["integer", "null"]
+                    },
+                    "episode_title": {
+                      "type": "string"
+                    },
+                    "episode_url": {
+                      "type": "string"
+                    },
+                    "first_hand_facts": {
+                      "items": {
+                        "properties": {
+                          "about_organization": {
+                            "type": "string"
+                          },
+                          "as_of": {
+                            "description": "Interview date (YYYY-MM-DD).",
+                            "type": "string"
+                          },
+                          "category": {
+                            "enum": ["metric", "architecture", "business_model", "safety_reg", "deployment", "gtm_lesson"],
+                            "type": "string"
+                          },
+                          "citation_url": {
+                            "description": "Episode URL with ?t=<seconds>.",
+                            "type": "string"
+                          },
+                          "claim": {
+                            "type": "string"
+                          },
+                          "claim_check": {
+                            "type": "string"
+                          },
+                          "corrected_at": {
+                            "type": "string"
+                          },
+                          "episode_id": {
+                            "type": "string"
+                          },
+                          "episode_number": {
+                            "type": ["integer", "null"]
+                          },
+                          "episode_title": {
+                            "type": "string"
+                          },
+                          "epistemic": {
+                            "enum": ["first_hand_fact", "guest_perspective", "third_party_mention"],
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "key_benchmark": {
+                            "type": "boolean"
+                          },
+                          "metric": {
+                            "properties": {
+                              "context": {
+                                "type": "string"
+                              },
+                              "unit": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "organization": {
+                            "type": "string"
+                          },
+                          "organization_name": {
+                            "type": "string"
+                          },
+                          "organization_url": {
+                            "type": "string"
+                          },
+                          "quote": {
+                            "type": "string"
+                          },
+                          "role_at_time": {
+                            "type": "string"
+                          },
+                          "speaker": {
+                            "type": "string"
+                          },
+                          "speaker_name": {
+                            "type": "string"
+                          },
+                          "sub_question": {
+                            "type": "string"
+                          },
+                          "t_seconds": {
+                            "type": "integer"
+                          },
+                          "timestamp": {
+                            "type": "string"
+                          },
+                          "topics": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": ["as_of", "category", "citation_url", "claim", "episode_id", "epistemic", "id", "organization", "quote", "speaker", "t_seconds"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "guest_perspectives": {
+                      "items": {
+                        "properties": {
+                          "about_organization": {
+                            "type": "string"
+                          },
+                          "as_of": {
+                            "description": "Interview date (YYYY-MM-DD).",
+                            "type": "string"
+                          },
+                          "category": {
+                            "enum": ["metric", "architecture", "business_model", "safety_reg", "deployment", "gtm_lesson"],
+                            "type": "string"
+                          },
+                          "citation_url": {
+                            "description": "Episode URL with ?t=<seconds>.",
+                            "type": "string"
+                          },
+                          "claim": {
+                            "type": "string"
+                          },
+                          "claim_check": {
+                            "type": "string"
+                          },
+                          "corrected_at": {
+                            "type": "string"
+                          },
+                          "episode_id": {
+                            "type": "string"
+                          },
+                          "episode_number": {
+                            "type": ["integer", "null"]
+                          },
+                          "episode_title": {
+                            "type": "string"
+                          },
+                          "epistemic": {
+                            "enum": ["first_hand_fact", "guest_perspective", "third_party_mention"],
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "key_benchmark": {
+                            "type": "boolean"
+                          },
+                          "metric": {
+                            "properties": {
+                              "context": {
+                                "type": "string"
+                              },
+                              "unit": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "organization": {
+                            "type": "string"
+                          },
+                          "organization_name": {
+                            "type": "string"
+                          },
+                          "organization_url": {
+                            "type": "string"
+                          },
+                          "quote": {
+                            "type": "string"
+                          },
+                          "role_at_time": {
+                            "type": "string"
+                          },
+                          "speaker": {
+                            "type": "string"
+                          },
+                          "speaker_name": {
+                            "type": "string"
+                          },
+                          "sub_question": {
+                            "type": "string"
+                          },
+                          "t_seconds": {
+                            "type": "integer"
+                          },
+                          "timestamp": {
+                            "type": "string"
+                          },
+                          "topics": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": ["as_of", "category", "citation_url", "claim", "episode_id", "epistemic", "id", "organization", "quote", "speaker", "t_seconds"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "guests": {
+                      "items": {
+                        "properties": {
+                          "company": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "person": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["company", "name", "person", "role"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "older_than_18_months": {
+                      "type": "boolean"
+                    },
+                    "snapshot": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["episode_id", "first_hand_facts", "guest_perspectives"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "citation_note": {
+                "description": "Required attribution guidance.",
+                "type": "string"
+              },
+              "generated_at": {
+                "type": "string"
+              },
+              "key_benchmarks": {
+                "description": "Up to 4 first-hand numeric benchmark claims.",
+                "items": {
+                  "properties": {
+                    "about_organization": {
+                      "type": "string"
+                    },
+                    "as_of": {
+                      "description": "Interview date (YYYY-MM-DD).",
+                      "type": "string"
+                    },
+                    "category": {
+                      "enum": ["metric", "architecture", "business_model", "safety_reg", "deployment", "gtm_lesson"],
+                      "type": "string"
+                    },
+                    "citation_url": {
+                      "description": "Episode URL with ?t=<seconds>.",
+                      "type": "string"
+                    },
+                    "claim": {
+                      "type": "string"
+                    },
+                    "claim_check": {
+                      "type": "string"
+                    },
+                    "corrected_at": {
+                      "type": "string"
+                    },
+                    "episode_id": {
+                      "type": "string"
+                    },
+                    "episode_number": {
+                      "type": ["integer", "null"]
+                    },
+                    "episode_title": {
+                      "type": "string"
+                    },
+                    "epistemic": {
+                      "enum": ["first_hand_fact", "guest_perspective", "third_party_mention"],
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "key_benchmark": {
+                      "type": "boolean"
+                    },
+                    "metric": {
+                      "properties": {
+                        "context": {
+                          "type": "string"
+                        },
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "organization": {
+                      "type": "string"
+                    },
+                    "organization_name": {
+                      "type": "string"
+                    },
+                    "organization_url": {
+                      "type": "string"
+                    },
+                    "quote": {
+                      "type": "string"
+                    },
+                    "role_at_time": {
+                      "type": "string"
+                    },
+                    "speaker": {
+                      "type": "string"
+                    },
+                    "speaker_name": {
+                      "type": "string"
+                    },
+                    "sub_question": {
+                      "type": "string"
+                    },
+                    "t_seconds": {
+                      "type": "integer"
+                    },
+                    "timestamp": {
+                      "type": "string"
+                    },
+                    "topics": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["as_of", "category", "citation_url", "claim", "episode_id", "epistemic", "id", "organization", "quote", "speaker", "t_seconds"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "license": {
+                "description": "CC BY 4.0 license URL.",
+                "type": "string"
+              },
+              "organization": {
+                "properties": {
+                  "aliases": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "archetype": {
+                    "enum": ["vertical_deployer", "infra_tooling", "vc_funder", "research_foundation"],
+                    "type": "string"
+                  },
+                  "archetype_label": {
+                    "type": "string"
+                  },
+                  "compact": {
+                    "type": "boolean"
+                  },
+                  "hq": {
+                    "type": "string"
+                  },
+                  "json_url": {
+                    "type": "string"
+                  },
+                  "latest_as_of": {
+                    "type": "string"
+                  },
+                  "longitudinal_months": {
+                    "type": ["integer", "null"]
+                  },
+                  "markdown_url": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "same_as": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string"
+                  },
+                  "topics": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "website": {
+                    "type": "string"
+                  }
+                },
+                "required": ["name", "slug"],
+                "type": "object"
+              },
+              "post_interview_updates_outside_transcript": {
+                "description": "Optional post-interview updates shared outside the transcript.",
+                "items": {
+                  "properties": {
+                    "date": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["date", "text", "url"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "schema_version": {
+                "description": "API schema version.",
+                "type": "string"
+              },
+              "truncated": {
+                "description": "Present and true if trimmed to fit 32 KB.",
+                "type": "boolean"
+              }
+            },
+            "required": ["appearances", "citation_note", "key_benchmarks", "license", "organization", "schema_version"],
             "type": "object"
           },
           "annotations": {
@@ -94,21 +654,337 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:4d3e11370416c7066361e48bbe49d13439a3edae27f42e3e7b950aa9480db5c2"
+          "digest": "sha256:b40dc60b2dee38558a12338c5661b64c11bbac391af193b5b3de2222c5254a4b"
         },
         {
           "name": "get_topic",
           "title": "Get Topic Comparison",
-          "description": "Fetch a cross-Organization Topic comparing dated, transcript-verified claims grouped by sub-question (including clearly badged third-party remarks).",
+          "description": "Fetch a cross-Organization Topic comparing dated, transcript-verified claims grouped by sub-question (newest-first, including badged third_party_mention remarks), participating Organizations, and ?t=<seconds> citation URLs. Use to compare Organizations on a recurring robotics trade-off; use search_claims for keyword or filter queries or get_organization_dossier for a single Organization. Returns an error on invalid or unknown slugs; sets truncated: true if trimmed to 32 KB.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
               "slug": {
-                "description": "Canonical Topic slug (e.g. \"where-humanoids-pay-off-first\", \"business-models\", \"robot-learning\", \"open-source-commercialization\").",
+                "description": "Required lowercase kebab-case Topic slug (e.g. \"where-humanoids-pay-off-first\", \"business-models\", \"robot-learning\", \"open-source-commercialization\").",
+                "minLength": 1,
+                "pattern": "^[a-z0-9][a-z0-9-]{0,79}$",
                 "type": "string"
               }
             },
             "required": ["slug"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "additional_claims": {
+                "description": "Topic claims without a specific sub-question.",
+                "items": {
+                  "properties": {
+                    "about_organization": {
+                      "type": "string"
+                    },
+                    "as_of": {
+                      "description": "Interview date (YYYY-MM-DD).",
+                      "type": "string"
+                    },
+                    "category": {
+                      "enum": ["metric", "architecture", "business_model", "safety_reg", "deployment", "gtm_lesson"],
+                      "type": "string"
+                    },
+                    "citation_url": {
+                      "description": "Episode URL with ?t=<seconds>.",
+                      "type": "string"
+                    },
+                    "claim": {
+                      "type": "string"
+                    },
+                    "claim_check": {
+                      "type": "string"
+                    },
+                    "corrected_at": {
+                      "type": "string"
+                    },
+                    "episode_id": {
+                      "type": "string"
+                    },
+                    "episode_number": {
+                      "type": ["integer", "null"]
+                    },
+                    "episode_title": {
+                      "type": "string"
+                    },
+                    "epistemic": {
+                      "enum": ["first_hand_fact", "guest_perspective", "third_party_mention"],
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "key_benchmark": {
+                      "type": "boolean"
+                    },
+                    "metric": {
+                      "properties": {
+                        "context": {
+                          "type": "string"
+                        },
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "organization": {
+                      "type": "string"
+                    },
+                    "organization_name": {
+                      "type": "string"
+                    },
+                    "organization_url": {
+                      "type": "string"
+                    },
+                    "quote": {
+                      "type": "string"
+                    },
+                    "role_at_time": {
+                      "type": "string"
+                    },
+                    "speaker": {
+                      "type": "string"
+                    },
+                    "speaker_name": {
+                      "type": "string"
+                    },
+                    "sub_question": {
+                      "type": "string"
+                    },
+                    "t_seconds": {
+                      "type": "integer"
+                    },
+                    "timestamp": {
+                      "type": "string"
+                    },
+                    "topics": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["as_of", "category", "citation_url", "claim", "episode_id", "epistemic", "id", "organization", "quote", "speaker", "t_seconds"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "citation_note": {
+                "description": "Required attribution guidance.",
+                "type": "string"
+              },
+              "generated_at": {
+                "type": "string"
+              },
+              "license": {
+                "description": "CC BY 4.0 license URL.",
+                "type": "string"
+              },
+              "organizations": {
+                "description": "Organizations represented in this Topic.",
+                "items": {
+                  "properties": {
+                    "archetype": {
+                      "enum": ["vertical_deployer", "infra_tooling", "vc_funder", "research_foundation"],
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "slug": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["archetype", "name", "slug", "url"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "schema_version": {
+                "description": "API schema version.",
+                "type": "string"
+              },
+              "sub_questions": {
+                "description": "Sub-questions grouping newest-first verified claims.",
+                "items": {
+                  "properties": {
+                    "claims": {
+                      "items": {
+                        "properties": {
+                          "about_organization": {
+                            "type": "string"
+                          },
+                          "as_of": {
+                            "description": "Interview date (YYYY-MM-DD).",
+                            "type": "string"
+                          },
+                          "category": {
+                            "enum": ["metric", "architecture", "business_model", "safety_reg", "deployment", "gtm_lesson"],
+                            "type": "string"
+                          },
+                          "citation_url": {
+                            "description": "Episode URL with ?t=<seconds>.",
+                            "type": "string"
+                          },
+                          "claim": {
+                            "type": "string"
+                          },
+                          "claim_check": {
+                            "type": "string"
+                          },
+                          "corrected_at": {
+                            "type": "string"
+                          },
+                          "episode_id": {
+                            "type": "string"
+                          },
+                          "episode_number": {
+                            "type": ["integer", "null"]
+                          },
+                          "episode_title": {
+                            "type": "string"
+                          },
+                          "epistemic": {
+                            "enum": ["first_hand_fact", "guest_perspective", "third_party_mention"],
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "key_benchmark": {
+                            "type": "boolean"
+                          },
+                          "metric": {
+                            "properties": {
+                              "context": {
+                                "type": "string"
+                              },
+                              "unit": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "organization": {
+                            "type": "string"
+                          },
+                          "organization_name": {
+                            "type": "string"
+                          },
+                          "organization_url": {
+                            "type": "string"
+                          },
+                          "quote": {
+                            "type": "string"
+                          },
+                          "role_at_time": {
+                            "type": "string"
+                          },
+                          "speaker": {
+                            "type": "string"
+                          },
+                          "speaker_name": {
+                            "type": "string"
+                          },
+                          "sub_question": {
+                            "type": "string"
+                          },
+                          "t_seconds": {
+                            "type": "integer"
+                          },
+                          "timestamp": {
+                            "type": "string"
+                          },
+                          "topics": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": ["as_of", "category", "citation_url", "claim", "episode_id", "epistemic", "id", "organization", "quote", "speaker", "t_seconds"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "question": {
+                      "type": "string"
+                    },
+                    "slug": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["claims", "question", "slug"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "topic": {
+                "properties": {
+                  "aliases": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "claims_count": {
+                    "type": "integer"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "intro": {
+                    "type": "string"
+                  },
+                  "json_url": {
+                    "type": "string"
+                  },
+                  "latest_as_of": {
+                    "type": ["string", "null"]
+                  },
+                  "markdown_url": {
+                    "type": "string"
+                  },
+                  "organizations_count": {
+                    "type": "integer"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": ["slug", "title"],
+                "type": "object"
+              },
+              "truncated": {
+                "description": "Present and true if trimmed to fit 32 KB.",
+                "type": "boolean"
+              }
+            },
+            "required": ["additional_claims", "citation_note", "license", "organizations", "schema_version", "sub_questions", "topic"],
             "type": "object"
           },
           "annotations": {
@@ -123,79 +999,92 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:d60433e36aee75067310467de7eacf4049c95ee3aa009b81f60e8ae7188d507e"
+          "digest": "sha256:422ff84559e96e2461ad3e549af198d3388d45f5a6df48978bd1ff0e1856269e"
         },
         {
           "name": "list_organizations",
           "title": "List Organizations",
-          "description": "List all featured robotics Organizations on the Audrow Nash Podcast, optionally filtered by archetype or repeat longitudinal guests.",
+          "description": "List all featured robotics Organizations in one unpaginated response, ordered with repeat guests (2+ Episodes) first, then newest appearance date, then alphabetical. Filter by archetype or repeat_guests_only; sets truncated: true if trimmed to 32 KB. Call first to find canonical slugs, then use get_organization_dossier for one Organization's full record or search_claims and search_transcripts to search across Episodes. Errors if the catalog is unavailable.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
               "archetype": {
-                "description": "Optional Organization archetype filter.",
+                "description": "Optional archetype filter: vertical_deployer (deployers/OEMs), infra_tooling (infra/tooling), vc_funder (investors), or research_foundation (labs/foundations). Omit for all.",
                 "enum": ["vertical_deployer", "infra_tooling", "vc_funder", "research_foundation"],
                 "type": "string"
               },
               "repeat_guests_only": {
-                "description": "When true, return only Organizations with 2+ longitudinal Episode appearances.",
+                "default": false,
+                "description": "When true, return only Organizations with 2+ Episode appearances (longitudinal arcs). Omit or false for all Organizations.",
                 "type": "boolean"
               }
             },
             "type": "object"
           },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": true,
-            "openWorldHint": false,
-            "readOnlyHint": true
-          },
-          "behavior": {
-            "destructive": false,
-            "idempotent": true,
-            "openWorld": false,
-            "readOnly": true
-          },
-          "digest": "sha256:79d8edee1b72ec5b75e749e4e69c97f7bf8336e9ac067db6babe322ae251a448"
-        },
-        {
-          "name": "search_claims",
-          "title": "Search On-Record Claims",
-          "description": "Full-text and structured search across transcript-verified (PASS-only) On-record claims with ?t=<seconds> citation URLs.",
-          "inputSchema": {
-            "additionalProperties": false,
+          "outputSchema": {
             "properties": {
-              "category": {
-                "description": "Optional claim category filter.",
-                "enum": ["metric", "architecture", "business_model", "safety_reg", "deployment", "gtm_lesson"],
+              "citation_note": {
+                "description": "Required attribution guidance.",
                 "type": "string"
               },
-              "epistemic": {
-                "description": "Optional claim epistemic tier filter.",
-                "enum": ["first_hand_fact", "guest_perspective", "third_party_mention"],
-                "type": "string"
-              },
-              "limit": {
-                "default": 10,
-                "description": "Maximum results to return (1..20, default 10).",
-                "maximum": 20,
-                "minimum": 1,
+              "count": {
+                "description": "Organizations returned.",
                 "type": "integer"
               },
-              "organization": {
-                "description": "Optional Organization slug filter.",
+              "license": {
+                "description": "CC BY 4.0 license URL.",
                 "type": "string"
               },
-              "query": {
-                "description": "Optional full-text query (<= 200 chars). Omit to browse by structured filters.",
-                "maxLength": 200,
+              "organizations": {
+                "description": "Ordered list of matching Organizations.",
+                "items": {
+                  "properties": {
+                    "appearances_count": {
+                      "type": "integer"
+                    },
+                    "archetype": {
+                      "enum": ["vertical_deployer", "infra_tooling", "vc_funder", "research_foundation"],
+                      "type": "string"
+                    },
+                    "archetype_label": {
+                      "type": "string"
+                    },
+                    "claims_count": {
+                      "type": "integer"
+                    },
+                    "latest_as_of": {
+                      "description": "Most recent interview date (YYYY-MM-DD).",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "slug": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["appearances_count", "archetype", "name", "slug"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "schema_version": {
+                "description": "API schema version.",
                 "type": "string"
               },
-              "topic": {
-                "description": "Optional Topic slug filter.",
-                "type": "string"
+              "total_count": {
+                "description": "Total matching Organizations before 32 KB trimming.",
+                "type": "integer"
+              },
+              "truncated": {
+                "description": "True if trimmed to fit 32 KB.",
+                "type": "boolean"
               }
             },
+            "required": ["citation_note", "count", "license", "organizations", "schema_version", "total_count", "truncated"],
             "type": "object"
           },
           "annotations": {
@@ -210,44 +1099,291 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:d6db8291f8cf8c8ebc4794f3626648fd4d22f095a17751134616aa8e3c4de93c"
+          "digest": "sha256:ec4e5f53dacf3efd9a8494e0ce69a8ffe0757ce94442cef09e30ad022e0eefa2"
         },
         {
-          "name": "search_transcripts",
-          "title": "Search Published Transcripts",
-          "description": "Full-text search across all published Episode transcript turns, returning bounded excerpts and exact ?t=<seconds> citation URLs.",
+          "name": "search_claims",
+          "title": "Search Verified Claims",
+          "description": "Search transcript-verified, on-the-record claims with verbatim quotes and ?t=<seconds> citation URLs. Provided filters combine with AND; omit query to browse by filters. Ordered by relevance with query or newest-first without, capped at limit (1..20, default 10, no pagination cursor; truncated: true if >32 KB). Use search_transcripts for exact spoken wording, get_topic for curated comparisons, or get_organization_dossier for one Organization; call list_organizations for slugs. Errors on query >200 chars or invalid filters.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
-              "episode_id": {
-                "description": "Optional 6-character Episode ID filter.",
+              "category": {
+                "description": "Optional category: metric (benchmarks), architecture (design), business_model (pricing/economics), safety_reg (safety/standards), deployment (rollouts), or gtm_lesson (go-to-market).",
+                "enum": ["metric", "architecture", "business_model", "safety_reg", "deployment", "gtm_lesson"],
+                "type": "string"
+              },
+              "epistemic": {
+                "description": "Optional epistemic tier: first_hand_fact (own Organization fact), guest_perspective (guest opinion/outlook), or third_party_mention (remark about another Organization).",
+                "enum": ["first_hand_fact", "guest_perspective", "third_party_mention"],
                 "type": "string"
               },
               "limit": {
                 "default": 10,
-                "description": "Maximum results to return (1..20, default 10).",
+                "description": "Max claims to return (clamped to 1..20, default 10; no pagination cursor).",
                 "maximum": 20,
                 "minimum": 1,
                 "type": "integer"
               },
               "organization": {
-                "description": "Optional Organization slug filter.",
+                "description": "Optional lowercase kebab-case Organization slug filter (from list_organizations).",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,79}$",
                 "type": "string"
               },
               "query": {
-                "description": "Search query (<= 200 chars).",
+                "description": "Optional full-text query (<= 200 chars; words match with AND). Omit to browse by structured filters.",
+                "maxLength": 200,
+                "type": "string"
+              },
+              "topic": {
+                "description": "Optional lowercase kebab-case Topic slug filter (e.g. \"where-humanoids-pay-off-first\", \"business-models\").",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,79}$",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "citation_note": {
+                "description": "Required attribution guidance.",
+                "type": "string"
+              },
+              "claims": {
+                "description": "Matching transcript-verified claims.",
+                "items": {
+                  "properties": {
+                    "as_of": {
+                      "description": "Interview date (YYYY-MM-DD).",
+                      "type": "string"
+                    },
+                    "category": {
+                      "enum": ["metric", "architecture", "business_model", "safety_reg", "deployment", "gtm_lesson"],
+                      "type": "string"
+                    },
+                    "citation_url": {
+                      "description": "Episode URL with ?t=<seconds>.",
+                      "type": "string"
+                    },
+                    "claim": {
+                      "type": "string"
+                    },
+                    "claim_id": {
+                      "type": "string"
+                    },
+                    "episode_id": {
+                      "type": "string"
+                    },
+                    "episode_number": {
+                      "type": ["integer", "null"]
+                    },
+                    "episode_title": {
+                      "type": "string"
+                    },
+                    "epistemic": {
+                      "enum": ["first_hand_fact", "guest_perspective", "third_party_mention"],
+                      "type": "string"
+                    },
+                    "metric": {
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "type": ["object", "null"]
+                    },
+                    "organization_name": {
+                      "type": "string"
+                    },
+                    "organization_slug": {
+                      "type": "string"
+                    },
+                    "quote": {
+                      "type": "string"
+                    },
+                    "speaker_key": {
+                      "type": "string"
+                    },
+                    "speaker_name": {
+                      "type": "string"
+                    },
+                    "timestamp_label": {
+                      "type": "string"
+                    },
+                    "timestamp_sec": {
+                      "type": "integer"
+                    },
+                    "topics": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["as_of", "category", "citation_url", "claim", "claim_id", "episode_id", "episode_title", "epistemic", "metric", "organization_name", "organization_slug", "quote", "speaker_key", "speaker_name", "timestamp_label", "timestamp_sec", "topics"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "count": {
+                "description": "Matching claims returned.",
+                "type": "integer"
+              },
+              "license": {
+                "description": "CC BY 4.0 license URL.",
+                "type": "string"
+              },
+              "schema_version": {
+                "description": "API schema version.",
+                "type": "string"
+              },
+              "truncated": {
+                "description": "True if trimmed to fit 32 KB.",
+                "type": "boolean"
+              }
+            },
+            "required": ["citation_note", "claims", "count", "license", "schema_version", "truncated"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:c7055fbf22c8957034cea77b495891638abfb831b3320da38d93a35995bacb45"
+        },
+        {
+          "name": "search_transcripts",
+          "title": "Search Published Transcripts",
+          "description": "Full-text search across published Episode transcripts, returning relevance-ranked excerpts (~420 chars around matches) with speaker names and ?t=<seconds> citation URLs. Optional organization, speaker, and episode_id filters combine with AND. Capped at limit (1..20, default 10, no pagination cursor; truncated: true if >32 KB). Use for verbatim quotes; use search_claims for verified claims, get_episode_excerpt for surrounding dialogue, or list_organizations for slugs. Errors on empty or >200-char query, or invalid filters.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "episode_id": {
+                "description": "Optional 6-character Episode ID filter (e.g. \"mc3faw\").",
+                "pattern": "^[a-z0-9]{6}$",
+                "type": "string"
+              },
+              "limit": {
+                "default": 10,
+                "description": "Max matching turns to return (clamped to 1..20, default 10; no pagination cursor).",
+                "maximum": 20,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "organization": {
+                "description": "Optional lowercase kebab-case Organization slug filter (from list_organizations).",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,79}$",
+                "type": "string"
+              },
+              "query": {
+                "description": "Required full-text query (1..200 chars; words match with AND).",
                 "maxLength": 200,
                 "minLength": 1,
                 "type": "string"
               },
               "speaker": {
-                "description": "Optional speaker name substring filter.",
+                "description": "Optional case-insensitive speaker name substring filter (e.g. \"Pras\", \"Audrow\").",
+                "maxLength": 80,
                 "type": "string"
               }
             },
             "required": ["query"],
             "type": "object"
           },
+          "outputSchema": {
+            "properties": {
+              "citation_note": {
+                "description": "Required attribution guidance.",
+                "type": "string"
+              },
+              "count": {
+                "description": "Matching transcript turns returned.",
+                "type": "integer"
+              },
+              "license": {
+                "description": "CC BY 4.0 license URL.",
+                "type": "string"
+              },
+              "schema_version": {
+                "description": "API schema version.",
+                "type": "string"
+              },
+              "transcripts": {
+                "description": "Relevance-ranked transcript hits.",
+                "items": {
+                  "properties": {
+                    "as_of": {
+                      "type": "string"
+                    },
+                    "citation_url": {
+                      "description": "Episode URL with ?t=<seconds>.",
+                      "type": "string"
+                    },
+                    "end_seconds": {
+                      "type": "integer"
+                    },
+                    "episode_id": {
+                      "type": "string"
+                    },
+                    "episode_number": {
+                      "type": ["integer", "null"]
+                    },
+                    "episode_slug": {
+                      "type": "string"
+                    },
+                    "episode_title": {
+                      "type": "string"
+                    },
+                    "excerpt": {
+                      "description": "Bounded excerpt (~420 chars) centered on matches.",
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "speaker": {
+                      "type": "string"
+                    },
+                    "start_seconds": {
+                      "type": "integer"
+                    },
+                    "timestamp_label": {
+                      "type": "string"
+                    },
+                    "turn_index": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["as_of", "citation_url", "end_seconds", "episode_id", "episode_slug", "episode_title", "excerpt", "organizations", "speaker", "start_seconds", "timestamp_label", "turn_index"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "truncated": {
+                "description": "True if trimmed to fit 32 KB.",
+                "type": "boolean"
+              }
+            },
+            "required": ["citation_note", "count", "license", "schema_version", "transcripts", "truncated"],
+            "type": "object"
+          },
           "annotations": {
             "destructiveHint": false,
             "idempotentHint": true,
@@ -260,10 +1396,10 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:ee7437e78a24eba0b25df4a956149f7a148c66d18d33e2648a0dfba5eb48233d"
+          "digest": "sha256:93fe209baaa6ad5405cb487395dcb3b2adcefcb24ad5eda80765ccdd152de989"
         }
       ],
-      "digest": "sha256:864aaef6ecf48a163799c99c180a9cfb2007e4a959853cdecff44060ee7d34bf"
+      "digest": "sha256:5ecda08115ce6cca30910d1cae9a53caf49eb41ec20f68f472d33954329eba91"
     }
   }
 }
