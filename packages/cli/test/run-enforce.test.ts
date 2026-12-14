@@ -618,7 +618,8 @@ describe("run --enforce, on the wire", () => {
     run.child.stdin.write(`${JSON.stringify(request(1, "tools/list"))}\n`);
     const { code, stdout, stderr } = await run.done;
     expect(stdout.toString()).toBe("");
-    expect(code).toBe(128 + 9);
+    // Killed: SIGKILL on POSIX, and on Windows, which has no signals, terminated with exit code 1.
+    expect(code).toBe(process.platform === "win32" ? 1 : 128 + 9);
     expect(stderr).toMatch(/the server's output ended \d+ bytes into a message, which was not passed on/);
   }, 30_000);
 
@@ -657,7 +658,8 @@ describe("run --enforce, on the wire", () => {
     expect(JSON.parse(stdout.toString().trim())).toMatchObject({ id: 0 });
   }, 30_000);
 
-  it("passes a signal on to the server", async () => {
+  // POSIX only: on Windows a process another one ends is terminated, with no signal to pass on (see run-windows.test.ts).
+  it.skipIf(process.platform === "win32")("passes a signal on to the server", async () => {
     await pinnedFixture();
     const run = raw({});
     run.child.stdin.write(discover);

@@ -10,6 +10,7 @@
  *   FIXTURE_ERA       modern (2026-07-28, `server/discover`; the default) or legacy (`initialize` only)
  *   FIXTURE_STATE     base (the default) or drifted, at start
  *   FIXTURE_PAGES     1: tools/list answers one tool per page
+ *   FIXTURE_PIDFILE   a file its process id is appended to, one a line, so a test can tell whether it outlived the session
  *   FIXTURE_LOG       a file each request is appended to, as a JSON line, so a test can tell what
  *                     reached the server
  *   FIXTURE_BEHAVIOR  die-mid-list:  writes half of its tools/list answer, then kills itself
@@ -86,6 +87,7 @@ function handle(request) {
   }
 }
 
+if (process.env.FIXTURE_PIDFILE) appendFileSync(process.env.FIXTURE_PIDFILE, `${process.pid}\n`);
 if (behavior === "banner") process.stdout.write("enforce-fixture starting\n");
 createInterface({ input: process.stdin }).on("line", (line) => {
   if (line.trim() === "") return;

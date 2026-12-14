@@ -895,6 +895,17 @@ changes how nulladrift itself is started, for example where it is installed glob
 link anywhere in its output folder: a checkout can commit one to send the files elsewhere. On Windows,
 give the server's command as the client would run it, for example `cmd /c npx ...`.
 
+**On Windows**, `run` starts the server as the MCP SDK does, so `npx` and the other `.cmd` files npm
+installs start through it. A server written as `cmd /c npx ...` is pinned and compared by the
+package behind `npx`, as long as nothing after `/c` is cmd.exe syntax (`&`, `|`, `<`, `>`, `^`, `%`,
+`!`, quotes, parentheses, a space inside an argument). A client that starts commands without a shell
+cannot start `npx` itself; give it the wrapper the same way, `--wrapper "cmd /c npx -y --prefix=/
+nulladrift@<version>"`. Windows looks for a command named without a path in the folder it starts in
+before `PATH`, so a file there named like the launcher (`npx.cmd`, `node.exe`) runs in its place;
+`init`, `check` and `run` report it, and `run --enforce` refuses to start the server. A client that
+ends a session on Windows ends `run` outright, with no signal to pass on, and the server sees its
+input close; Ctrl+C, Ctrl+Break and a closing console end the server's whole process tree.
+
 #### Refuse a server, and withhold what it changed
 
 With `--enforce`, `run` compares first and starts the server only when nothing differs:

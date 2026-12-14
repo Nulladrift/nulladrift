@@ -26,14 +26,14 @@
  * Reads what each launcher documents and leaves out what needs running it to know: npm's global
  * config and global installs, `uv tool install`ed tools and Docker registry mirrors.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { ConfiguredStdio } from "../config/types";
 import { readRegularFileSync } from "./files";
 import { optionsLoadCode } from "./node-options";
 import type { ArtifactReference } from "./provenance";
-import { NPM_PUBLIC, NPM_VALUE_FLAGS, UV_VALUE_FLAGS, commandName, isExact, npmEnv as envValue, resolverNpmRegistry } from "./provenance";
+import { NPM_PUBLIC, NPM_VALUE_FLAGS, UV_VALUE_FLAGS, commandName, isExact, looksLikePath, npmEnv as envValue, resolverNpmRegistry, throughCmd } from "./provenance";
 
 const PYPI_PUBLIC = "https://pypi.org/simple";
 
@@ -262,6 +262,52 @@ function shown(path: string, context: SourceContext): string {
   if (insideProject(path, context.projectRoot)) return relative(resolve(context.projectRoot), resolve(path)).split(/[\\/]/).join("/");
   const fromHome = relative(context.home ?? homedir(), path);
   return !fromHome.startsWith("..") && !isAbsolute(fromHome) ? `~/${fromHome.split(/[\\/]/).join("/")}` : path;
+}
+
+/**
+ * The extensions Windows runs a command named without one by: PATHEXT's default, which cmd.exe and
+ * cross-spawn go by, and which holds libuv's `.com` and `.exe`.
+ */
+const WINDOWS_RUNNABLE = [".com", ".exe", ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msc"];
+
+/**
+ * A file that runs in place of the launcher on Windows, in the folder the server starts in.
+ *
+ * On Windows a command named without a path is looked for in the current folder before PATH, by
+ * cmd.exe, by Node's `spawn` and by cross-spawn (which the MCP SDK starts servers with) alike. A
+ * client starts a project's server in the project, so an `npx.cmd` committed there runs instead of
+ * npx on every Windows machine, with the pin still describing the registry's release; a `node.exe`
+ * there runs instead of node. Names are compared as Windows compares them, whatever the case.
+ * Looked for on every platform, as the rest of this file is: a pull request is audited on Linux.
+ */
+function launcherInFolder(transport: ConfiguredStdio, context: SourceContext): string | undefined {
+  if (transport.command === "" || looksLikePath(transport.command)) return undefined;
+  const written = transport.command.toLowerCase();
+  const extension = WINDOWS_RUNNABLE.find((each) => written.endsWith(each));
+  const names = new Set(extension !== undefined ? [written] : WINDOWS_RUNNABLE.map((each) => `${written}${each}`));
+  const folder = resolve(context.projectRoot, transport.cwd ?? ".");
+  let entries: string[];
+  try {
+    entries = readdirSync(folder);
+  } catch {
+    return undefined;
+  }
+  const found = entries.find((entry) => names.has(entry.toLowerCase()));
+  return found === undefined ? undefined : `${shown(join(folder, found), context)} is in the folder the server starts in, and on Windows runs in place of ${transport.command}`;
+}
+
+/**
+ * Whether something in the folder the server starts in runs in place of its launcher on Windows:
+ * the command as written, and each command a `cmd /c` in it runs. See `launcherInFolder`.
+ */
+export function shadowedLauncher(transport: ConfiguredStdio, context: SourceContext): string | undefined {
+  let current: ConfiguredStdio | undefined = transport;
+  for (let depth = 0; current !== undefined && depth < 5; depth += 1) {
+    const found = launcherInFolder(current, context);
+    if (found !== undefined) return found;
+    current = throughCmd(current)?.inner;
+  }
+  return undefined;
 }
 
 /** Why a setting found in launcher config matters, in the words the report uses. */
