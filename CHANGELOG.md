@@ -12,6 +12,16 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Added
 
+- **`push` sends known advisories.** While it reads the servers, `push` asks the control plane
+  whether the organization looks them up (`GET /api/v1/ingest/settings`, control plane 0.15.0 or
+  later), and only then looks up each npm or PyPI release on OSV.dev by the rules `check` uses. It
+  sends `advisories` with the reading: for each server, the release looked up or why none was, and
+  each advisory's id, aliases, rating, summary and fixed release, with no link, which the control
+  plane builds from the id. It lists them in the job log as `check` does. A control plane that does
+  not answer is asked nothing more and sent nothing; one that answers with an error is not taken
+  for a yes. `--no-advisories` and `NULLADRIFT_ADVISORIES=off` turn it off for one run without
+  asking. A lookup that fails is sent as not checked and never changes the exit code, which stays
+  the control plane's.
 - **Known advisories for the pinned release.** `check` and `review` look up each npm or PyPI
   release the lock pins on OSV.dev, by exact name and version, and list what it holds under the
   server it applies to: the advisory's id, its rating, its summary, the first release that fixes

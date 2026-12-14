@@ -29,6 +29,7 @@ import { renderMarkdownReport } from "../src/report/markdown";
 import { readCheckReport } from "../src/report/read";
 import { renderSarifReport } from "../src/report/sarif";
 import type { AuditReport, FloatingServer } from "../src/report/types";
+import { settingsNotFound } from "./helpers";
 
 /*
  * An image's registry is reached through the address guard (`addressGuardedFetch`), which does not
@@ -245,6 +246,7 @@ describe("init, check and push", () => {
 
   beforeAll(async () => {
     controlPlane = createServer((request, response) => {
+      if (settingsNotFound(request, response)) return;
       request.resume();
       request.on("end", () =>
         response.writeHead(201, { "content-type": "application/json" }).end(
