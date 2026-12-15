@@ -61,7 +61,7 @@ let market: string;
 let marker: string;
 let markerServer: string;
 const saved: Record<string, string | undefined> = {};
-const ENV = ["STANCHLY_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN", "GITHUB_ACTIONS", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "STANCHLY_ID_TOKEN", "LINEAR_WORKSPACE"];
+const ENV = ["STANCHIT_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN", "GITHUB_ACTIONS", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "STANCHIT_ID_TOKEN", "LINEAR_WORKSPACE"];
 
 const sha = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 const verdict = (extra: Record<string, unknown> = {}) => ({
@@ -80,7 +80,7 @@ const approvedAsSent = (asked: PinsAsked["body"]) => ({ status: 200, body: { plu
 
 beforeAll(async () => {
   for (const name of ENV) saved[name] = process.env[name];
-  process.env["STANCHLY_TEST_LOCAL_SOURCES"] = "1";
+  process.env["STANCHIT_TEST_LOCAL_SOURCES"] = "1";
   for (const name of ENV.slice(2)) delete process.env[name];
 
   const reply = (id: unknown, result: object) => ({
@@ -138,7 +138,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), "stanchly-push-plugin-servers-")));
+  base = await realpath(await mkdtemp(join(tmpdir(), "stanchit-push-plugin-servers-")));
   root = join(base, "project");
   market = join(base, "market");
   marker = join(base, "started");

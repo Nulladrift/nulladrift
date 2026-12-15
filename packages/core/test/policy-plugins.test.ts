@@ -60,7 +60,7 @@ const file = (files: PolicyFile[], path: string): string => {
   if (!found) throw new Error(`no file ${path}`);
   return found.content;
 };
-const claude = (files: PolicyFile[]) => JSON.parse(file(files, "claude-code/managed-settings.d/50-stanchly.json")) as Record<string, unknown>;
+const claude = (files: PolicyFile[]) => JSON.parse(file(files, "claude-code/managed-settings.d/50-stanchit.json")) as Record<string, unknown>;
 const copilot = (files: PolicyFile[]) => JSON.parse(file(files, "copilot/managed-settings.json")) as Record<string, unknown>;
 const codex = (files: PolicyFile[]) => file(files, "codex/requirements.toml");
 
@@ -92,7 +92,7 @@ describe("the files for an approved plugin", () => {
   const { files, notes } = generatePolicies(policyInputFromLock(approved()), POLICY_CLIENTS);
 
   it("writes Claude Code's drop-in with the marketplace as declared, the plugin's server, and no plugin force-enabled", () => {
-    expect(file(files, "claude-code/managed-settings.d/50-stanchly.json")).toBe(
+    expect(file(files, "claude-code/managed-settings.d/50-stanchit.json")).toBe(
       `{
   "allowManagedMcpServersOnly": true,
   "allowedMcpServers": [
@@ -236,7 +236,7 @@ describe("the servers a plugin brings", () => {
   it("is not started through the launch wrapper, so a wrapped policy refuses a stdio one and keeps a remote one's URL", () => {
     const lockfile = approved();
     lockfile.subjects[`${FORMATTER} › pkg`] = pluginServer(FORMATTER, { type: "stdio", command: "npx", args: ["-y", "@acme/mcp@1.2.3"] });
-    const wrapped = wrapPolicyInput(policyInputFromLock(lockfile), { command: ["npx", "-y", "stanchly@0.24.0"], lock: "/etc/stanchly/mcp.lock" });
+    const wrapped = wrapPolicyInput(policyInputFromLock(lockfile), { command: ["npx", "-y", "stanchit@0.24.0"], lock: "/etc/stanchit/mcp.lock" });
     expect(wrapped.allow.map((entry) => entry.name)).toEqual(["filesystem", `${FORMATTER} › rootly`]);
     expect(wrapped.skipped).toEqual([{ subject: `${FORMATTER} › pkg`, kind: "plugin-server", reason: PLUGIN_SERVER_UNWRAPPABLE }]);
     expect(wrapped.plugins).toHaveLength(1);
@@ -253,7 +253,7 @@ describe("Codex", () => {
         [`${LINEAR} › linear`]: pluginServer(LINEAR, { type: "http", url: "https://mcp.linear.app/mcp" }),
       }),
     );
-    expect(codex(generatePolicies(input, ["codex"]).files)).toBe(`# MCP servers and plugin marketplaces approved in Stanchly. Merge into requirements.toml; anything not listed here is disabled.
+    expect(codex(generatePolicies(input, ["codex"]).files)).toBe(`# MCP servers and plugin marketplaces approved in Stanchit. Merge into requirements.toml; anything not listed here is disabled.
 
 [mcp_servers."${CODEX_REFUSE_UNLISTED.name}".identity]
 url = "${CODEX_REFUSE_UNLISTED.url}"
@@ -356,7 +356,7 @@ describe("one input from a lock or from lists", () => {
 
 describe("comparing deployed plugin keys", () => {
   const expected = generatePolicies(policyInput([], [], { approved: [{ key: FORMATTER, marketplace: { source: "github", repo: "acme/tools", ref: COMMIT } }], refused: [{ key: "plugin:old@acme-tools" }] }), POLICY_CLIENTS).files;
-  const want = file(expected, "claude-code/managed-settings.d/50-stanchly.json");
+  const want = file(expected, "claude-code/managed-settings.d/50-stanchit.json");
 
   it("finds nothing in what export wrote, or with the allowlist under Claude Code's alias", () => {
     expect(hasDrift(comparePolicy("claude-code", want, want))).toBe(false);
@@ -407,12 +407,12 @@ describe("comparing deployed plugin keys", () => {
 
 describe("Codex with nothing approved (fixed: 0.23.0 wrote no allowlist, and Codex allowed every server)", () => {
   /** What 0.23.0 wrote for a lock approving nothing: no `mcp_servers` table at all. */
-  const BEFORE = "# MCP servers approved in Stanchly. Merge into requirements.toml; servers not listed here are disabled.\n";
+  const BEFORE = "# MCP servers approved in Stanchit. Merge into requirements.toml; servers not listed here are disabled.\n";
 
   it("now writes an empty allowlist, which refuses every server, and no marketplace", () => {
     const toml = codex(generatePolicies(policyInputFromLock(lock({})), ["codex"]).files);
     expect(toml).not.toBe(BEFORE);
-    expect(toml).toBe(`# MCP servers and plugin marketplaces approved in Stanchly. Merge into requirements.toml; anything not listed here is disabled.
+    expect(toml).toBe(`# MCP servers and plugin marketplaces approved in Stanchit. Merge into requirements.toml; anything not listed here is disabled.
 
 mcp_servers = {}
 

@@ -51,19 +51,19 @@ let previousConfigHome: string | undefined;
 let previousEndpoint: string | undefined;
 
 beforeEach(async () => {
-  configHome = await mkdtemp(join(tmpdir(), "stanchly-cfg-"));
+  configHome = await mkdtemp(join(tmpdir(), "stanchit-cfg-"));
   previousConfigHome = process.env["XDG_CONFIG_HOME"];
   process.env["XDG_CONFIG_HOME"] = configHome;
   // The shipped build has no collector; these tests exercise the path as if one existed.
-  previousEndpoint = process.env["STANCHLY_TELEMETRY_ENDPOINT"];
-  process.env["STANCHLY_TELEMETRY_ENDPOINT"] = "https://collector.test/v1/drift";
+  previousEndpoint = process.env["STANCHIT_TELEMETRY_ENDPOINT"];
+  process.env["STANCHIT_TELEMETRY_ENDPOINT"] = "https://collector.test/v1/drift";
 });
 
 afterEach(async () => {
   if (previousConfigHome === undefined) delete process.env["XDG_CONFIG_HOME"];
   else process.env["XDG_CONFIG_HOME"] = previousConfigHome;
-  if (previousEndpoint === undefined) delete process.env["STANCHLY_TELEMETRY_ENDPOINT"];
-  else process.env["STANCHLY_TELEMETRY_ENDPOINT"] = previousEndpoint;
+  if (previousEndpoint === undefined) delete process.env["STANCHIT_TELEMETRY_ENDPOINT"];
+  else process.env["STANCHIT_TELEMETRY_ENDPOINT"] = previousEndpoint;
   await rm(configHome, { recursive: true, force: true });
   vi.restoreAllMocks();
 });
@@ -120,7 +120,7 @@ describe("the install id", () => {
     const id = await resolveInstallId();
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     // Nothing identifying went into it: a second, independent config directory disagrees.
-    const other = await mkdtemp(join(tmpdir(), "stanchly-cfg-"));
+    const other = await mkdtemp(join(tmpdir(), "stanchit-cfg-"));
     process.env["XDG_CONFIG_HOME"] = other;
     expect(await resolveInstallId()).not.toBe(id);
     process.env["XDG_CONFIG_HOME"] = configHome;
@@ -218,7 +218,7 @@ describe("reportIfChanged", () => {
 
 describe("when no collector is configured", () => {
   it("reports as unavailable and does not mint an install id for a report nobody receives", async () => {
-    delete process.env["STANCHLY_TELEMETRY_ENDPOINT"];
+    delete process.env["STANCHIT_TELEMETRY_ENDPOINT"];
     const fetchMock = mockFetch();
     await writePreference(true);
 
@@ -237,7 +237,7 @@ describe("the endpoint a report may go to", () => {
   it.each(["http://collector.example/v1/drift", "ftp://collector.example/", "not a url", "https://user:secret@collector.example/"])(
     "refuses %s, sends nothing and mints nothing",
     async (endpoint) => {
-      process.env["STANCHLY_TELEMETRY_ENDPOINT"] = endpoint;
+      process.env["STANCHIT_TELEMETRY_ENDPOINT"] = endpoint;
       const fetchMock = mockFetch();
       await writePreference(true);
 
@@ -252,7 +252,7 @@ describe("the endpoint a report may go to", () => {
   );
 
   it.each(["https://collector.example/v1/drift", "http://localhost:4000/drift", "http://127.0.0.1:4000/drift", "http://[::1]:4000/drift"])("accepts %s", (endpoint) => {
-    process.env["STANCHLY_TELEMETRY_ENDPOINT"] = endpoint;
+    process.env["STANCHIT_TELEMETRY_ENDPOINT"] = endpoint;
     expect(telemetryEndpointProblem()).toBeUndefined();
     expect(telemetryEndpoint()).toBe(endpoint);
   });

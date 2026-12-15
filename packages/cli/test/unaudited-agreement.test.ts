@@ -33,12 +33,12 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
 
-const fixture = (variant = "base") => ({ command: process.execPath, args: [SERVER], env: { STANCHLY_FIXTURE_VARIANT: variant } });
+const fixture = (variant = "base") => ({ command: process.execPath, args: [SERVER], env: { STANCHIT_FIXTURE_VARIANT: variant } });
 /** Needs a value only an editor can supply, so it is never run here: not audited, every time, and agreeable by how it is written. */
 const gh = (args: string[]) => ({ command: "npx", args, env: { GH_TOKEN: "${input:ghToken}" } });
 
 async function workspace(servers: Record<string, unknown>): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "stanchly-agreement-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-agreement-"));
   dirs.push(root);
   await configure(root, servers);
   return root;

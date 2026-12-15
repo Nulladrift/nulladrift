@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020";
 import addFormats from "ajv-formats";
-import { policyInputFromLock, reseal } from "@stanchly/core";
+import { policyInputFromLock, reseal } from "@stanchit/core";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildLockedServer } from "../src/lock/build";
 import { minimumReader, newReaderNotice, parseLockfile, serializeLockfile } from "../src/lock/io";
@@ -89,7 +89,7 @@ describe("a lock with a plugin's server", () => {
     expect(lockfileVersionFor(lock.subjects)).toBe(4);
     expect(minimumReader(lock.subjects)).toBe("0.24.0");
     expect(newReaderNotice("0.21.0", lock.subjects)).toBe(
-      "This lock pins MCP servers that plugins bring, so it is lockfileVersion 4 and needs stanchly 0.24.0 or later: earlier releases refuse it and say to upgrade. Raise the version your CI runs as well.",
+      "This lock pins MCP servers that plugins bring, so it is lockfileVersion 4 and needs stanchit 0.24.0 or later: earlier releases refuse it and say to upgrade. Raise the version your CI runs as well.",
     );
     expect(newReaderNotice("0.24.0", lock.subjects)).toBeUndefined();
   });
@@ -103,7 +103,7 @@ describe("a lock with a plugin's server", () => {
 
   it("is refused by the version check of a reader of 2 and 3 (0.23.0), with the message saying to upgrade", () => {
     expect(() => parseLockfile(serializeLockfile(withPluginServer()), "mcp.lock", [2, 3])).toThrow(
-      "mcp.lock is lockfileVersion 4; this build understands 2 and 3. Upgrade stanchly rather than letting it guess.",
+      "mcp.lock is lockfileVersion 4; this build understands 2 and 3. Upgrade stanchit rather than letting it guess.",
     );
   });
 

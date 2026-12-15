@@ -51,7 +51,7 @@ afterEach(async () => {
 });
 
 async function stubborn(answers: "nothing" | "discovery"): Promise<{ root: string; script: string; pidFile: string }> {
-  const root = await mkdtemp(join(tmpdir(), "stanchly-stubborn-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-stubborn-"));
   dirs.push(root);
   const script = join(root, "stubborn.mjs");
   await writeFile(script, STUBBORN, "utf8");
@@ -127,7 +127,7 @@ const FIXTURE = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", impo
 const fixture = (variant: string): ConfiguredServer => ({
   name: variant,
   source: { client: "claude-code", file: ".mcp.json" },
-  transport: { type: "stdio", command: process.execPath, args: [FIXTURE], env: { STANCHLY_FIXTURE_VARIANT: variant } },
+  transport: { type: "stdio", command: process.execPath, args: [FIXTURE], env: { STANCHIT_FIXTURE_VARIANT: variant } },
 });
 
 /*

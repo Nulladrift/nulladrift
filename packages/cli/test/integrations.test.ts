@@ -27,21 +27,21 @@ const ORB_RUN = ORB.commands.check.steps.find((step) => step.run !== undefined)!
 const GITLAB_TEXT = await readFile(join(ROOT, "integrations", "gitlab", "templates", "check.yml"), "utf8");
 const [GITLAB_SPEC, GITLAB_JOBS] = parseAllDocuments(GITLAB_TEXT).map((document) => document.toJS()) as [
   { spec: { inputs: Record<string, { default?: unknown; regex?: string }> } },
-  { "stanchly-check": { image: string; variables: Record<string, { value: string; expand: boolean }>; script: string[] } },
+  { "stanchit-check": { image: string; variables: Record<string, { value: string; expand: boolean }>; script: string[] } },
 ];
-const GITLAB_JOB = GITLAB_JOBS["stanchly-check"];
+const GITLAB_JOB = GITLAB_JOBS["stanchit-check"];
 
 const DOCKERFILE = await readFile(join(ROOT, "integrations", "bitbucket", "Dockerfile"), "utf8");
 
-/** npm, as far as a script can tell: records its call and lays out a stand-in stanchly under --prefix. */
+/** npm, as far as a script can tell: records its call and lays out a stand-in stanchit under --prefix. */
 const NPM = `#!/usr/bin/env node
 const fs = require("node:fs"), path = require("node:path");
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.NPM_LOG, JSON.stringify(args) + "\\n");
 const root = path.join(args[args.indexOf("--prefix") + 1], "node_modules");
 fs.mkdirSync(path.join(root, ".bin"), { recursive: true });
-fs.writeFileSync(path.join(root, ".bin", "stanchly"), "#!/usr/bin/env node\\nif (process.argv[2] === '--version') { console.log(process.env.STAND_IN_VERSION); process.exit(0); }\\nrequire('node:fs').appendFileSync(process.env.RAN_LOG, JSON.stringify(process.argv.slice(2)) + '\\\\n');\\n");
-fs.chmodSync(path.join(root, ".bin", "stanchly"), 0o755);
+fs.writeFileSync(path.join(root, ".bin", "stanchit"), "#!/usr/bin/env node\\nif (process.argv[2] === '--version') { console.log(process.env.STAND_IN_VERSION); process.exit(0); }\\nrequire('node:fs').appendFileSync(process.env.RAN_LOG, JSON.stringify(process.argv.slice(2)) + '\\\\n');\\n");
+fs.chmodSync(path.join(root, ".bin", "stanchit"), 0o755);
 `;
 
 const dirs: string[] = [];
@@ -60,7 +60,7 @@ interface Ran {
 }
 
 async function runScript(script: string, env: Record<string, string>): Promise<Ran> {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "stanchly-integration-")));
+  const base = await realpath(await mkdtemp(join(tmpdir(), "stanchit-integration-")));
   dirs.push(base);
   const bin = join(base, "bin");
   const checkout = join(base, "checkout");
@@ -70,7 +70,7 @@ async function runScript(script: string, env: Record<string, string>): Promise<R
   await chmod(join(bin, "npm"), 0o755);
   // A file a glob in the arguments would expand to, were globbing on.
   await writeFile(join(checkout, "GLOBBED"), "");
-  await writeFile(join(base, "script.sh"), script.replaceAll("/tmp/stanchly-results", join(base, "results")));
+  await writeFile(join(base, "script.sh"), script.replaceAll("/tmp/stanchit-results", join(base, "results")));
   const result = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", join(base, "script.sh")], {
     cwd: checkout,
     encoding: "utf8",
@@ -104,12 +104,12 @@ const HOSTILE_ARGS = ['--comment; touch "$INJECTED"', '$(touch "$INJECTED")', "`
 describe.skipIf(process.platform === "win32")("the CircleCI orb", () => {
   it("never writes a parameter into the script; version and args arrive as variables", () => {
     expect(ORB_RUN.command).not.toContain("<< parameters.");
-    expect(ORB_RUN.environment).toEqual({ STANCHLY_VERSION: "<< parameters.version >>", STANCHLY_ARGS: "<< parameters.args >>" });
+    expect(ORB_RUN.environment).toEqual({ STANCHIT_VERSION: "<< parameters.version >>", STANCHIT_ARGS: "<< parameters.args >>" });
   });
 
   it("refuses a hostile version before installing anything, and runs none of it", async () => {
     for (const version of HOSTILE_VERSIONS) {
-      const run = await runScript(ORB_RUN.command, { STANCHLY_VERSION: version, STANCHLY_ARGS: "" });
+      const run = await runScript(ORB_RUN.command, { STANCHIT_VERSION: version, STANCHIT_ARGS: "" });
       expect(run.status, version).toBe(2);
       expect(run.injected, version).toBe(false);
       expect(run.npm, version).toEqual([]);
@@ -118,7 +118,7 @@ describe.skipIf(process.platform === "win32")("the CircleCI orb", () => {
 
   it("refuses arguments that are not plain options or paths, and runs none of them", async () => {
     for (const args of HOSTILE_ARGS) {
-      const run = await runScript(ORB_RUN.command, { STANCHLY_VERSION: VERSION, STANCHLY_ARGS: args });
+      const run = await runScript(ORB_RUN.command, { STANCHIT_VERSION: VERSION, STANCHIT_ARGS: args });
       expect(run.status, args).toBe(2);
       expect(run.injected, args).toBe(false);
       expect(run.ran, args).toEqual([]);
@@ -126,7 +126,7 @@ describe.skipIf(process.platform === "win32")("the CircleCI orb", () => {
   });
 
   it("passes plain arguments on, one word each", async () => {
-    const run = await runScript(ORB_RUN.command, { STANCHLY_VERSION: VERSION, STANCHLY_ARGS: "--allow-unreachable --timeout 60000 --lock config/mcp.lock" });
+    const run = await runScript(ORB_RUN.command, { STANCHIT_VERSION: VERSION, STANCHIT_ARGS: "--allow-unreachable --timeout 60000 --lock config/mcp.lock" });
     expect(run.status).toBe(0);
     expect(run.ran).toEqual([["check", "--junit", "--allow-unreachable", "--timeout", "60000", "--lock", "config/mcp.lock"]]);
   });
@@ -143,8 +143,8 @@ describe.skipIf(process.platform === "win32")("the GitLab component", () => {
   it("never writes the version or the arguments into the script; they arrive as variables GitLab does not expand", () => {
     expect(GITLAB_JOB.script.join("\n")).not.toMatch(/\$\[\[ inputs\.(version|args) \]\]/);
     expect(GITLAB_JOB.variables).toEqual({
-      STANCHLY_VERSION: { value: "$[[ inputs.version ]]", expand: false },
-      STANCHLY_ARGS: { value: "$[[ inputs.args ]]", expand: false },
+      STANCHIT_VERSION: { value: "$[[ inputs.version ]]", expand: false },
+      STANCHIT_ARGS: { value: "$[[ inputs.args ]]", expand: false },
     });
   });
 
@@ -158,12 +158,12 @@ describe.skipIf(process.platform === "win32")("the GitLab component", () => {
 
   it("refuses a hostile version or arguments in the script too, and runs none of them", async () => {
     for (const version of HOSTILE_VERSIONS) {
-      const run = await runScript(script, { STANCHLY_VERSION: version, STANCHLY_ARGS: "" });
+      const run = await runScript(script, { STANCHIT_VERSION: version, STANCHIT_ARGS: "" });
       expect(run.status, version).toBe(2);
       expect(run.injected, version).toBe(false);
     }
     for (const args of HOSTILE_ARGS) {
-      const run = await runScript(script, { STANCHLY_VERSION: VERSION, STANCHLY_ARGS: args });
+      const run = await runScript(script, { STANCHIT_VERSION: VERSION, STANCHIT_ARGS: args });
       expect(run.status, args).toBe(2);
       expect(run.injected, args).toBe(false);
       expect(run.ran, args).toEqual([]);
@@ -171,7 +171,7 @@ describe.skipIf(process.platform === "win32")("the GitLab component", () => {
   });
 
   it("passes plain arguments on, one word each", async () => {
-    const run = await runScript(script, { STANCHLY_VERSION: VERSION, STANCHLY_ARGS: "--allow-unreachable --comment" });
+    const run = await runScript(script, { STANCHIT_VERSION: VERSION, STANCHIT_ARGS: "--allow-unreachable --comment" });
     expect(run.status).toBe(0);
     expect(run.ran).toEqual([["check", "--code-quality", "--allow-unreachable", "--comment"]]);
   });

@@ -8,10 +8,10 @@
 /**
  * Lets git read `file://` repositories and downloads go to `http://127.0.0.1`. For tests, which
  * must not reach the network, and nothing else: a lock that names a path on one machine is not a
- * lock anybody else can check. Set by the test suite, or by `STANCHLY_TEST_LOCAL_SOURCES=1`.
+ * lock anybody else can check. Set by the test suite, or by `STANCHIT_TEST_LOCAL_SOURCES=1`.
  */
 export function localSourcesAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env["STANCHLY_TEST_LOCAL_SOURCES"] === "1";
+  return env["STANCHIT_TEST_LOCAL_SOURCES"] === "1";
 }
 
 /** The clients whose reading of a plugin's MCP server definitions is pinned, in the order a key names the first of them. */

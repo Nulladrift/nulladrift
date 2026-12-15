@@ -67,7 +67,7 @@ afterEach(async () => {
 
 /** A project with an npm server, a PyPI server and a local file, each started as the fixture server. */
 async function project(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "stanchly-push-advisories-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-push-advisories-"));
   dirs.push(root);
   await mkdir(join(root, "bin"));
   // Stand-ins for the launchers: each ignores what it is asked to run and starts the fixture server.
@@ -97,11 +97,11 @@ async function pushed(overrides: Partial<CommonOptions> = {}, env: Record<string
   const root = await project();
   registries();
   const osv = fakeOsv([...FILESYSTEM_RECORDS, ...PYPI_RECORDS]);
-  const saved = Object.fromEntries(["HOME", "GITHUB_ACTIONS", "STANCHLY_ID_TOKEN", "STANCHLY_ADVISORIES"].map((name) => [name, process.env[name]]));
+  const saved = Object.fromEntries(["HOME", "GITHUB_ACTIONS", "STANCHIT_ID_TOKEN", "STANCHIT_ADVISORIES"].map((name) => [name, process.env[name]]));
   process.env["HOME"] = join(root, "home");
   delete process.env["GITHUB_ACTIONS"];
-  delete process.env["STANCHLY_ID_TOKEN"];
-  delete process.env["STANCHLY_ADVISORIES"];
+  delete process.env["STANCHIT_ID_TOKEN"];
+  delete process.env["STANCHIT_ADVISORIES"];
   Object.assign(process.env, env);
   const errors: string[] = [];
   const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
@@ -214,7 +214,7 @@ describe("push and known advisories", () => {
 
   it.each([
     ["--no-advisories", { advisories: false }, {}, "turned off by --no-advisories"],
-    ["STANCHLY_ADVISORIES=off", {}, { STANCHLY_ADVISORIES: "off" }, "turned off by STANCHLY_ADVISORIES"],
+    ["STANCHIT_ADVISORIES=off", {}, { STANCHIT_ADVISORIES: "off" }, "turned off by STANCHIT_ADVISORIES"],
   ] as const)("turns it off for one run with %s, without asking the control plane", async (_, overrides, env, reason) => {
     const { code, body, asked, osv } = await pushed(overrides, env);
     expect(code).toBe(EXIT_CLEAN);

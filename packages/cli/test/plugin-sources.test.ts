@@ -29,7 +29,7 @@ beforeAll(async () => {
 });
 afterAll(() => close());
 beforeEach(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), "stanchly-sources-")));
+  base = await realpath(await mkdtemp(join(tmpdir(), "stanchit-sources-")));
   root = join(base, "project");
   await repository(root, { "README.md": "x\n" });
   routes.clear();

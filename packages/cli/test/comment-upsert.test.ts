@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { upsertComment } from "../src/report/comment";
 
-const MARKER = "<!-- stanchly:surface -->";
+const MARKER = "<!-- stanchit:surface -->";
 
 interface Seen {
   method: string;

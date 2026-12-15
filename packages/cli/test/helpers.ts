@@ -50,7 +50,7 @@ export function lockWith(
   for (const [name, entry] of Object.entries(entries)) {
     subjects[name] = buildLockedServer(entry.config ?? configured(name), entry.surface, policy);
   }
-  return { lockfileVersion: LOCKFILE_VERSION, generatedBy: "stanchly@test", policy, subjects };
+  return { lockfileVersion: LOCKFILE_VERSION, generatedBy: "stanchit@test", policy, subjects };
 }
 
 /** One server called "example" holding the given tools, which is what most diff tests need. */

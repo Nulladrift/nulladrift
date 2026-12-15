@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { policyInputFromLock } from "@stanchly/core";
+import { policyInputFromLock } from "@stanchit/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { captureAll, compareWithLock } from "../src/audit";
 import { discoverServers } from "../src/config/discover";
@@ -60,7 +60,7 @@ afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 let root: string;
 const saved = { API_TOKEN: process.env.API_TOKEN, HIGH_TOKEN: process.env.HIGH_TOKEN };
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "stanchly-profiles-"));
+  root = await mkdtemp(join(tmpdir(), "stanchit-profiles-"));
   highOnly = [WRITE];
   process.env.API_TOKEN = "low-secret";
   process.env.HIGH_TOKEN = "high-secret";
@@ -137,7 +137,7 @@ describe("what a profile is refused for", () => {
   });
 
   it("this run's own credential", async () => {
-    expect(await problems({ api: { admin: { API_TOKEN: "STANCHLY_TOKEN" } } }, { API_TOKEN: "x", STANCHLY_TOKEN: "y" })).toEqual([expect.stringMatching(/run's own credential/)]);
+    expect(await problems({ api: { admin: { API_TOKEN: "STANCHIT_TOKEN" } } }, { API_TOKEN: "x", STANCHIT_TOKEN: "y" })).toEqual([expect.stringMatching(/run's own credential/)]);
   });
 
   it("a name a config already uses", async () => {

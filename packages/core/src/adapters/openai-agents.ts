@@ -3,7 +3,7 @@
  * `mcp.lock` as the agent receives it, and lets every tool through.
  *
  *     import { MCPServerStdio } from "@openai/agents";
- *     import { lockToolFilter } from "@stanchly/core/adapters/openai-agents";
+ *     import { lockToolFilter } from "@stanchit/core/adapters/openai-agents";
  *
  *     const lock = JSON.parse(readFileSync("mcp.lock", "utf8"));
  *     const memory = new MCPServerStdio({
@@ -56,7 +56,7 @@ export function lockToolFilter(lock: Lockfile, options: LockToolFilterOptions = 
       // One tool at a time is one page of the listing: its siblings are not missing, just not here.
       check = checkTools(lock, server, [tool], { complete: false });
     } catch (error) {
-      console.warn(`stanchly: ${printable(server)}: the tools could not be compared with mcp.lock: ${printable(error instanceof Error ? error.message : String(error))}`);
+      console.warn(`stanchit: ${printable(server)}: the tools could not be compared with mcp.lock: ${printable(error instanceof Error ? error.message : String(error))}`);
       return true;
     }
     if (check.pinned && check.approved.length > 0) return true;

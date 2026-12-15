@@ -10,11 +10,11 @@
  */
 import { lstat, readlink, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
-import { digest, reseal, sanitizeUrl, toJson, type SteeringSignal } from "@stanchly/core";
+import { digest, reseal, sanitizeUrl, toJson, type SteeringSignal } from "@stanchit/core";
 import { MAX_ARTIFACT_BYTES, readRegularFile, readRegularFileSync } from "../lock/files";
 import { locateIgnoringCase, severalReason } from "../lib/case-paths";
 import type { JsonObject, LockedMarketplaceSource, LockedPlugin, LockedPluginMarketplace, LockedPluginOrigin, LockedPluginSource, LockedPluginWhence } from "../lock/types";
-import { MARKETPLACE_ENTRY_FILE } from "@stanchly/core";
+import { MARKETPLACE_ENTRY_FILE } from "@stanchit/core";
 import { own } from "../lib/own";
 import { zipEntries } from "./archives";
 import { fetchCommit, listTree, loadFiles, MAX_MARKETPLACE_BYTES, readPath, scratchRepository, type GitOptions, type ListedEntry, type Scratch } from "./git";
@@ -578,7 +578,7 @@ export async function fetchSource(source: unknown, marketplace: Marketplace, fet
     }
     case "command":
       throw new Unpinned(
-        `has a command source: each machine runs ${JSON.stringify(str(source["command"]) ?? "")} to produce the plugin, so there is nothing fixed to pin. stanchly never runs it`,
+        `has a command source: each machine runs ${JSON.stringify(str(source["command"]) ?? "")} to produce the plugin, so there is nothing fixed to pin. stanchit never runs it`,
       );
     default:
       throw new Unpinned(`has a source of type ${JSON.stringify(type)}, which no client this tool knows reads`);

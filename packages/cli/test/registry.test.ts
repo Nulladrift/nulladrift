@@ -80,7 +80,7 @@ describe("the corpus", () => {
     await fetchCorpus();
 
     const headers = (fetchMock.mock.calls[0]?.[1]?.headers ?? {}) as Record<string, string>;
-    expect(headers["user-agent"]).toMatch(/^stanchly\/\d+\.\d+\.\d+ \(\+https:\/\//);
+    expect(headers["user-agent"]).toMatch(/^stanchit\/\d+\.\d+\.\d+ \(\+https:\/\//);
   });
 
   it("records that paging stopped at the cap, so a short corpus is not read as a shrinking one", async () => {

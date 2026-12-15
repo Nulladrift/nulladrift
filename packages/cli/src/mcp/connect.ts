@@ -127,7 +127,7 @@ function inspectMessage(message: unknown): { bytes: number; prototypeKey: boolea
   return { bytes, prototypeKey };
 }
 
-const INSPECTED = Symbol("stanchly.inspected");
+const INSPECTED = Symbol("stanchit.inspected");
 type MessageHandler = NonNullable<Transport["onmessage"]> & { [INSPECTED]?: true };
 
 /**
@@ -251,7 +251,7 @@ export function buildTransport(
    * deliberate choice would audit a server under conditions the owner never configured. Header
    * names are not case-sensitive, so the default is left out whatever case the config writes it
    * in: spread after it as `User-Agent`, it was a second header, and the server received the two
-   * joined -- "stanchly/0.10.0 (...), Custom/1.0" -- which is neither.
+   * joined -- "stanchit/0.10.0 (...), Custom/1.0" -- which is neither.
    */
   const ownAgent = Object.keys(transport.headers).some((name) => name.toLowerCase() === "user-agent");
   const headers = { ...(ownAgent ? {} : { "user-agent": USER_AGENT }), ...transport.headers };
@@ -385,7 +385,7 @@ export async function connect(
   };
 
   const client = new Client(
-    { name: "stanchly", title: "stanchly", version: VERSION },
+    { name: "stanchit", title: "stanchit", version: VERSION },
     {
       /*
        * We advertise nothing. An auditor never calls a tool, so it has no business offering

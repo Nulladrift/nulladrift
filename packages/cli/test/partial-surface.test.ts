@@ -25,7 +25,7 @@ import { captureSurface } from "../src/mcp/capture";
 import { configured, serverIn } from "./helpers";
 
 const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
-const fixture = (variant: string) => ({ type: "stdio" as const, command: process.execPath, args: [SERVER], env: { STANCHLY_FIXTURE_VARIANT: variant } });
+const fixture = (variant: string) => ({ type: "stdio" as const, command: process.execPath, args: [SERVER], env: { STANCHIT_FIXTURE_VARIANT: variant } });
 
 describe("reading a listing", () => {
   it("pins the pages of a listing that never ends, and says it is partial", async () => {
@@ -63,7 +63,7 @@ describe("what the commands make of it", () => {
   });
 
   async function project(variant: string): Promise<string> {
-    const root = await mkdtemp(join(tmpdir(), "stanchly-partial-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchit-partial-"));
     roots.push(root);
     await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { s: fixture(variant) } }), "utf8");
     return root;

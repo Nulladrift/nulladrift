@@ -1,7 +1,7 @@
 # The `mcp.lock` format
 
 The lockfile is the product. Everything else is plumbing around it. The test it has to
-pass: **a reviewer who has never run `stanchly` can read the diff in a pull request and
+pass: **a reviewer who has never run `stanchit` can read the diff in a pull request and
 say what the agent is now allowed to do that it was not allowed to do before.**
 
 Every decision below follows from that.
@@ -66,7 +66,7 @@ check that cries wolf gets `|| true`'d into irrelevance within a week.
 
 - **`ttlMs` and `cacheScope`** (`CacheableResult`, new in revision 2026-07-28). Per-response
   cache hints. A server may vary them freely; they say nothing about capability.
-- **`nextCursor`**, pagination state. `stanchly` walks every page and pins the union.
+- **`nextCursor`**, pagination state. `stanchit` walks every page and pins the union.
 - **`resultType`**, transport-level framing (`"complete"` vs `"input_required"`), not capability.
 - **Credential values.** `env` values and header values are never written: only their key
   names, sorted. The lock is committed. The exception is the short list of variables that decide
@@ -290,7 +290,7 @@ digest are one finding with a count. What is reported grows with the different c
 sends, not with how many times it repeats it.
 
 Note that **a new optional field is drift.** It widens what the agent may be induced to
-send. It is not a severe finding, and it is one `stanchly review` keystroke to accept,
+send. It is not a severe finding, and it is one `stanchit review` keystroke to accept,
 but it is not silence.
 
 ## 7. Rename detection
@@ -309,7 +309,7 @@ collapsing it would hide the capability change inside a cosmetic one.
   to vary with the authorization presented. A server may legitimately show your laptop more
   tools than it shows CI. When tools go missing, `check` names this as a likely cause before it
   names an attack. To pin what other credentials see as well, name them as credential profiles
-  (§13). Pin from the same credential context CI will use, `stanchly login` for an
+  (§13). Pin from the same credential context CI will use, `stanchit login` for an
   interactive grant, or `oauth.clientId` / `oauth.clientSecret` with `oauth.issuer` for an
   unattended one. A server
   that refuses the client is reported as needing credentials, not as drift and not as an
@@ -575,7 +575,7 @@ a warning, listed or not; one that is not listed is still `server.added`, exit 1
 at discovery is recorded as written too; an entry of `{}`,
 which older locks hold for such servers, agrees to nothing, and is reported once
 until it is accepted again in `review`: without the list, a pull request could add a server that refused the
-auditor -- one that exits when the client says it is stanchly -- and pass with nothing in the
+auditor -- one that exits when the client says it is stanchit -- and pass with nothing in the
 report. The list pins nothing and is outside every digest.
 
 Outside `check`, an agreement that records how a server is reached counts as approving that
@@ -667,7 +667,7 @@ absence has to keep meaning something else:
 - **Once recorded, every difference is a change**, including adding the first variable to `{}`,
   and a recorded file that can no longer be read, which is the runtime loading something else.
   A server that will not start is still compared on it, so `NODE_OPTIONS` pointed at code that
-  exits when the client is stanchly is drift, not an outage.
+  exits when the client is stanchit is drift, not an outage.
 
 `--no-provenance` skips registry lookups; `launch` is read from the configuration and the
 project and is recorded either way.
@@ -688,7 +688,7 @@ outside the digest, like `source`: it says how the surface was read, not what it
 else about the subject is an ordinary server, so the diff, severity and policy apply unchanged.
 
 The config is filled again from the entry its file writes, through the same checks a configured
-server gets: a run's own credential (`STANCHLY_*`, `ACTIONS_*`, ...) is refused, and so is an
+server gets: a run's own credential (`STANCHIT_*`, `ACTIONS_*`, ...) is refused, and so is an
 unresolved placeholder. A profile is also refused, and the audit left incomplete, when the server
 is not configured, when a config already uses its name, when the config never uses the variable it
 maps (it would read the same credential again), and when the variable it reads is not set.
@@ -705,7 +705,7 @@ other there until it can hold both.
 
 ## 14. Fields not covered above
 
-- **`generatedBy`**: the tool and version that last wrote the file, such as `stanchly@0.27.0`.
+- **`generatedBy`**: the tool and version that last wrote the file, such as `stanchit@0.27.0`.
   Diagnostic only: it is never used to decide whether the file is valid.
 - **`protocol.supportedVersions`**: every protocol revision a server advertised through
   `server/discover`. Modern servers only.
@@ -902,7 +902,7 @@ reading that audits more is taken: Copilot's three sources are all read rather t
 exists, the first definition of a name kept, as VS Code's parser keeps the manifest's over the
 file's. Placeholders are filled as the client fills them: `${VAR}`, `${VAR:-default}` and
 `${CLAUDE_PROJECT_DIR}` (the project) for Claude Code, Copilot and Devin, with the same refusal of
-this run's own credentials (`STANCHLY_*`, `ACTIONS_*`, `CI_JOB_TOKEN`, ...) as any config; nothing
+this run's own credentials (`STANCHIT_*`, `ACTIONS_*`, `CI_JOB_TOKEN`, ...) as any config; nothing
 for Codex, which passes values as written.
 
 **What is started.** A remote server, and a stdio server whose definition names nothing in the
@@ -946,7 +946,7 @@ in `unaudited`, by its transport, so a changed address is asked about again. Agr
 reported as not audited on every run, refused as written or by the lookup, and no longer fails
 `check` (§10); not agreed to, it fails (exit 2) unless `--allow-unreachable` is given. A server a
 config defines is not held to this: its address is the project's choice. Tests reach a stand-in on
-127.0.0.1 with `STANCHLY_TEST_LOCAL_SOURCES=1`, which allows loopback and nothing else.
+127.0.0.1 with `STANCHIT_TEST_LOCAL_SOURCES=1`, which allows loopback and nothing else.
 
 **What `check` starts.** Only a server the lock pins, or agrees in `unaudited` to leave unaudited as
 it is reached now (§10), read from plugin files that hash exactly as the lock's pin of the plugin
@@ -999,8 +999,8 @@ unless agreed to in `unaudited`, keyed as the subject would be. A server `init` 
 not audit, because it refused a client with no credentials say, is not pinned; agreed to, `check`
 starts it as they did, from the plugin files the lock pins, so failing for the same cause it is
 reported as agreed and does not fail `check`, and answering it is `server.added`, which `review`
-pins in place of the agreement. `stanchly login` and `logout` take the server's key
-(`stanchly login 'plugin:linear@acme-tools › linear'`) and store a token for its address, which
+pins in place of the agreement. `stanchit login` and `logout` take the server's key
+(`stanchit login 'plugin:linear@acme-tools › linear'`) and store a token for its address, which
 is what `check` looks one up by. A `${VAR}` is filled from the environment, as CI sets it. A
 credential profile (§13) is named by the server's key too,
 `"credentials": { "plugin:linear@acme-tools › linear": { "admin": { "LINEAR_TOKEN": "LINEAR_ADMIN_TOKEN" } } }`,
@@ -1088,7 +1088,7 @@ A lock is written as `lockfileVersion: 5` when it holds a server with `sandbox` 
 is 4, 3 or 2, written byte for byte as before. CLIs 0.24 and 0.25 would read such a server as a
 plugin's server that runs the plugin's code, which they never start, and report it as
 `server.removed`; `review --accept-all` would then delete it. They refuse version 5 with "mcp.lock
-is lockfileVersion 5; this build understands 2, 3 and 4. Upgrade stanchly rather than letting it
+is lockfileVersion 5; this build understands 2, 3 and 4. Upgrade stanchit rather than letting it
 guess." `init` and `review` say a lock needs 0.26.0 or later the first time they write one. This
 build reads 2, 3, 4 and 5.
 
@@ -1099,7 +1099,7 @@ A lock is written as `lockfileVersion: 4` when it holds a server a plugin brings
 written byte for byte as 0.23.0 wrote it. CLIs 0.21.0 to 0.23.0 would read such a server as one a
 config defines, find no config that defines it, report `server.removed`, delete it on
 `review --accept-all`, and put it in `policy export`'s allowlists. They refuse version 4 with "mcp.lock
-is lockfileVersion 4; this build understands 2 and 3. Upgrade stanchly rather than letting it
+is lockfileVersion 4; this build understands 2 and 3. Upgrade stanchit rather than letting it
 guess." `init` and `review` say a lock needs 0.24.0 or later the first time they write one.
 
 ## Version 3: a lock that pins a plugin
@@ -1108,7 +1108,7 @@ A lock is written as `lockfileVersion: 3` when it pins at least one plugin, and 
 CLIs up to 0.20.1 refuse a subject kind they do not know, and the error zod gives ("Invalid
 discriminator value") tells nobody what to do. They refuse version 3 by its version instead, with
 the message they already have: "mcp.lock is lockfileVersion 3; this build understands 2. Upgrade
-stanchly rather than letting it guess." Either way the older build fails closed; it never passes
+stanchit rather than letting it guess." Either way the older build fails closed; it never passes
 a lock while ignoring what it pins. A lock without plugins stays readable by every build that
 reads version 2.
 
@@ -1153,7 +1153,7 @@ mattered. The second kind is `plugin` (§15).
 **A version 1 file is upgraded on read, not refused**, and the upgrade is lossless. `kind` sits
 outside every digest, because `reseal()` covers a named list of fields rather than spreading
 the entry. So an upgraded lock reseals to exactly the digests it already carried, and
-`stanchly check` against an unchanged server still exits 0. Nobody sees drift that is really
+`stanchit check` against an unchanged server still exits 0. Nobody sees drift that is really
 a rename.
 
 That property is not incidental. It is why the change could be made silently, and it is worth

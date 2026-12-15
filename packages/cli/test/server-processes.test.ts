@@ -73,7 +73,7 @@ function alive(pid: number): boolean {
 }
 
 async function workspace(script: string): Promise<{ root: string; script: string; pidFile: string }> {
-  const root = await mkdtemp(join(tmpdir(), "stanchly-processes-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-processes-"));
   dirs.push(root);
   await writeFile(join(root, "server.mjs"), script, "utf8");
   await writeFile(join(root, "pids"), "", "utf8");
@@ -98,7 +98,7 @@ const launched = (script: string, env: Record<string, string>): ConfiguredServer
 describe.skipIf(process.platform === "win32")("a stdio server's processes", () => {
   it("are ended with it behind a launcher that does not pass SIGTERM on, the version probe's included", async () => {
     const { script, pidFile } = await workspace(SERVER);
-    const surface = await captureSurface(launched(script, { PID_FILE: pidFile, FIXTURE, STANCHLY_FIXTURE_VARIANT: "legacy" }), 10_000);
+    const surface = await captureSurface(launched(script, { PID_FILE: pidFile, FIXTURE, STANCHIT_FIXTURE_VARIANT: "legacy" }), 10_000);
     expect(surface.protocol.era).toBe("legacy");
     const pids = await recorded(pidFile);
     // One for the probe, one for the audit.

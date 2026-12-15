@@ -28,7 +28,7 @@
  * named and not read. The whole scan stops after a number of folder entries, files and bytes, and
  * says where it stopped.
  */
-import { steeringSignals, pluginFileRole, type SteeringSignal } from "@stanchly/core";
+import { steeringSignals, pluginFileRole, type SteeringSignal } from "@stanchit/core";
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readRegularFile } from "../lock/files";

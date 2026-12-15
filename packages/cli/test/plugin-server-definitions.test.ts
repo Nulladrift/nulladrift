@@ -259,10 +259,10 @@ describe("planning a plugin's servers", () => {
   });
 
   it("refuses this run's own credentials, for a setting as for a variable", async () => {
-    const files = pluginFiles({ ".mcp.json": json({ mcpServers: { a: { url: "https://a.example/", headers: { Authorization: "${user_config.key}" } }, b: { url: "https://b.example/?t=${STANCHLY_TOKEN}" } } }) });
+    const files = pluginFiles({ ".mcp.json": json({ mcpServers: { a: { url: "https://a.example/", headers: { Authorization: "${user_config.key}" } }, b: { url: "https://b.example/?t=${STANCHIT_TOKEN}" } } }) });
     const result = await plan({ [PLUGIN]: files }, { policy: { pluginUserConfig: { [PLUGIN]: { key: "ACTIONS_ID_TOKEN_REQUEST_TOKEN" } } } });
     expect(result.start).toEqual([]);
-    expect(result.held.map((held) => held.reason)).toEqual([expect.stringMatching(/ACTIONS_ID_TOKEN_REQUEST_TOKEN.*never given to a server/), expect.stringMatching(/STANCHLY_TOKEN.*never given to a server/)]);
+    expect(result.held.map((held) => held.reason)).toEqual([expect.stringMatching(/ACTIONS_ID_TOKEN_REQUEST_TOKEN.*never given to a server/), expect.stringMatching(/STANCHIT_TOKEN.*never given to a server/)]);
   });
 
   it("fills ${CLAUDE_PROJECT_DIR} with the project, and leaves Codex's values as written", async () => {

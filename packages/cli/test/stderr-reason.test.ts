@@ -31,7 +31,7 @@ afterEach(async () => {
 });
 
 async function failureReason(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "stanchly-stderr-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-stderr-"));
   dirs.push(root);
   await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { chatty: { command: process.execPath, args: [SERVER] } } }), "utf8");
   const result = await captureAll({ projectRoot: root, timeoutMs: 10_000, provenance: false });

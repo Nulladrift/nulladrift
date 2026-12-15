@@ -29,16 +29,16 @@ describe("the published package", () => {
     /*
      * `mcp-audit`, the obvious name, is an unrelated package on npm. Telling people to
      * `npx` a name we do not control would run someone else's code, the exact hazard this
-     * tool exists to flag. `stanchly` was checked free on npm before it was adopted.
+     * tool exists to flag. `stanchit` was checked free on npm before it was adopted.
      */
-    expect(manifest.name).toBe("stanchly");
-    // Unscoped, so no publishConfig.access is needed and `npx stanchly` needs no prefix.
+    expect(manifest.name).toBe("stanchit");
+    // Unscoped, so no publishConfig.access is needed and `npx stanchit` needs no prefix.
     expect(manifest.name.startsWith("@")).toBe(false);
     expect(manifest.publishConfig).toBeUndefined();
   });
 
   it("still installs a short command", () => {
-    expect(Object.keys(manifest.bin)).toEqual(["stanchly"]);
+    expect(Object.keys(manifest.bin)).toEqual(["stanchit"]);
   });
 
   it("ships the files it says it ships", async () => {
@@ -75,7 +75,7 @@ describe("the published package", () => {
     const license = await readFile(fileURLToPath(new URL("../../../LICENSE", import.meta.url)), "utf8");
     expect(license).toContain("Apache License");
     expect(license).toContain("Version 2.0, January 2004");
-    expect(await readFile(fileURLToPath(new URL("../../../NOTICE", import.meta.url)), "utf8")).toContain("Copyright 2026 The Stanchly Authors");
+    expect(await readFile(fileURLToPath(new URL("../../../NOTICE", import.meta.url)), "utf8")).toContain("Copyright 2026 The Stanchit Authors");
     expect(await readFile(fileURLToPath(new URL("../../../README.md", import.meta.url)), "utf8")).toContain("Apache License 2.0");
   });
 });

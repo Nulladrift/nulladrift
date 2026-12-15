@@ -17,7 +17,7 @@ import { launchOf } from "../src/lock/launch";
 
 let dir: string;
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), "stanchly-envfile-"));
+  dir = await mkdtemp(join(tmpdir(), "stanchit-envfile-"));
 });
 afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -146,7 +146,7 @@ describe("VS Code's envFile, as VS Code reads it", () => {
 describe("which env file's NODE_OPTIONS Node runs", () => {
   let project: string;
   beforeAll(async () => {
-    project = await mkdtemp(join(tmpdir(), "stanchly-envfiles-"));
+    project = await mkdtemp(join(tmpdir(), "stanchit-envfiles-"));
     for (const name of ["a", "b", "c"]) {
       await writeFile(join(project, `${name}.mjs`), `process.stderr.write(${JSON.stringify(`ran:${name}\n`)});\n`, "utf8");
       await writeFile(join(project, `${name}.env`), `NODE_OPTIONS=--import ./${name}.mjs\n`, "utf8");

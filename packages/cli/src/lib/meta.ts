@@ -11,7 +11,7 @@
 /**
  * Public repository, used for SARIF `informationUri` / `helpUri`.
  *
- * Settable without a code change: `STANCHLY_DOCS_URL` wins, so the links can be turned on by
+ * Settable without a code change: `STANCHIT_DOCS_URL` wins, so the links can be turned on by
  * configuration the moment the repository is public. The built-in default stays unset until
  * then -- a `helpUri` is a clickable "learn more" on every finding in a security dashboard, and
  * a 404 there is worse than no link.
@@ -19,7 +19,7 @@
 const BUILT_IN_DOCS_URL: string | undefined = undefined;
 
 export function publishedDocsUrl(): string | undefined {
-  const override = process.env["STANCHLY_DOCS_URL"];
+  const override = process.env["STANCHIT_DOCS_URL"];
   return override !== undefined && override !== "" ? override.replace(/\/+$/, "") : BUILT_IN_DOCS_URL;
 }
 
@@ -27,7 +27,7 @@ export function publishedDocsUrl(): string | undefined {
 const DEFAULT_TELEMETRY_ENDPOINT: string | undefined = undefined;
 
 function configuredTelemetryEndpoint(): string | undefined {
-  const override = process.env["STANCHLY_TELEMETRY_ENDPOINT"];
+  const override = process.env["STANCHIT_TELEMETRY_ENDPOINT"];
   return override !== undefined && override !== "" ? override : DEFAULT_TELEMETRY_ENDPOINT;
 }
 

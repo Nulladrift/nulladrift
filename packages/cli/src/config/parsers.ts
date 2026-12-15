@@ -80,7 +80,7 @@ function refusedCredentials(name: string, refused: string[]): UnsupportedServerE
   return new UnsupportedServerError(
     name,
     `configuration uses ${names.join(", ")}, which ${names.length === 1 ? "holds" : "hold"} this run's own credentials (the CI job's ` +
-      `token or identity, or Stanchly's). They are never given to a server under audit. Give the server a credential of its own.`,
+      `token or identity, or Stanchit's). They are never given to a server under audit. Give the server a credential of its own.`,
   );
 }
 

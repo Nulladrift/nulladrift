@@ -59,17 +59,17 @@ const gh = (args: string[]) => ({ command: "npx", args, env: { GH_TOKEN: "${inpu
 
 /** Push a project with one real server beside `others`, and any more `files`, outside any CI, and return what it printed and sent. */
 async function pushed(others: Record<string, unknown>, files: Record<string, string> = {}): Promise<{ code: number; stderr: string; body: Record<string, unknown> }> {
-  const root = await mkdtemp(join(tmpdir(), "stanchly-push-accepted-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-push-accepted-"));
   dirs.push(root);
   await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { wire: { command: process.execPath, args: [SERVER] }, ...others } }), "utf8");
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), text, "utf8");
   }
-  const saved = { home: process.env["HOME"], actions: process.env["GITHUB_ACTIONS"], token: process.env["STANCHLY_ID_TOKEN"] };
+  const saved = { home: process.env["HOME"], actions: process.env["GITHUB_ACTIONS"], token: process.env["STANCHIT_ID_TOKEN"] };
   process.env["HOME"] = join(root, "home");
   delete process.env["GITHUB_ACTIONS"];
-  delete process.env["STANCHLY_ID_TOKEN"];
+  delete process.env["STANCHIT_ID_TOKEN"];
   const errors: string[] = [];
   const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   const err = vi.spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => (errors.push(String(chunk)), true));
@@ -94,8 +94,8 @@ async function pushed(others: Record<string, unknown>, files: Record<string, str
     process.env["HOME"] = saved.home;
     if (saved.actions === undefined) delete process.env["GITHUB_ACTIONS"];
     else process.env["GITHUB_ACTIONS"] = saved.actions;
-    if (saved.token === undefined) delete process.env["STANCHLY_ID_TOKEN"];
-    else process.env["STANCHLY_ID_TOKEN"] = saved.token;
+    if (saved.token === undefined) delete process.env["STANCHIT_ID_TOKEN"];
+    else process.env["STANCHIT_ID_TOKEN"] = saved.token;
   }
 }
 

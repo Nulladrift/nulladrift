@@ -139,7 +139,7 @@ async function listAll<T>(method: ListMethod, fetchPage: (params: { cursor?: str
 }
 
 /** Hands a reply back as the client library decoded it, before any of its schemas strip a field. */
-const AS_SENT: StandardSchemaV1<unknown, unknown> = { "~standard": { version: 1, vendor: "stanchly", validate: (value: unknown) => ({ value }) } };
+const AS_SENT: StandardSchemaV1<unknown, unknown> = { "~standard": { version: 1, vendor: "stanchit", validate: (value: unknown) => ({ value }) } };
 
 /**
  * One page of prompts, with each argument's `title`.

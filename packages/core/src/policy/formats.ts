@@ -76,7 +76,7 @@ const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 function claudeCode(input: PolicyInput, notes: PolicyNote[]): PolicyFile {
   return {
     client: "claude-code",
-    path: "claude-code/managed-settings.d/50-stanchly.json",
+    path: "claude-code/managed-settings.d/50-stanchit.json",
     content: json({
       allowManagedMcpServersOnly: true,
       allowedMcpServers: settingsMatchers(entriesFor(input.allow, "claude"), "claude-code", notes),
@@ -198,7 +198,7 @@ function codexMarketplaceRule(entry: MarketplaceEntry): Array<[string, string]> 
 }
 
 /** A server that matches nothing: Codex's allowlist when no configured server is approved but a plugin's is, which an empty table would disable too. */
-export const CODEX_REFUSE_UNLISTED = { name: "stanchly-refuses-unlisted-servers", url: "https://refuses-unlisted-servers.stanchly.invalid/" } as const;
+export const CODEX_REFUSE_UNLISTED = { name: "stanchit-refuses-unlisted-servers", url: "https://refuses-unlisted-servers.stanchit.invalid/" } as const;
 
 /**
  * A plugin no marketplace lists, given an empty `mcp_servers` table when no approved plugin has a
@@ -206,7 +206,7 @@ export const CODEX_REFUSE_UNLISTED = { name: "stanchly-refuses-unlisted-servers"
  * `mcp_servers`; without one, every plugin that loads (a bundled one, or one installed from the
  * workspace, which the marketplace rules do not cover) starts every server it brings.
  */
-export const CODEX_REFUSE_UNLISTED_PLUGIN = "stanchly-refuses-unlisted-plugin-servers@stanchly";
+export const CODEX_REFUSE_UNLISTED_PLUGIN = "stanchit-refuses-unlisted-plugin-servers@stanchit";
 
 /**
  * Codex: a fragment for `requirements.toml`.
@@ -233,7 +233,7 @@ export const CODEX_REFUSE_UNLISTED_PLUGIN = "stanchly-refuses-unlisted-plugin-se
  * written. Read at Codex `rust-v0.175.0` (`e238de1b`) on 9 December 2026.
  */
 function codex(input: PolicyInput, notes: PolicyNote[]): PolicyFile {
-  const header = ["# MCP servers and plugin marketplaces approved in Stanchly. Merge into requirements.toml; anything not listed here is disabled.", ""];
+  const header = ["# MCP servers and plugin marketplaces approved in Stanchit. Merge into requirements.toml; anything not listed here is disabled.", ""];
   const tables: string[] = [];
   /*
    * One identity per name: a second table with the same key is not valid TOML, and Codex matches

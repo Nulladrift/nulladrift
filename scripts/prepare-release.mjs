@@ -79,4 +79,4 @@ write(
 );
 
 if (process.env["GITHUB_OUTPUT"]) writeFileSync(process.env["GITHUB_OUTPUT"], `version=${version}\n`, { flag: "a" });
-console.log(`prepared ${version}; run \`pnpm --filter stanchly example:emit\` before committing`);
+console.log(`prepared ${version}; run \`pnpm --filter stanchit example:emit\` before committing`);

@@ -9,4 +9,4 @@ export const VERSION = "0.30.0";
  * way to find out who to ask for it to stop. The URL is the project, deliberately not a personal
  * address.
  */
-export const USER_AGENT = `stanchly/${VERSION} (+https://github.com/Stanchly/stanchly)`;
+export const USER_AGENT = `stanchit/${VERSION} (+https://github.com/Stanchit/stanchit)`;

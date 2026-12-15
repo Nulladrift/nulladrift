@@ -1,7 +1,7 @@
 /**
  * `run` as Windows starts servers: through shims.
  *
- * On Windows, `npx`, and anything npm installs globally (`stanchly` itself among them), is a
+ * On Windows, `npx`, and anything npm installs globally (`stanchit` itself among them), is a
  * `.cmd` file. Node's `spawn` neither finds one by its bare name (it tries `.com` and `.exe`
  * only) nor starts one without a shell: since Node 18.20.2 and 20.12.2 it refuses with EINVAL
  * (CVE-2024-27980). The MCP SDK starts servers with cross-spawn, which handles both, so `init`
@@ -35,7 +35,7 @@ const SURFACE = JSON.parse(await readFile(join(FIXTURES, "enforce-surface.json")
 let root: string;
 let bin: string;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "stanchly-windows-"));
+  root = await mkdtemp(join(tmpdir(), "stanchit-windows-"));
   bin = join(root, "bin");
   await mkdir(bin);
   await copyFile(join(FIXTURES, "enforce-server.mjs"), join(root, "enforce-server.mjs"));
@@ -259,9 +259,9 @@ describe("the end of a session", () => {
   it("works through a shim of its own, as a global install starts it, and leaves nothing running", async () => {
     await shim("fixture", join(root, "enforce-server.mjs"));
     await pinned("fixture", []);
-    await shim("stanchly", join(CLI, "src", "index.ts"), ["--import", "tsx"]);
+    await shim("stanchit", join(CLI, "src", "index.ts"), ["--import", "tsx"]);
     const pidFile = join(root, "server.pid");
-    const open = await session("stanchly", viaRun(["fixture"]).slice(3), { FIXTURE_PIDFILE: pidFile });
+    const open = await session("stanchit", viaRun(["fixture"]).slice(3), { FIXTURE_PIDFILE: pidFile });
     try {
       expect(await toolNames(open.client)).toEqual(SURFACE.base.tools.map((tool: { name: string }) => tool.name));
     } finally {

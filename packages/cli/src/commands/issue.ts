@@ -1,5 +1,5 @@
 /**
- * `stanchly issue --report <file>`: keep one issue open while a branch's servers drift.
+ * `stanchit issue --report <file>`: keep one issue open while a branch's servers drift.
  *
  * For a scheduled job on the default branch: `check --json` audits, in a step with no token that
  * can write; this reads its report and opens, updates or closes the branch's issue, starting no
@@ -28,7 +28,7 @@ const MAX_NAME = 200;
 
 export async function runIssue(options: IssueOptions, env: NodeJS.ProcessEnv = process.env): Promise<ExitCode> {
   if (!options.report) {
-    process.stderr.write(`${red("issue needs --report <file>: the output of `stanchly check --json`.")}\n`);
+    process.stderr.write(`${red("issue needs --report <file>: the output of `stanchit check --json`.")}\n`);
     return EXIT_INCOMPLETE;
   }
   let report: AuditReport;
@@ -100,7 +100,7 @@ function describe(outcome: IssueOutcome, target: IssueTarget, ref: string): stri
       return "issue: could not tell which account the token belongs to, so no issue was touched: one this token did not open could be somebody else's.";
     case "forbidden":
       return target.host === "gitlab"
-        ? "issue: STANCHLY_GITLAB_TOKEN cannot write issues; it needs the api scope and at least the Reporter role."
-        : "issue: the token cannot write issues. In GitHub Actions, give the job `issues: write`; elsewhere, STANCHLY_GITHUB_TOKEN needs Issues: read and write.";
+        ? "issue: STANCHIT_GITLAB_TOKEN cannot write issues; it needs the api scope and at least the Reporter role."
+        : "issue: the token cannot write issues. In GitHub Actions, give the job `issues: write`; elsewhere, STANCHIT_GITHUB_TOKEN needs Issues: read and write.";
   }
 }

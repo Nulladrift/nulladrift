@@ -32,7 +32,7 @@
  */
 import { createHash } from "node:crypto";
 import { specTypeSchemas, type StandardSchemaV1 } from "@modelcontextprotocol/client";
-import { checkInstructions, checkListing, LISTS, pinnedKeys, type Change, type ListName, type Lockfile } from "@stanchly/core";
+import { checkInstructions, checkListing, LISTS, pinnedKeys, type Change, type ListName, type Lockfile } from "@stanchit/core";
 
 /**
  * The longest line passed either way: the audit's own ceiling for a whole surface
@@ -334,8 +334,8 @@ export class EnforcingRelay {
         id: message["id"] as Json,
         error: {
           code: REFUSED_CODE,
-          message: `stanchly run withheld ${refusal.noun} ${JSON.stringify(refusal.item)} of ${this.options.server}: ${why}`,
-          data: { stanchly: { reason: refusal.reason, kind: refusal.noun, name: refusal.item } },
+          message: `stanchit run withheld ${refusal.noun} ${JSON.stringify(refusal.item)} of ${this.options.server}: ${why}`,
+          data: { stanchit: { reason: refusal.reason, kind: refusal.noun, name: refusal.item } },
         },
       };
     }
@@ -439,8 +439,8 @@ export class EnforcingRelay {
       id,
       error: {
         code: UNREADABLE_CODE,
-        message: `stanchly run could not read ${this.options.server}'s answer to ${method}, so it was not passed on: ${reason}`,
-        data: { stanchly: { reason: "unreadable", method } },
+        message: `stanchit run could not read ${this.options.server}'s answer to ${method}, so it was not passed on: ${reason}`,
+        data: { stanchit: { reason: "unreadable", method } },
       },
     };
   }
@@ -459,8 +459,8 @@ export class EnforcingRelay {
           id: pending.id,
           error: {
             code: UNREADABLE_CODE,
-            message: `stanchly run could not read ${this.options.server}'s answer to ${pending.method}, so it was not passed on: ${reason}`,
-            data: { stanchly: { reason: "unreadable", method: pending.method } },
+            message: `stanchit run could not read ${this.options.server}'s answer to ${pending.method}, so it was not passed on: ${reason}`,
+            data: { stanchit: { reason: "unreadable", method: pending.method } },
           },
         }),
       );

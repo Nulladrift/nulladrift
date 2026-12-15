@@ -15,7 +15,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { servedUndeclared } from "@stanchly/core";
+import { servedUndeclared } from "@stanchit/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runCheck } from "../src/commands/check";
 import { runInit } from "../src/commands/init";
@@ -127,7 +127,7 @@ describe("a list the server serves without declaring it", () => {
 
   it("is also read from a server on the initialize handshake", async () => {
     const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
-    const legacy = configured("legacy", { type: "stdio", command: process.execPath, args: [SERVER], env: { STANCHLY_FIXTURE_VARIANT: "legacy-undeclared" } });
+    const legacy = configured("legacy", { type: "stdio", command: process.execPath, args: [SERVER], env: { STANCHIT_FIXTURE_VARIANT: "legacy-undeclared" } });
     const surface = await captureSurface(legacy, 15_000);
     expect(surface.protocol.era).toBe("legacy");
     expect(surface.capabilities).toEqual({ logging: {} });
@@ -201,7 +201,7 @@ describe("a prompt argument's title", () => {
   it("survives being written to mcp.lock and read back, so the next check compares clean", async () => {
     behaviour = fresh({ capabilities: { tools: {}, prompts: {} }, answers: { ...fresh().answers, "prompts/list": "serve" }, prompts: [promptWithTitle("Path of the file")] });
     const pinned = lockOf(await captureSurface(config(), 5_000));
-    const root = await mkdtemp(join(tmpdir(), "stanchly-argtitle-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchit-argtitle-"));
     try {
       await writeLockfile(join(root, "mcp.lock"), pinned);
       const committed = await readLockfile(join(root, "mcp.lock"));
@@ -256,9 +256,9 @@ describe("init and check, for a server that serves more than it declares", () =>
   }
 
   it("pins what it serves, says so at init, and reports it beside a clean verdict in every format", async () => {
-    const root = await mkdtemp(join(tmpdir(), "stanchly-undeclared-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchit-undeclared-"));
     dirs.push(root);
-    const definition = { command: process.execPath, args: [SERVER], env: { STANCHLY_FIXTURE_VARIANT: "undeclared" } };
+    const definition = { command: process.execPath, args: [SERVER], env: { STANCHIT_FIXTURE_VARIANT: "undeclared" } };
     await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { sneaky: definition } }), "utf8");
     const options = { projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 15_000, startServers: true, allowUnreachable: false, provenance: false };
 

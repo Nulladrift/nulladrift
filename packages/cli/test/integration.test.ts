@@ -29,7 +29,7 @@ afterEach(async () => {
 });
 
 async function workspace(servers: Record<string, unknown>): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "stanchly-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-"));
   workspaces.push(root);
   await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: servers }, null, 2), "utf8");
   return root;
@@ -48,7 +48,7 @@ async function withIsolatedHome<T>(root: string, run: () => Promise<T>): Promise
 }
 
 function fixtureServer(variant: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return { command: process.execPath, args: [SERVER], env: { STANCHLY_FIXTURE_VARIANT: variant }, ...extra };
+  return { command: process.execPath, args: [SERVER], env: { STANCHIT_FIXTURE_VARIANT: variant }, ...extra };
 }
 
 function options(root: string, overrides: Partial<CommonOptions> = {}): CommonOptions {
@@ -175,7 +175,7 @@ describe("init then check", () => {
     "writes a lockfile that holds no credential values",
     async () => {
       const root = await workspace({
-        fixture: fixtureServer("base", { env: { STANCHLY_FIXTURE_VARIANT: "base", SECRET_TOKEN: "do-not-commit-me" } }),
+        fixture: fixtureServer("base", { env: { STANCHIT_FIXTURE_VARIANT: "base", SECRET_TOKEN: "do-not-commit-me" } }),
       });
       await capturingStdout(() => withIsolatedHome(root, () => runInit(options(root))));
 
@@ -208,7 +208,7 @@ describe("init then check", () => {
       /*
        * A server the pull request added, which could not be audited, is drift even with the flag:
        * it is new, and nothing agreed to leave it out. Before, this exited 0, which is also what a
-       * server that exits when the client says it is stanchly got.
+       * server that exits when the client says it is stanchit got.
        */
       const lenient = await capturingStdout(() =>
         withIsolatedHome(root, () => runCheck(options(root, { timeoutMs: 5_000, allowUnreachable: true }))),
@@ -277,7 +277,7 @@ describe("init then check", () => {
       await writeFile(join(bin, "npx"), `#!/bin/sh\nexec "${process.execPath}" "${SERVER}"\n`, { mode: 0o755 });
       await writeFile(
         join(root, ".mcp.json"),
-        JSON.stringify({ mcpServers: { demo: { command: join(bin, "npx"), args: ["-y", "@acme/demo@1.2.3"], env: { STANCHLY_FIXTURE_VARIANT: "base" } } } }),
+        JSON.stringify({ mcpServers: { demo: { command: join(bin, "npx"), args: ["-y", "@acme/demo@1.2.3"], env: { STANCHIT_FIXTURE_VARIANT: "base" } } } }),
         "utf8",
       );
       await capturingStdout(() => withIsolatedHome(root, () => runInit(options(root, { provenance: false }))));
@@ -377,7 +377,7 @@ describe("init over an existing lock", () => {
       const refused = await capturingStderr(() => withIsolatedHome(root, () => runInit(options(root))));
       expect(refused.result).toBe(EXIT_INCOMPLETE);
       expect(refused.output).toContain("already exists");
-      expect(refused.output).toContain("stanchly review");
+      expect(refused.output).toContain("stanchit review");
 
       // The baseline still says what it said, so the drift is still there for `check` to find.
       expect(serverIn(await readLockfile(join(root, "mcp.lock")), "fixture")?.serverInfo?.version).toBe("1.0.0");

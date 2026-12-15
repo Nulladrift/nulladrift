@@ -1,5 +1,5 @@
 /**
- * `stanchly policy export` and `stanchly policy check`.
+ * `stanchit policy export` and `stanchit policy check`.
  *
  * A failing `check` stops an unapproved server or plugin being merged, and nothing more: a
  * developer can still start it on their own machine. Claude Code, GitHub Copilot, Cursor and Codex
@@ -29,7 +29,7 @@ import {
   wrappedCommand,
   wrapperProblem,
   wrapPolicyInput,
-} from "@stanchly/core";
+} from "@stanchit/core";
 import { EXIT_CLEAN, EXIT_DRIFT, EXIT_INCOMPLETE, type ExitCode } from "../lib/exit";
 import { bold, dim, green, red, visibleControls, yellow } from "../lib/ui";
 import { own } from "../lib/own";
@@ -41,13 +41,13 @@ import { floatingRequest, launchedTransport, referenceOf } from "../lock/provena
 import type { Lockfile } from "../lock/types";
 import { isMcpServer } from "../lock/types";
 
-export const DEFAULT_POLICY_DIR = "stanchly-policy";
+export const DEFAULT_POLICY_DIR = "stanchit-policy";
 
 export interface PolicyOptions {
   action: string | undefined;
   projectRoot: string;
   lockPath: string;
-  /** `export`: where to write. Default `./stanchly-policy`. */
+  /** `export`: where to write. Default `./stanchit-policy`. */
   out?: string;
   /** Which client, or `all`. `check` needs one. */
   client?: string;
@@ -58,12 +58,12 @@ export interface PolicyOptions {
   json: boolean;
   /** `check`: compare with the control plane's approvals instead of the lock. */
   apiUrl?: string;
-  /** `check --api`: a read token; or STANCHLY_TOKEN. */
+  /** `check --api`: a read token; or STANCHIT_TOKEN. */
   token?: string;
   /** `check --api`: narrow to one project. */
   project?: string;
   timeoutMs?: number;
-  /** Allow each stdio server only when started through `stanchly run`. */
+  /** Allow each stdio server only when started through `stanchit run`. */
   wrap?: Wrapper;
 }
 
@@ -96,7 +96,7 @@ function floatingServers(lock: Lockfile, input: PolicyInput, projectRoot: string
   return notes;
 }
 
-const WRAPPED = (wrapper: Wrapper) => `## Started through stanchly run
+const WRAPPED = (wrapper: Wrapper) => `## Started through stanchit run
 
 These policies allow each stdio server only when it is started through the launch wrapper, so a
 developer's config has to start it that way too. For a server named \`memory\` that \`mcp.lock\`
@@ -132,7 +132,7 @@ const README = (digest: string, clients: PolicyClient[], wrapper?: Wrapper) => {
   const sections: Record<PolicyClient, string> = {
     "claude-code": `## Claude Code
 
-\`claude-code/managed-settings.d/50-stanchly.json\` is a drop-in: Claude Code merges it with the
+\`claude-code/managed-settings.d/50-stanchit.json\` is a drop-in: Claude Code merges it with the
 administrator's own \`managed-settings.json\`. Copy it into the \`managed-settings.d/\` directory beside
 that file:
 
@@ -207,17 +207,17 @@ Each file below makes a client refuse every MCP server that \`mcp.lock\` does no
 Claude Code's, Copilot's and Codex's also every plugin marketplace. ${
     wrapper?.enforce === true
       ? `The client enforces it, and
-\`stanchly run --enforce\` (below) refuses a stdio server that differs from the lock and withholds the
+\`stanchit run --enforce\` (below) refuses a stdio server that differs from the lock and withholds the
 tools it lists that the lock does not approve. A policy names servers by how they start or where
-they are reached, so for a remote server, which nothing filters, \`stanchly check\` in CI is what
+they are reached, so for a remote server, which nothing filters, \`stanchit check\` in CI is what
 catches a tool changed under the same name.`
       : `The client enforces it;
-Stanchly is not involved at runtime. A policy names servers by how they start or where they are
+Stanchit is not involved at runtime. A policy names servers by how they start or where they are
 reached. It cannot see a tool's definition, so a server that changes a tool under the same name
-still starts. \`stanchly check\` in CI is what catches that.`
+still starts. \`stanchit check\` in CI is what catches that.`
   }
 
-Check a deployed copy against the lock with \`stanchly policy check --client <client> --deployed <file>\`${wrapper ? ` --wrap --wrap-lock ${wrapper.lock}${wrapper.enforce === true ? " --enforce" : ""}` : ""}.
+Check a deployed copy against the lock with \`stanchit policy check --client <client> --deployed <file>\`${wrapper ? ` --wrap --wrap-lock ${wrapper.lock}${wrapper.enforce === true ? " --enforce" : ""}` : ""}.
 
 ${wrapper ? WRAPPED(wrapper) : ""}${clients.map((client) => sections[client]).join("\n")}`;
 };
@@ -238,7 +238,7 @@ class LinkRefused extends Error {}
  * Writes `target`, refusing a symbolic link at it or at any directory between `base` and it.
  *
  * The output folder sits in the checkout by default, and a pull request can commit any part of it
- * as a link: `stanchly-policy/cursor/dashboard-allowlist.txt` pointing at `.git/config` turned an
+ * as a link: `stanchit-policy/cursor/dashboard-allowlist.txt` pointing at `.git/config` turned an
  * export into a write of the lock's text there, run by the next `git status`. Directories are
  * checked with `lstat` and created one at a time; the file is written new, beside the target with
  * `wx`, then renamed over it, which replaces a link at the target rather than following it.
@@ -278,7 +278,7 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
   }
   const unwrapped = policyInputFromLock(lock);
   const input = options.wrap === undefined ? unwrapped : wrapPolicyInput(unwrapped, options.wrap);
-  // Read before wrapping: wrapped, every command starts with stanchly's own, which is not the server's.
+  // Read before wrapping: wrapped, every command starts with stanchit's own, which is not the server's.
   // Only for what the policy still allows: wrapping leaves out a plugin's stdio server, which is said once, as left out.
   const allowed = new Set(input.allow.map((entry) => entry.name));
   const floating = floatingServers(lock, unwrapped, options.projectRoot).filter((note) => allowed.has(note.subject));
@@ -361,7 +361,7 @@ async function runExport(options: PolicyOptions): Promise<ExitCode> {
   }
   if (refusedAtLaunch.length > 0) {
     process.stdout.write(`\n${yellow("Allowed, and refused at launch by run --enforce, since the lock agreed to leave them unaudited and pins nothing they list:")}\n`);
-    for (const name of refusedAtLaunch) process.stdout.write(`  ${bold(visibleControls(name))}: audit it with \`stanchly review\` where it can be reached, or export without --enforce\n`);
+    for (const name of refusedAtLaunch) process.stdout.write(`  ${bold(visibleControls(name))}: audit it with \`stanchit review\` where it can be reached, or export without --enforce\n`);
   }
   process.stdout.write(`\n${dim(`Where each file goes: ${relative(options.projectRoot, join(outDir, "README.md")) || join(outDir, "README.md")}`)}\n`);
   if (failing) process.stdout.write(`${red("--strict: some approved servers or plugins are not named exactly, or float.")}\n`);
@@ -462,7 +462,7 @@ async function runCheck(options: PolicyOptions): Promise<ExitCode> {
   const compare = (expected: string) => (client === "codex" ? compareCodex(expected, deployed, read) : comparePolicy(client, expected, readJson(deployed, read)));
   const drift = compare(expectedContent);
   if (wrap?.enforce === true && hasDrift(drift) && expectedPlain !== undefined && !hasDrift(compare(expectedPlain))) {
-    drift.problems.push("it starts the servers through stanchly run without --enforce, so nothing refuses a server that differs from the lock or withholds what it lists");
+    drift.problems.push("it starts the servers through stanchit run without --enforce, so nothing refuses a server that differs from the lock or withholds what it lists");
   }
   const differs = hasDrift(drift);
   if (options.json) {
@@ -488,8 +488,8 @@ async function fromControlPlane(client: PolicyClient, rawUrl: string, options: P
   const apiUrl = rawUrl.replace(/\/+$/, "");
   const refusal = refuseApiUrl(apiUrl);
   if (refusal) return { problem: refusal };
-  const token = options.token ?? process.env["STANCHLY_TOKEN"] ?? "";
-  if (!token) return { problem: "it needs a read token: --token <token> or STANCHLY_TOKEN." };
+  const token = options.token ?? process.env["STANCHIT_TOKEN"] ?? "";
+  if (!token) return { problem: "it needs a read token: --token <token> or STANCHIT_TOKEN." };
   if (/[\r\n\0]/.test(token)) return { problem: "the token contains a line break or a null, which cannot be sent as a header." };
   const query = new URLSearchParams({ client, ...(options.project === undefined ? {} : { project: options.project }) });
   let response: Response;
@@ -520,6 +520,6 @@ async function fromControlPlane(client: PolicyClient, rawUrl: string, options: P
 export async function runPolicy(options: PolicyOptions): Promise<ExitCode> {
   if (options.action === "export") return runExport(options);
   if (options.action === "check") return runCheck(options);
-  process.stderr.write(`${red(`usage: stanchly policy <export|check>${options.action === undefined ? "" : ` (got "${options.action}")`}`)}\n`);
+  process.stderr.write(`${red(`usage: stanchit policy <export|check>${options.action === undefined ? "" : ` (got "${options.action}")`}`)}\n`);
   return EXIT_INCOMPLETE;
 }

@@ -37,7 +37,7 @@ describe("--junit", () => {
 
   it("lists every server read as a test case, with the counts a CI view adds up", () => {
     expect(xml.match(/<testcase /g)).toHaveLength(6);
-    expect(xml).toContain('<testsuites name="stanchly" tests="6" failures="3" errors="2" skipped="0">');
+    expect(xml).toContain('<testsuites name="stanchit" tests="6" failures="3" errors="2" skipped="0">');
   });
 
   it("passes a server that matches the lock, and keeps notes beside the verdict", () => {

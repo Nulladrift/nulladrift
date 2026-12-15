@@ -40,7 +40,7 @@ const ENV = [
   "GITHUB_ACTIONS",
   "ACTIONS_ID_TOKEN_REQUEST_URL",
   "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
-  "STANCHLY_ID_TOKEN",
+  "STANCHIT_ID_TOKEN",
   "BUILDKITE",
   "CIRCLECI",
   "GITHUB_REPOSITORY",
@@ -79,7 +79,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), "stanchly-push-bounds-")));
+  base = await realpath(await mkdtemp(join(tmpdir(), "stanchit-push-bounds-")));
   root = join(base, "project");
   await mkdir(root);
   process.env["HOME"] = join(base, "home");
@@ -170,7 +170,7 @@ describe("what only labels a thing is cut to the control plane's limit", () => {
     "cuts a reason to 2,000 characters, saying how much was left out",
     async () => {
       // Every placeholder it cannot fill is named in the reason, which is kept to 2,048 characters and a count.
-      const args = Array.from({ length: 150 }, (_, index) => `\${STANCHLY_TEST_UNSET_${String(index).padStart(3, "0")}}`);
+      const args = Array.from({ length: 150 }, (_, index) => `\${STANCHIT_TEST_UNSET_${String(index).padStart(3, "0")}}`);
       await servers({ placeholders: { command: process.execPath, args } });
 
       const run = await captured(() => push());

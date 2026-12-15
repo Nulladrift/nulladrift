@@ -5,7 +5,7 @@
  * format; this is the parser that guards against a hand-edited or truncated file. They are kept
  * honest by a test that validates freshly generated locks against the published JSON Schema.
  */
-import { ADVISORY_FAIL_LEVELS, CAPABILITY_KINDS, isAdvisoryId, isIgnoreDate, redactArgs } from "@stanchly/core";
+import { ADVISORY_FAIL_LEVELS, CAPABILITY_KINDS, isAdvisoryId, isIgnoreDate, redactArgs } from "@stanchit/core";
 import { z } from "zod";
 import type { JsonValue } from "./types";
 import { LOCKFILE_VERSION, LOCKFILE_VERSION_WITH_PLUGIN_SERVERS, LOCKFILE_VERSION_WITH_PLUGINS, LOCKFILE_VERSION_WITH_SANDBOX } from "./types";

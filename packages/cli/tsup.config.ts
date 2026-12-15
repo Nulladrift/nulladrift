@@ -19,7 +19,7 @@ type Plugin = NonNullable<Options["esbuildPlugins"]>[number];
  * notice travel with the code.
  */
 export default defineConfig({
-  // One entry: the whole product is `npx stanchly`.
+  // One entry: the whole product is `npx stanchit`.
   entry: ["src/index.ts"],
   format: ["esm"],
   platform: "node",
@@ -34,7 +34,7 @@ export default defineConfig({
    * ES module does not have: esbuild's stand-in throws "Dynamic require is not supported" unless
    * a real one is in scope.
    */
-  banner: { js: 'import { createRequire as __stanchlyCreateRequire } from "node:module";\nconst require = __stanchlyCreateRequire(import.meta.url);' },
+  banner: { js: 'import { createRequire as __stanchitCreateRequire } from "node:module";\nconst require = __stanchitCreateRequire(import.meta.url);' },
   esbuildOptions(options) {
     options.metafile = true;
   },
@@ -86,7 +86,7 @@ function thirdPartyLicenses(): Plugin {
         writeFileSync(
           join(out, "THIRD-PARTY-LICENSES"),
           [
-            "stanchly bundles the packages below into dist/index.js. Each is under its own licence, given here",
+            "stanchit bundles the packages below into dist/index.js. Each is under its own licence, given here",
             "with its notice, as it was in the package the bundle was built from.",
             "",
             sections.join(`\n\n${"-".repeat(80)}\n\n`),

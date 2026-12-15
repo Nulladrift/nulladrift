@@ -41,7 +41,7 @@ const SEND_TIMEOUT_MS = 2_000;
 export const ID_ROTATION_MS = 30 * 24 * 60 * 60 * 1_000;
 
 export function configPath(): string {
-  return join(configHome(), "stanchly", "config.json");
+  return join(configHome(), "stanchit", "config.json");
 }
 
 export interface StoredConfig {
@@ -152,7 +152,7 @@ export async function send(payload: TelemetryPayload): Promise<boolean> {
   try {
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: { "content-type": "application/json", "user-agent": `stanchly/${VERSION}` },
+      headers: { "content-type": "application/json", "user-agent": `stanchit/${VERSION}` },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       // A redirect could take the report to plain http, or to a host nobody configured.

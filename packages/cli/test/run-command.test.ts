@@ -1,5 +1,5 @@
 /**
- * `stanchly run`: what it compares, and that it stays out of the server's way.
+ * `stanchit run`: what it compares, and that it stays out of the server's way.
  *
  * The comparison is tested in-process against locks built the way `init` builds them. The launch
  * itself is tested as a real process, because the property that matters -- the server gets the
@@ -22,7 +22,7 @@ const CLI = fileURLToPath(new URL("..", import.meta.url));
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "stanchly-run-"));
+  root = await mkdtemp(join(tmpdir(), "stanchit-run-"));
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
@@ -249,7 +249,7 @@ describe("the launch", () => {
     const { code, stdout, stderr } = await run.done;
     expect(stdout).toBe(message);
     expect(code).toBe(7);
-    expect(stderr).toMatch(/stanchly run: local matches mcp\.lock/);
+    expect(stderr).toMatch(/stanchit run: local matches mcp\.lock/);
     const logged = JSON.parse((await readFile(join(root, "run.log"), "utf8")).trim());
     expect(logged).toMatchObject({ server: "local", status: "approved", command: ["node", "server.mjs"] });
     // It records commands, so it is the person's alone.

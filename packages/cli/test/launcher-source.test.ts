@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 async function project(files: Record<string, string> = {}): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "stanchly-source-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-source-"));
   dirs.push(root);
   for (const [name, text] of Object.entries(files)) {
     await mkdir(join(root, name, ".."), { recursive: true });

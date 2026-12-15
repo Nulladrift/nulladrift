@@ -67,7 +67,7 @@ describe("the generated files", () => {
   const { files, notes } = generatePolicies(policyInputFromLock(approved()), POLICY_CLIENTS);
 
   it("writes a Claude Code drop-in that also stops user settings widening the list", () => {
-    expect(file(files, "claude-code/managed-settings.d/50-stanchly.json")).toBe(
+    expect(file(files, "claude-code/managed-settings.d/50-stanchit.json")).toBe(
       `{
   "allowManagedMcpServersOnly": true,
   "allowedMcpServers": [
@@ -110,7 +110,7 @@ describe("the generated files", () => {
 
   it("writes Codex requirements with every argument an exact rule, one line per inline table", () => {
     expect(file(files, "codex/requirements.toml")).toBe(
-      `# MCP servers and plugin marketplaces approved in Stanchly. Merge into requirements.toml; anything not listed here is disabled.
+      `# MCP servers and plugin marketplaces approved in Stanchit. Merge into requirements.toml; anything not listed here is disabled.
 
 [mcp_servers."filesystem".identity]
 command = { executable = "npx", args = [{ match = "exact", value = "-y" }, { match = "exact", value = "@modelcontextprotocol/server-filesystem@2026.1.14" }, { match = "exact", value = "./src" }] }
@@ -121,7 +121,7 @@ url = "https://mcp.example-payments.com/mcp"
 [marketplaces]
 restrict_to_allowed_sources = true
 
-[plugins."stanchly-refuses-unlisted-plugin-servers@stanchly"]
+[plugins."stanchit-refuses-unlisted-plugin-servers@stanchit"]
 mcp_servers = {}
 `,
     );
@@ -191,20 +191,20 @@ describe("servers a client's format cannot name exactly", () => {
   it("names two servers started the same way once", () => {
     const same = { type: "stdio" as const, command: "npx", args: ["-y", "pkg@1.0.0"] };
     const input = policyInputFromLock(lock({ a: server({ transport: same }), b: server({ transport: same }) }));
-    const settings = JSON.parse(file(generatePolicies(input, ["claude-code"]).files, "claude-code/managed-settings.d/50-stanchly.json")) as { allowedMcpServers: unknown[] };
+    const settings = JSON.parse(file(generatePolicies(input, ["claude-code"]).files, "claude-code/managed-settings.d/50-stanchit.json")) as { allowedMcpServers: unknown[] };
     expect(settings.allowedMcpServers).toHaveLength(1);
   });
 
   it("writes denied servers into the formats that have a denylist", () => {
     const input = policyInputFromLock(approved(), [{ name: "retired", transport: { type: "stdio", command: "npx", args: ["-y", "old-server@0.9.0"] } }]);
-    const settings = JSON.parse(file(generatePolicies(input, ["claude-code"]).files, "claude-code/managed-settings.d/50-stanchly.json")) as { deniedMcpServers: unknown[] };
+    const settings = JSON.parse(file(generatePolicies(input, ["claude-code"]).files, "claude-code/managed-settings.d/50-stanchit.json")) as { deniedMcpServers: unknown[] };
     expect(settings.deniedMcpServers).toEqual([{ serverCommand: ["npx", "-y", "old-server@0.9.0"] }]);
   });
 });
 
 describe("comparing a deployed policy with the approved state", () => {
   const expected = generatePolicies(policyInputFromLock(approved()), POLICY_CLIENTS).files;
-  const claude = file(expected, "claude-code/managed-settings.d/50-stanchly.json");
+  const claude = file(expected, "claude-code/managed-settings.d/50-stanchit.json");
 
   it("finds nothing when the deployed file is what export writes, even with other settings beside it", () => {
     const deployed = { ...(JSON.parse(claude) as object), model: "opus", permissions: { deny: ["Bash(rm:*)"] } };
@@ -237,7 +237,7 @@ describe("comparing a deployed policy with the approved state", () => {
 
   it("does not read an allowlist that is not a list as one that allows nothing", () => {
     const nothing = generatePolicies(policyInputFromLock(lock({})), POLICY_CLIENTS).files;
-    const claude = file(nothing, "claude-code/managed-settings.d/50-stanchly.json");
+    const claude = file(nothing, "claude-code/managed-settings.d/50-stanchit.json");
     const notList = { allowManagedMcpServersOnly: true, allowedMcpServers: "none", deniedMcpServers: {} };
     expect(comparePolicy("claude-code", claude, JSON.stringify(notList)).problems).toEqual([
       expect.stringMatching(/`allowedMcpServers` is not a list/),
@@ -337,7 +337,7 @@ describe("policy input from a list, as the control plane builds it", () => {
     const toml = file(files, "codex/requirements.toml");
     expect(toml.match(/\[mcp_servers\."github"\.identity\]/g)).toHaveLength(1);
     expect(notes).toEqual([{ subject: "github", kind: "server", client: "codex", reason: expect.stringMatching(/one per name/) }]);
-    const settings = JSON.parse(file(files, "claude-code/managed-settings.d/50-stanchly.json")) as { allowedMcpServers: unknown[] };
+    const settings = JSON.parse(file(files, "claude-code/managed-settings.d/50-stanchit.json")) as { allowedMcpServers: unknown[] };
     expect(settings.allowedMcpServers).toHaveLength(2);
   });
 

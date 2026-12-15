@@ -130,8 +130,8 @@ describe("an npm plugin, end to end", () => {
 
   beforeAll(async () => {
     ({ origin, close } = await serve(routes));
-    for (const name of ["STANCHLY_TEST_LOCAL_SOURCES", "HOME"]) saved[name] = process.env[name];
-    process.env["STANCHLY_TEST_LOCAL_SOURCES"] = "1";
+    for (const name of ["STANCHIT_TEST_LOCAL_SOURCES", "HOME"]) saved[name] = process.env[name];
+    process.env["STANCHIT_TEST_LOCAL_SOURCES"] = "1";
   });
   afterAll(async () => {
     await close();
@@ -141,7 +141,7 @@ describe("an npm plugin, end to end", () => {
     }
   });
   beforeEach(async () => {
-    base = await realpath(await mkdtemp(join(tmpdir(), "stanchly-npm-tarballs-")));
+    base = await realpath(await mkdtemp(join(tmpdir(), "stanchit-npm-tarballs-")));
     root = join(base, "project");
     process.env["HOME"] = join(base, "home");
     await repository(root, { "README.md": "the project\n" });

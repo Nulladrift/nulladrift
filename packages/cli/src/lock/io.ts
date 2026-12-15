@@ -8,7 +8,7 @@
  * diff. Hashing is unaffected: digests are computed over RFC 8785 canonical form, which sorts
  * everything. See docs/lockfile.md §2.
  */
-import { reseal } from "@stanchly/core";
+import { reseal } from "@stanchit/core";
 import { randomUUID } from "node:crypto";
 import { lstat, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -264,7 +264,7 @@ export function parseLockfile(text: string, path: string, understands: readonly 
      * and 0.25 of version 5, a lock holding a server measured in a sandbox.
      */
     const listed = understands.length > 1 ? `${understands.slice(0, -1).join(", ")} and ${understands[understands.length - 1]}` : understands.join("");
-    throw new LockfileError(`${path} is lockfileVersion ${version}; this build understands ${listed}. Upgrade stanchly rather than letting it guess.`);
+    throw new LockfileError(`${path} is lockfileVersion ${version}; this build understands ${listed}. Upgrade stanchit rather than letting it guess.`);
   }
 
   const parsed = lockfileSchema.safeParse(raw);
@@ -299,7 +299,7 @@ export function parseLockfile(text: string, path: string, understands: readonly 
 export async function readLockfile(path: string, options: { projectRoot?: string } = {}): Promise<Lockfile> {
   const text = await readLockText(path, options.projectRoot);
   if (typeof text !== "string") {
-    if (text.problem === "does not exist") throw new LockfileError(`no lockfile at ${path}. Run \`stanchly init\` first.`);
+    if (text.problem === "does not exist") throw new LockfileError(`no lockfile at ${path}. Run \`stanchit init\` first.`);
     if (text.problem === LEAVES_PROJECT) throw new LockfileError(`${path} ${LEAVES_PROJECT}. Restore the lock from version control.`);
     throw new LockfileError(`could not read ${path}: it ${text.problem}`);
   }
@@ -312,7 +312,7 @@ export async function readLockfile(path: string, options: { projectRoot?: string
       throw new LockfileError(
         `${path}: the digest stored for ${JSON.stringify(name)}${stale === "server" ? "" : ` › ${stale}`} does not match what is written beside it. ` +
           `The lock was edited by hand or merged badly, so it is not a record of what was approved. Restore it from version control, ` +
-          `or pin again with \`stanchly init --force\` once you have checked the servers.`,
+          `or pin again with \`stanchit init --force\` once you have checked the servers.`,
       );
     }
     setOwnSubject(subjects, name, sealed);
@@ -471,15 +471,15 @@ export function minimumReader(subjects: Readonly<Record<string, unknown>>, unaud
 export function readerNotice(version: ReaderRelease): string {
   switch (version) {
     case "0.21.0":
-      return "This lock pins plugins and needs stanchly 0.21.0 or later. Raise the version your CI runs as well.";
+      return "This lock pins plugins and needs stanchit 0.21.0 or later. Raise the version your CI runs as well.";
     case "0.22.0":
-      return "This lock pins plugins that Devin's or Codex's files name, and needs stanchly 0.22.0 or later: 0.21.0 reads the lock but not those files, so its check reports them as removed. Raise the version your CI runs as well.";
+      return "This lock pins plugins that Devin's or Codex's files name, and needs stanchit 0.22.0 or later: 0.21.0 reads the lock but not those files, so its check reports them as removed. Raise the version your CI runs as well.";
     case "0.23.0":
-      return "This lock pins a Codex plugin kept in the repository's own marketplace, and needs stanchly 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins, so its check reports them as removed. Raise the version your CI runs as well.";
+      return "This lock pins a Codex plugin kept in the repository's own marketplace, and needs stanchit 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins, so its check reports them as removed. Raise the version your CI runs as well.";
     case "0.24.0":
-      return "This lock pins MCP servers that plugins bring, so it is lockfileVersion 4 and needs stanchly 0.24.0 or later: earlier releases refuse it and say to upgrade. Raise the version your CI runs as well.";
+      return "This lock pins MCP servers that plugins bring, so it is lockfileVersion 4 and needs stanchit 0.24.0 or later: earlier releases refuse it and say to upgrade. Raise the version your CI runs as well.";
     case "0.26.0":
-      return "This lock pins the tools of MCP servers whose code is in their plugin, measured in a sandbox, so it is lockfileVersion 5 and needs stanchly 0.26.0 or later: earlier releases refuse it and say to upgrade. Raise the version your CI runs as well.";
+      return "This lock pins the tools of MCP servers whose code is in their plugin, measured in a sandbox, so it is lockfileVersion 5 and needs stanchit 0.26.0 or later: earlier releases refuse it and say to upgrade. Raise the version your CI runs as well.";
   }
 }
 

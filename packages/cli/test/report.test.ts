@@ -43,7 +43,7 @@ describe("human output", () => {
     expect(text).toContain("needs creds");
     expect(text).toContain("may depend on who is asking");
     // The message has to say what to do about it, not just name the problem.
-    expect(text).toContain("stanchly login");
+    expect(text).toContain("stanchit login");
   });
 
   it("says nothing alarming when the lock matches", () => {
@@ -88,13 +88,13 @@ describe("sarif output", () => {
   });
 
   it("emits help links once a documentation URL is configured", async () => {
-    process.env["STANCHLY_DOCS_URL"] = "https://example.com/repo/";
+    process.env["STANCHIT_DOCS_URL"] = "https://example.com/repo/";
     try {
       const configured = JSON.parse(renderSarifReport(report)) as any;
       expect(configured.runs[0].tool.driver.informationUri).toBe("https://example.com/repo");
       expect(configured.runs[0].tool.driver.rules[0].helpUri).toContain("https://example.com/repo/blob/main/docs/lockfile.md#");
     } finally {
-      delete process.env["STANCHLY_DOCS_URL"];
+      delete process.env["STANCHIT_DOCS_URL"];
     }
   });
 

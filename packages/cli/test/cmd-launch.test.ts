@@ -109,7 +109,7 @@ describe("an audit of a server started through cmd /c", () => {
 
   /** Off Windows there is no cmd to start, so the server is not audited: what it runs is read before it starts, and that is what this looks at. */
   async function audit(args: string[]) {
-    const root = await mkdtemp(join(tmpdir(), "stanchly-cmd-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchit-cmd-"));
     dirs.push(root);
     await mkdir(join(root, "bin"));
     // A stand-in npx, named by its path so no PATH is involved.
@@ -141,7 +141,7 @@ describe("an audit of a server started through cmd /c", () => {
 
 describe("a file that runs in place of the launcher on Windows", () => {
   async function folder(files: string[]): Promise<string> {
-    const root = await mkdtemp(join(tmpdir(), "stanchly-shadow-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchit-shadow-"));
     dirs.push(root);
     for (const file of files) {
       await mkdir(join(root, file, ".."), { recursive: true });

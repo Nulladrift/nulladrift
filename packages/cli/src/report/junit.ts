@@ -91,7 +91,7 @@ export function renderJunitReport(report: AuditReport, lockFile = "mcp.lock"): s
   const failures = all.filter((entry) => entry.failure && !entry.error).length;
   const errors = all.filter((entry) => entry.error).length;
   const counts = `tests="${all.length}" failures="${failures}" errors="${errors}" skipped="0"`;
-  const suite = xmlText(`stanchly check: ${lockFile}`);
+  const suite = xmlText(`stanchit check: ${lockFile}`);
 
   const body = all.map((entry) => {
     const open = `    <testcase classname="${xmlText(lockFile)}" name="${xmlText(entry.name)}" file="${xmlText(lockFile)}"`;
@@ -105,7 +105,7 @@ export function renderJunitReport(report: AuditReport, lockFile = "mcp.lock"): s
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<testsuites name="stanchly" ${counts}>`,
+    `<testsuites name="stanchit" ${counts}>`,
     `  <testsuite name="${suite}" ${counts}>`,
     ...body,
     "  </testsuite>",

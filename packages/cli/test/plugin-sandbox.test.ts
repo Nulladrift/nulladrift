@@ -369,7 +369,7 @@ describe("cleaning up what a run left", () => {
 
 describe("the sandbox owner", () => {
   it("is made once, kept owner-only in the config folder, and read back after", async () => {
-    const folder = join(await mkdtemp(join(tmpdir(), "stanchly-owner-")), "stanchly");
+    const folder = join(await mkdtemp(join(tmpdir(), "stanchit-owner-")), "stanchit");
     try {
       const first = await sandboxOwner(folder);
       expect(first).toMatch(/^[0-9a-f-]{36}$/);

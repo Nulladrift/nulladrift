@@ -166,7 +166,7 @@ export class HostSandbox implements Sandbox {
 
   /** `why`: the sandbox is not available, and says this. */
   constructor(private readonly why?: string) {
-    this.base = mkdtempSync(join(tmpdir(), "stanchly-host-sandbox-"));
+    this.base = mkdtempSync(join(tmpdir(), "stanchit-host-sandbox-"));
     this.paths = { plugin: join(this.base, "plugin"), data: join(this.base, "data"), home: join(this.base, "home"), project: join(this.base, "project"), tmp: join(this.base, "tmp") };
     for (const folder of Object.values(this.paths)) mkdirSync(folder, { recursive: true });
   }

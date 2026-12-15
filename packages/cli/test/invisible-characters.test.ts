@@ -6,7 +6,7 @@
  * reached every output raw.
  */
 import { describe, expect, it } from "vitest";
-import { steeringSignals } from "@stanchly/core";
+import { steeringSignals } from "@stanchit/core";
 import { EXIT_DRIFT } from "../src/lib/exit";
 import { visibleControls } from "../src/lib/ui";
 import { renderCodeQualityReport } from "../src/report/code-quality";

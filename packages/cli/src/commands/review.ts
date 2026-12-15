@@ -1,12 +1,12 @@
 /**
- * `stanchly review` -- show what moved and accept it into the lock.
+ * `stanchit review` -- show what moved and accept it into the lock.
  *
  * Acceptance is per server, not per change. A server's entry carries one digest over its whole
  * surface, so accepting half of what a server now reports would write an entry that no server
  * ever served -- a lock that looks reviewed and matches nothing.
  */
 import { createInterface } from "node:readline/promises";
-import { steeringSignals, surfaceCapabilities, surfaceText } from "@stanchly/core";
+import { steeringSignals, surfaceCapabilities, surfaceText } from "@stanchit/core";
 import { agreeable, captureAll, compareWithLock, describeLaunch, LaunchesNotStarted, pluginSteering, type CaptureResult, unagreedFailures, unrecordedLaunch } from "../audit";
 import type { Change } from "../diff/types";
 import { newReaderNotice, readLockfile, writeLockfile, writtenReader } from "../lock/io";
@@ -269,7 +269,7 @@ export async function runReview(options: ReviewOptions): Promise<ExitCode> {
        */
       if (unread !== undefined && own(committed.subjects, serverName) !== undefined) {
         process.stdout.write(
-          `  ${yellow("not accepted: it could not be read, so there is nothing to pin in place of what was approved, and the pin is kept. Review it where it answers, or pin again with `stanchly init --force`.")}\n`,
+          `  ${yellow("not accepted: it could not be read, so there is nothing to pin in place of what was approved, and the pin is kept. Review it where it answers, or pin again with `stanchit init --force`.")}\n`,
         );
         declined += 1;
         continue;

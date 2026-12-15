@@ -14,7 +14,7 @@
  * the configured server would be (a run credential, an unresolved placeholder, a secret without an
  * issuer). The lock holds variable names, never a value.
  */
-import { profileKey, type LockedTransport, type LockPolicy } from "@stanchly/core";
+import { profileKey, type LockedTransport, type LockPolicy } from "@stanchit/core";
 import { lockTransport } from "../lock/build";
 import { anchorCwd } from "./discover";
 import { isRunCredential } from "./expand";

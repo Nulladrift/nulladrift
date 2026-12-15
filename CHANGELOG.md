@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes to `stanchly`. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+Notable changes to `stanchit`. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 Two things in this project are versioned contracts, and a breaking change to either is a major
@@ -12,17 +12,17 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Changed
 
-- **Renamed to Stanchly.** The CLI is published as `stanchly` and the engine as
-  `@stanchly/core`; the command is `stanchly` (`npx stanchly check`), the GitHub Action is
-  `Stanchly/stanchly`, and the site is stanchly.io. Everything the CLI reads or writes under the old
-  name has the new one: the variables (`STANCHLY_TOKEN`, `STANCHLY_API_URL`, `STANCHLY_ADVISORIES`
+- **Renamed to Stanchit.** The CLI is published as `stanchit` and the engine as
+  `@stanchit/core`; the command is `stanchit` (`npx stanchit check`), the GitHub Action is
+  `Stanchit/stanchit`, and the site is stanchit.com. Everything the CLI reads or writes under the old
+  name has the new one: the variables (`STANCHIT_TOKEN`, `STANCHIT_API_URL`, `STANCHIT_ADVISORIES`
   and the rest), the headers it sends a control plane, its user agent, the name it gives MCP
-  servers as a client, and `~/.config/stanchly` for stored credentials and the telemetry setting.
-  A lock records `generatedBy: "stanchly@…"`; one written before reads as it did, and is rewritten
+  servers as a client, and `~/.config/stanchit` for stored credentials and the telemetry setting.
+  A lock records `generatedBy: "stanchit@…"`; one written before reads as it did, and is rewritten
   with the new name by the next `init` or `review`. `policy export` names a Codex marketplace rule
   `st-<hash>`, so a `requirements.toml` exported before reads as different to `policy check` until
   it is exported again. The CI integrations take the new names (the CircleCI orb
-  `stanchly/stanchly`, the Bitbucket pipe `stanchly/stanchly-pipe`, the Azure task, the GitLab
+  `stanchit/stanchit`, the Bitbucket pipe `stanchit/stanchit-pipe`, the Azure task, the GitLab
   component and the Buildkite plugin).
 
 ## [0.30.0] - 2026-12-14
@@ -36,7 +36,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   each advisory's id, aliases, rating, summary and fixed release, with no link, which the control
   plane builds from the id. It lists them in the job log as `check` does. A control plane that does
   not answer is asked nothing more and sent nothing; one that answers with an error is not taken
-  for a yes. `--no-advisories` and `STANCHLY_ADVISORIES=off` turn it off for one run without
+  for a yes. `--no-advisories` and `STANCHIT_ADVISORIES=off` turn it off for one run without
   asking. A lookup that fails is sent as not checked and never changes the exit code, which stays
   the control plane's.
 - **Known advisories for the pinned release.** `check` and `review` look up each npm or PyPI
@@ -53,9 +53,9 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   local files have nothing to look up; each is listed as not looked up. `--json` carries it as
   `advisories`, SARIF as `server.artifact.advisory`, JUnit and GitLab Code Quality as findings,
   and the pull request comment as a table when it fails the check. `--no-advisories`,
-  `STANCHLY_ADVISORIES=off` or `policy.advisories.lookup: false` turns it off. OSV.dev is a new
+  `STANCHIT_ADVISORIES=off` or `policy.advisories.lookup: false` turns it off. OSV.dev is a new
   host the CLI reaches; the README's "What this is not" lists it. The schema in `schema/` accepts
-  `policy.advisories`, and `@stanchly/core` exports the model (`readOsvRecord`,
+  `policy.advisories`, and `@stanchit/core` exports the model (`readOsvRecord`,
   `judgeAdvisories` and the types) so the control plane can read records the same way.
 
 ### Fixed
@@ -93,9 +93,9 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 ### Changed
 
 - **A build token is minted for the control plane's own address.** `push` used to ask GitHub
-  Actions, Buildkite and CircleCI for a token with the audience `stanchly`, the same for every
+  Actions, Buildkite and CircleCI for a token with the audience `stanchit`, the same for every
   deployment. It now asks for the origin of the address it pushes to, which control plane 0.14.1 and
-  later expect by default; `STANCHLY_BUILD_AUDIENCE` still sets it on both sides. GitLab's
+  later expect by default; `STANCHIT_BUILD_AUDIENCE` still sets it on both sides. GitLab's
   `id_tokens` and Bitbucket's `oidc: audiences` name that address too, and the Bitbucket hint says so.
 
 ### Fixed
@@ -139,7 +139,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   `checkInstructions`, which commands `--json`, `--sarif`, `--api`, `--token` and `--project` apply
   to, `run --enforce` in `SECURITY.md` and `docs/policy-formats.md`, how `scan`, `policy export` and
   `run --enforce` treat an agreement, and the Docker suite that `CONTRIBUTING.md` said nothing
-  needed. `docs/comparison.md` says at the top that 0.27.0 changed one cell of stanchly's column,
+  needed. `docs/comparison.md` says at the top that 0.27.0 changed one cell of stanchit's column,
   runtime enforcement, and that the rest stays as measured at 0.26.0. The README is what npm shows,
   so the next release is the one that corrects it there.
 
@@ -154,7 +154,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   terminal nothing starts and the run exits 2, unless `--start-servers` is given, which starts them
   without asking and still lists them. `review` now checks for a terminal before it starts
   anything, not after. A launch the lock pins as it starts now starts as before.
-- **The published `stanchly` package declares no dependencies.** Its runtime dependencies are
+- **The published `stanchit` package declares no dependencies.** Its runtime dependencies are
   bundled into `dist/index.js` from the lockfile CI tested, so the Action, the CI integrations,
   `npx` and every package manager install the tree a release was built and tested with, rather than
   whatever the dependencies' ranges match on the day. Their licences ship in
@@ -242,7 +242,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   A control plane that predates the field drops it and treats the file as before. `check --json`
   carries the same `file: true` on each such entry in `unreachable`, and `push` now says such a
   config file "could not be read" rather than "could not be reached".
-- **`stanchly run --enforce`: refuse a local server that differs from `mcp.lock`, and withhold
+- **`stanchit run --enforce`: refuse a local server that differs from `mcp.lock`, and withhold
   what it lists that the lock does not approve.** Opt-in; without it `run` is unchanged, and still
   hands the server the client's own stdin and stdout. With it:
   - The comparison runs before the server starts, and anything it finds stops the launch: a changed
@@ -270,7 +270,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   server the lock agreed to leave unaudited, which `run --enforce` will refuse. `policy check --wrap
   --enforce` fails a deployed policy that starts a server without it; `policy check --wrap` accepts
   each server with or without it.
-- **`@stanchly/core` gains `checkListing` and `checkInstructions`**, which say item by item which
+- **`@stanchit/core` gains `checkListing` and `checkInstructions`**, which say item by item which
   tools, prompts, resources and templates of a listing the lock approves, and `enforcedAsPlain` for
   comparing a deployed policy that enforces.
 
@@ -289,8 +289,8 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 ### Fixed
 
 - **`docs/comparison.md` measures 0.26.0.** The nine changes were run again against
-  `stanchly@0.26.0` from npm and the CLI built at `v0.26.0`: each variant exits 1 with the finding
-  0.24.0 gave, and the unchanged server exits 0. Every row of stanchly's column was checked again
+  `stanchit@0.26.0` from npm and the CLI built at `v0.26.0`: each variant exits 1 with the finding
+  0.24.0 gave, and the unchanged server exits 0. Every row of stanchit's column was checked again
   against the source at the tag. The page now says what 0.26.0 adds to rows it covers: fifteen
   clients with Antigravity, the MCP servers a Codex skill's `agents/openai.yaml` asks for, and a
   plugin's own MCP server started by `init` and `review` in a Docker sandbox to pin its tools,
@@ -362,10 +362,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   the plugin holds) and Bun 1.4 on Debian slim (for `bun`). Nothing is installed, so a server that
   needs packages fetched, a command neither image has (`python`, `uvx`), an install-time setting
   (`${user_config.KEY}`) or an `envFile` is not measured, with the reason. Every container and
-  volume is labelled `stanchly.sandbox` and removed when the run ends, or by the next run if a
+  volume is labelled `stanchit.sandbox` and removed when the run ends, or by the next run if a
   killed one left it. The measured server is an `mcp-server` subject keyed under its plugin, with a
   new `sandbox.files`, the digest of the plugin's files it was read from; a lock holding one is
-  written as `lockfileVersion` 5, which 0.24 and 0.25 refuse with "Upgrade stanchly", and `init`
+  written as `lockfileVersion` 5, which 0.24 and 0.25 refuse with "Upgrade stanchit", and `init`
   and `review` say so the first time. `check` never starts plugin code: while the plugin's files
   are the ones the tools were read from, it compares nothing for them, and when they change it
   reports `plugin.code.changed` as before and holds the tools without comparing them. `review`
@@ -413,14 +413,14 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   applies to them. A lock that approved servers but no Codex plugin was exported with no plugin
   table, so a plugin the marketplace rules don't cover, a bundled one or one installed from the
   workspace, started every server it brings. Whenever no approved plugin has a table, the file now
-  gives one to a plugin that doesn't exist, `stanchly-refuses-unlisted-plugin-servers@stanchly`,
+  gives one to a plugin that doesn't exist, `stanchit-refuses-unlisted-plugin-servers@stanchit`,
   with an empty `mcp_servers`, which turns the filter on for every plugin. It also keeps the filter
   on when another requirements layer adds servers to the empty top-level list written when nothing
   is approved, since Codex merges its layers table by table. Read in Codex's source at
   `rust-v0.175.0`. `policy check --client codex` reports a file deployed without it ("no plugin
   lists `mcp_servers`"), so a Codex file exported by 0.25.0 or earlier with no Codex plugin approved
   needs exporting again. The control plane's download changes the same way once it takes this
-  version of `@stanchly/core`.
+  version of `@stanchit/core`.
 ## [0.25.0] - 2026-12-09
 
 ### Changed
@@ -480,7 +480,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   or policy that blocks only on high severity may now block a pull request it let through. A
   script in a skill's folder is code too, so the steering scan of a plugin's skills, and of the
   repository's own skill folders, no longer reads it as text for the model. The rule is
-  `pluginFileRole` in `@stanchly/core`, which the control plane shares and ranks with once it
+  `pluginFileRole` in `@stanchit/core`, which the control plane shares and ranks with once it
   takes this version; nothing in `mcp.lock` changes, since a file's kind is decided when two locks
   are compared.
 - **The README, `SECURITY.md` and the docs describe 0.24.0.** Sections added one release at a time
@@ -556,7 +556,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   to and is not audited, until it is agreed to in `unaudited` by how it is reached; it is reported on
   every run either way. A server a config defines is not held to this. A server that needs a sign-in or a token is
   handled as a configured one is: not audited (exit 2) unless agreed to in `unaudited`;
-  `stanchly login` and `logout` take its key, and a credential profile in `policy.credentials` is
+  `stanchit login` and `logout` take its key, and a credential profile in `policy.credentials` is
   named by its key and read only when the server is started. A Claude
   Code plugin's install-time settings, `${user_config.KEY}`, are filled from the environment
   variable a new `policy.pluginUserConfig` names for each (`{ "<plugin key>": { "KEY": "VAR" } }`,
@@ -641,9 +641,9 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   wrote keeps `generic` for such a server until it is pinned again. The JSON Schema in `schema/`
   lists the eight names.
 - **A lock that holds a server a plugin brings is written as `lockfileVersion: 4`**, and needs
-  stanchly 0.24.0 or later; `init` and `review` say so the first time. CLIs 0.21.0 to 0.23.0
+  stanchit 0.24.0 or later; `init` and `review` say so the first time. CLIs 0.21.0 to 0.23.0
   would take such a server for one a config defines and report it removed; they refuse version 4
-  with "Upgrade stanchly rather than letting it guess" instead. A lock without one is written as
+  with "Upgrade stanchit rather than letting it guess" instead. A lock without one is written as
   before, as version 2 or 3, byte for byte. In a project that enables a plugin whose servers can be
   started, the first `check` after upgrading reports each as `server.added`, not started (exit 2),
   until `review` pins it; one that needs a sign-in, a token or a setting CI does not hold stays not
@@ -766,7 +766,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   until acknowledged; one that does not exist is still skipped with a note. The lock format is
   unchanged: the pin is a `relative` origin with the plugin's folder, under the marketplace file
   0.22.0 already recorded. 0.22.0 parses such a lock but does not pin these plugins, so its `check`
-  reports them as `plugin.removed`; `init` and `review` say a lock that pins one needs stanchly
+  reports them as `plugin.removed`; `init` and `review` say a lock that pins one needs stanchit
   0.23.0 or later the first time they write it, so raise the version your CI runs as well.
 ## [0.22.0] - 2026-12-07
 
@@ -788,7 +788,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   `plugin:<name>@devin:<source>` and `plugin:<name>@codex:<marketplace>`, and the lock format is
   unchanged: CLI 0.21.0 parses these locks. It does not read Devin's or Codex's files, though, so its
   `check` reports their plugins as `plugin.removed` and fails; `init` and `review` say such a lock
-  needs stanchly 0.22.0 or later. A plugin uploaded to Devin, a ChatGPT-hosted Codex plugin, a
+  needs stanchit 0.22.0 or later. A plugin uploaded to Devin, a ChatGPT-hosted Codex plugin, a
   Devin entry with both `sha` and `ref`, a Devin plugin past eight levels, and one asked for at two
   commits leave the audit incomplete (exit 2) until acknowledged, as any plugin that cannot be
   pinned does. Change kinds rank Devin's root `hooks.json`, `AGENTS.md` and `rules/`, Codex's
@@ -885,7 +885,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   `unaudited`, written by `init --allow-unreachable` or by accepting it in `review`, acknowledge it,
   and a changed command is asked about again.
 - **A lock that pins a plugin is written as `lockfileVersion: 3`.** CLI 0.20.1 and the Action
-  pinned to it refuse it with "Upgrade stanchly rather than letting it guess", rather than passing
+  pinned to it refuse it with "Upgrade stanchit rather than letting it guess", rather than passing
   while ignoring the plugins, so raise the version CI runs when you pin one; `init` and `review` say
   so the first time. A lock without plugins stays at version 2, readable by every release that reads
   2. **In a repository that already enables plugins, the first `check` after upgrading fails** with
@@ -914,7 +914,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   option list such as `JAVA_TOOL_OPTIONS`, a PEM private key after its flag, and a key in a URL
   path behind a prefix (`https://mcp.firecrawl.dev/fc-.../v2/mcp`) or with base64 padding. A lock
   that holds one fails `check` with one low `server.transport.changed`, which never prints it.
-  **Rotate any such credential, which is in your Git history, and run `stanchly review` to take
+  **Rotate any such credential, which is in your Git history, and run `stanchit review` to take
   it out of the lock.**
 - **The command after a credential is compared again.** `API_KEY=x node server.js`,
   `API_KEY=x;curl a` and `-Dpassword=x -javaagent:agent.jar` were locked as `API_KEY=REDACTED` and
@@ -927,7 +927,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   line left the servers it names unaudited and `check` could pass. `args` is now split on line
   breaks as well as spaces; one line splits as before, and quotes are still not read.
 - **A server's processes no longer outlive the CLI, short of `setsid`.** Only the process
-  stanchly started was signalled, so behind a launcher that does not pass SIGTERM on
+  stanchit started was signalled, so behind a launcher that does not pass SIGTERM on
   (`bash -c "node server.js; ..."`) every `init` left two server processes running. Each stdio
   server now leads its own process group, and the group is ended when the audit is done with it,
   at exit, and on SIGINT, SIGTERM or SIGHUP (on Windows, the process tree). A process that calls
@@ -980,7 +980,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   without a code instead of using the stored refresh token, so once the access token expired,
   `init`, `check` and `push` failed with "Either provider.prepareTokenRequest() or
   authorizationCode is required", exit 2, and no hint to log in again. A refused refresh, or no
-  refresh token, now reports the server as needing credentials with the `stanchly login` hint;
+  refresh token, now reports the server as needing credentials with the `stanchit login` hint;
   nothing opens a browser or registers a client.
 - **A 2025 stdio server that ignores `server/discover` is no longer always unreachable.** The
   version probe had the server's whole deadline, and the fallback to the `initialize` handshake
@@ -995,7 +995,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Added
 
-- **`stanchly issue --report <file>`** keeps one issue open while a branch's servers drift, for
+- **`stanchit issue --report <file>`** keeps one issue open while a branch's servers drift, for
   a scheduled run. A server's package can be republished, or a remote server redeployed, on a day
   nobody opens a pull request, and the only sign was a scheduled job going red. `issue` opens the
   issue the first time, updates it and comments when the findings change, leaves it alone while
@@ -1024,12 +1024,12 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ### Added
 
-- **`stanchly comment --report <file>`** posts a `check --json` report on the pull request and
+- **`stanchit comment --report <file>`** posts a `check --json` report on the pull request and
   starts no server. Audit with no write token in the step, then post from a step that has one: a
   stdio server can read its parent process's environment, so the token never shares a process with
   the pull request's servers. The report is read strictly; anything `check --json` would not write
   is refused.
-- **CI integrations** in `integrations/`, each running `stanchly check` and putting the findings
+- **CI integrations** in `integrations/`, each running `stanchit check` and putting the findings
   where its CI shows results:
   - a GitLab CI/CD component;
   - a CircleCI orb;
@@ -1039,10 +1039,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
   Each installs the exact release it names outside the checkout, from registry.npmjs.org, with
   npm's user config replaced by an empty file and no install scripts, as the GitHub Action does;
-  the Bitbucket pipe installs it when its image is built. `npx stanchly` in the checkout would
+  the Bitbucket pipe installs it when its image is built. `npx stanchit` in the checkout would
   run a copy the pull request commits to `node_modules`, or fetch one from a registry its `.npmrc`
   names. The Azure task also keeps the secrets the agent hands it (`SECRET_*`, `ENDPOINT_AUTH_*`
-  and the rest) out of the environment of stanchly and every server it starts, and runs
+  and the rest) out of the environment of stanchit and every server it starts, and runs
   nothing through a shell. Each needs 0.19.0 or later. None is published on its platform
   yet; `integrations/README.md` says how each will be.
 
@@ -1051,16 +1051,16 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   one minted for the reading's sha256, as on GitHub Actions, so the provider signs the contents as
   well as the build. Bitbucket's step token is never sent unasked, because its default audience is
   the workspace, which other relying parties such as an AWS role trust: add this control plane's
-  audience in the step (`oidc: audiences:`) and hand it over in `STANCHLY_ID_TOKEN`. Each needs a
+  audience in the step (`oidc: audiences:`) and hand it over in `STANCHIT_ID_TOKEN`. Each needs a
   control plane that knows the provider: control plane 0.5.0, released the same day.
 
 - **`check --comment` on GitLab, Bitbucket and Azure Repos**, and from CircleCI, Buildkite and
   Jenkins on whichever host the pull request lives. One comment per pull request, updated in
   place, and only ever a comment this token wrote, as on GitHub.
-  - GitLab: `STANCHLY_GITLAB_TOKEN` (`CI_JOB_TOKEN` cannot write notes).
-  - Bitbucket: `STANCHLY_BITBUCKET_TOKEN`.
+  - GitLab: `STANCHIT_GITLAB_TOKEN` (`CI_JOB_TOKEN` cannot write notes).
+  - Bitbucket: `STANCHIT_BITBUCKET_TOKEN`.
   - Azure Repos: `SYSTEM_ACCESSTOKEN`.
-  - GitHub from another CI: `STANCHLY_GITHUB_TOKEN`.
+  - GitHub from another CI: `STANCHIT_GITHUB_TOKEN`.
 
   Tokens are read only from names a server config can never use, so a pull request cannot route
   one to a server of its choosing.
@@ -1085,17 +1085,17 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   only to gitlab.com or an address the job names; a token containing a line break is refused
   rather than quoted in an error.
 
-Fixes for [GHSA-x8fr-ph45-66gq](https://github.com/Stanchly/stanchly/security/advisories/GHSA-x8fr-ph45-66gq),
-in `stanchly` and `@stanchly/core` 0.16.0 to 0.18.0. **After upgrading, run
+Fixes for [GHSA-x8fr-ph45-66gq](https://github.com/Stanchit/stanchit/security/advisories/GHSA-x8fr-ph45-66gq),
+in `stanchit` and `@stanchit/core` 0.16.0 to 0.18.0. **After upgrading, run
 `policy export --wrap` again and redeploy the allowlists**: the wrapped command has changed, and
 clients compare every argument.
 
 - **`policy export` wrote through symbolic links in its output folder** (0.16.0). A checkout could
-  commit `stanchly-policy/cursor/dashboard-allowlist.txt` as a link to `.git/config`, and the
+  commit `stanchit-policy/cursor/dashboard-allowlist.txt` as a link to `.git/config`, and the
   export wrote the lock's text there, run by the next `git status`. A link at any file or folder
   it writes is now refused (exit 2), and each file is written new and renamed into place.
 - **The project could replace the launch wrapper, or what it started** (0.17.0). The default
-  wrapper is now `npx -y --prefix=/ stanchly@<version>`: plain npx ran a `node_modules/stanchly`
+  wrapper is now `npx -y --prefix=/ stanchit@<version>`: plain npx ran a `node_modules/stanchit`
   committed to the project, or fetched one from the registry its `.npmrc` names. `run` starts the
   server with the client's environment, without the `node_modules/.bin` npm puts first on PATH (a
   committed `python3` ran in the real one's place while the command matched) and without npm's
@@ -1151,7 +1151,7 @@ clients compare every argument.
 
 ### Added
 
-- **`stanchly run --server <name> -- <command...>`, an observe-only launch wrapper.** A client
+- **`stanchit run --server <name> -- <command...>`, an observe-only launch wrapper.** A client
   starts it in place of a stdio server. It starts the server at once with the client's own stdin
   and stdout, so no protocol byte passes through it and the server starts no later. While the
   server runs, it compares, from the machine it runs on:
@@ -1165,17 +1165,17 @@ clients compare every argument.
   What differs goes to stderr, which clients keep in their MCP logs, and with `--log <file>` to a
   JSON line. It never refuses a server. It passes signals on and exits with the server's code.
 - **`policy export --wrap --wrap-lock <path>`** allows each stdio server only when started through
-  `stanchly run`, so a client refuses the bare command and the wrapper cannot be left out of a
-  config. `--wrapper` says how stanchly is started (default `npx -y stanchly@<version>`). A
+  `stanchit run`, so a client refuses the bare command and the wrapper cannot be left out of a
+  config. `--wrapper` says how stanchit is started (default `npx -y stanchit@<version>`). A
   denied server is refused bare and wrapped. `policy check --wrap` compares a deployed wrapped
   policy; it cannot be combined with `--api` yet.
-- **Check an agent's live MCP tools against `mcp.lock`, inside the agent.** `@stanchly/core`
+- **Check an agent's live MCP tools against `mcp.lock`, inside the agent.** `@stanchit/core`
   gains `checkTools(lock, server, listing)`, which compares a server's tool listing with the lock
   using the same builder and diff engine as `check`, so a change has the same kind, severity and
   wording. Two observe-only adapters build on it:
-  - Vercel AI SDK: `observeTools` from `@stanchly/core/adapters/ai-sdk`, between
+  - Vercel AI SDK: `observeTools` from `@stanchit/core/adapters/ai-sdk`, between
     `client.listTools()` and `client.toolsFromDefinitions()`;
-  - OpenAI Agents SDK: `lockToolFilter` from `@stanchly/core/adapters/openai-agents`, as an MCP
+  - OpenAI Agents SDK: `lockToolFilter` from `@stanchit/core/adapters/openai-agents`, as an MCP
     server's `toolFilter`.
 
   Both hand every tool through and report drift to a callback, or as a `console.warn` line per
@@ -1184,14 +1184,14 @@ clients compare every argument.
 ### Changed
 
 - The builder that turns a listed tool, resource, template or prompt into its lock entry moved
-  from the CLI into `@stanchly/core` (`lock/members`). Digests are unchanged.
+  from the CLI into `@stanchit/core` (`lock/members`). Digests are unchanged.
 ## [0.16.0] - 2026-11-30
 
 ### Added
 
-- **`stanchly policy export` writes the servers `mcp.lock` approves as each MCP client's own
+- **`stanchit policy export` writes the servers `mcp.lock` approves as each MCP client's own
   allowlist,** so the clients refuse anything unapproved on developers' machines, with nothing of
-  Stanchly in the request path. It covers:
+  Stanchit in the request path. It covers:
   - Claude Code: a `managed-settings.d/` drop-in with `allowManagedMcpServersOnly`;
   - GitHub Copilot and VS Code: `copilot/managed-settings.json`;
   - Cursor Enterprise: a dashboard list and `permissions.json`;
@@ -1201,12 +1201,12 @@ clients compare every argument.
   whose command holds a redacted credential or a variable is left out with the reason, and a
   version left to the registry is reported. `--strict` fails on either. Each format, and what its
   vendor does not document, is recorded in `docs/policy-formats.md`.
-- **`stanchly policy check --client <client> --deployed <file>`** compares a deployed policy
+- **`stanchit policy check --client <client> --deployed <file>`** compares a deployed policy
   with what the lock approves. It fails when the policy allows an unapproved server, misses an
   approved one, or lets user settings widen it. It reads the JSON formats (Claude Code, Copilot,
   Cursor's `permissions.json`); Codex's TOML is not compared yet. With `--api <url>` and a `read`
   token, it compares against the control plane's approvals instead of the lock.
-- **`stanchly scan`** reads every MCP config on the machine, user files included, and reports
+- **`stanchit scan`** reads every MCP config on the machine, user files included, and reports
   each server as approved, unapproved, differs (an approved name starting something else) or
   unreadable. This covers servers added to user configs by an installed package, which no
   project's CI reads. Nothing is started, and literal credentials are left out of the output. It
@@ -1215,7 +1215,7 @@ clients compare every argument.
 ## [0.15.0] - 2026-11-30
 
 Fixes from a security review of the CLI, the engine and the GitHub Action. Upgrading can make
-`check` report a few low changes once, each explained below; accept them with `stanchly review`.
+`check` report a few low changes once, each explained below; accept them with `stanchit review`.
 
 ### Security
 
@@ -1235,7 +1235,7 @@ Fixes from a security review of the CLI, the engine and the GitHub Action. Upgra
 - **A lock with a duplicate key, or a digest that does not match its content, is refused** (exit
   2). It used to be resealed, so a hidden second `description` passed review.
 - **The GitHub Action no longer lets the repository it audits choose the auditor.** It ran
-  `npx stanchly@<version>` in the checkout, where a committed `node_modules/stanchly` or a
+  `npx stanchit@<version>` in the checkout, where a committed `node_modules/stanchit` or a
   registry in `.npmrc` decided what ran. It now installs into a fresh directory under
   `RUNNER_TEMP` from registry.npmjs.org, ignoring project and user npm config, checks the
   installed name and version, and runs it in `working-directory`.
@@ -1277,7 +1277,7 @@ Fixes from a security review of the CLI, the engine and the GitHub Action. Upgra
 
 - **Lockfile addition:** an optional `launch` per stdio server, outside the digest like
   `provenance`. A lock written before this release prints a notice naming the servers until
-  `stanchly review` records it; after that, any difference is a change.
+  `stanchit review` records it; after that, any difference is a change.
 - **Prompt argument titles are pinned.** A prompt whose arguments have titles reports one
   `prompt.changed` after upgrading.
 - **SARIF fingerprints include what changed and no longer collide on `/`.** Existing code-scanning
@@ -1316,20 +1316,20 @@ Fixes from a security review of the CLI, the engine and the GitHub Action. Upgra
 
 ### Fixed
 
-- **The README and the action suggested `args: --sarif stanchly.sarif`, which wrote no file.**
-  `--sarif` takes no value: the report went to the job log and `stanchly.sarif` was ignored.
-  From the action, use the `sarif` input; on the command line, `check --sarif > stanchly.sarif`.
+- **The README and the action suggested `args: --sarif stanchit.sarif`, which wrote no file.**
+  `--sarif` takes no value: the report went to the job log and `stanchit.sarif` was ignored.
+  From the action, use the `sarif` input; on the command line, `check --sarif > stanchit.sarif`.
 ## [0.13.0] - 2026-11-27
 
 ### Added
 
-- **A GitHub Action.** `uses: Stanchly/stanchly@v0.13.0` runs `check`, or `push` with a
-  token and the control plane's address, at the stanchly release the action came with. It
+- **A GitHub Action.** `uses: Stanchit/stanchit@v0.13.0` runs `check`, or `push` with a
+  token and the control plane's address, at the stanchit release the action came with. It
   uses the runner's Node when that is 22 or later and sets up 22 otherwise, so a job that already
   chose a newer Node keeps it. Every input reaches the CLI through the environment rather than
   being written into the script, and `command` and `version` are checked before anything runs.
   The README has the workflow to copy.
-- **A badge**, "MCP pinned by stanchly", for a repository's README. It says the repository pins
+- **A badge**, "MCP pinned by stanchit", for a repository's README. It says the repository pins
   its servers; it is not a status badge.
 ## [0.12.0] - 2026-11-23
 
@@ -1440,7 +1440,7 @@ Fixes from a security review of the CLI, the engine and the GitHub Action. Upgra
 - **A server that could not be audited, or was removed, is not listed as "changed without shipping
   a new version".**
 - **Server names from the config are escaped in every note**, including `login` and `logout`.
-- **A configured `User-Agent` is sent as written**, not joined to stanchly's.
+- **A configured `User-Agent` is sent as written**, not joined to stanchit's.
 - **A tool's title change is reported when something else about the tool changed too.** The title,
   icons, `_meta` and how a tool may be run were reported only when nothing else about the tool had
   moved, so a title changed together with a description showed the description alone, and
@@ -1574,7 +1574,7 @@ should have failed on, which `SECURITY.md` ranks as the worst class of bug here.
 - **A token file or folder with wide permissions was never tightened,** and a symlink at its path
   was followed. Both are tightened on every write, the file is replaced rather than written
   through, and a symlinked folder is refused.
-- **Smaller ones:** an empty `STANCHLY_BUILD_AUDIENCE` asked GitHub for a token with an empty
+- **Smaller ones:** an empty `STANCHIT_BUILD_AUDIENCE` asked GitHub for a token with an empty
   audience; `push --token` now says the token is visible to other processes; a crawl container
   is killed after a fixed time even if the client that started it is gone, and the names for the
   Docker host and cloud metadata service point back at the container; `tool.execution` and the
@@ -1594,8 +1594,8 @@ should have failed on, which `SECURITY.md` ranks as the worst class of bug here.
 ### Added
 
 - The README lists every environment variable the collector reads: the ones you set
-  (`STANCHLY_API_URL`, `STANCHLY_TOKEN`, `STANCHLY_ID_TOKEN`, `STANCHLY_BUILD_AUDIENCE`,
-  `GITHUB_TOKEN` for `check --comment`, `STANCHLY_PYPI_URL` and the rest), what each does and
+  (`STANCHIT_API_URL`, `STANCHIT_TOKEN`, `STANCHIT_ID_TOKEN`, `STANCHIT_BUILD_AUDIENCE`,
+  `GITHUB_TOKEN` for `check --comment`, `STANCHIT_PYPI_URL` and the rest), what each does and
   its default, and the ones a CI provider sets that `push` and `--comment` read.
 ## [0.7.1] - 2026-11-09
 
@@ -1617,10 +1617,10 @@ should have failed on, which `SECURITY.md` ranks as the worst class of bug here.
   holding it for its few minutes, with the collector token, could send other contents as that
   build. `push` now also asks GitHub for a token minted for the sha256 of the exact bytes it
   sends, and names the control plane it is sending to in that token's audience, so the token is
-  good for one reading at one control plane. It arrives as `stanchly-reading-token`, beside the
+  good for one reading at one control plane. It arrives as `stanchit-reading-token`, beside the
   build token, which is still sent for control planes from before this. The output says
   `contents signed` when the control plane accepted it. GitLab, and any token passed in
-  `STANCHLY_ID_TOKEN`, is minted before the job runs, for an audience fixed in the pipeline
+  `STANCHIT_ID_TOKEN`, is minted before the job runs, for an audience fixed in the pipeline
   file, so those readings still prove only their build.
 ## [0.6.2] - 2026-11-09
 
@@ -1662,7 +1662,7 @@ should have failed on, which `SECURITY.md` ranks as the worst class of bug here.
   longer prints a server address's query string.
 - **A pull request's config could hand a server the job's own credentials.** `${VAR}` was filled
   from the whole environment, so a URL, header, argument or `env` entry naming
-  `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, `CI_JOB_TOKEN`, `STANCHLY_TOKEN` or another credential the CI
+  `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, `CI_JOB_TOKEN`, `STANCHIT_TOKEN` or another credential the CI
   provider puts in every job sent it to whatever the config pointed at. Those are now refused, in
   every placeholder form, and the server is reported as an audit that could not complete. A
   secret a workflow sets on purpose (`${GITHUB_TOKEN}`, `${API_KEY}`) is still filled: `check`
@@ -1717,10 +1717,10 @@ should have failed on, which `SECURITY.md` ranks as the worst class of bug here.
 ### Fixed
 
 - **The README said what the licence covers, but not what it leaves out: the name and the mark.**
-  MIT grants rights to the code, not to "Stanchly" or the pin, and nothing said so, so a fork
-  could have called itself Stanchly in good faith. It now says what is welcome (saying a fork is
-  based on Stanchly, writing about it) and what is not (naming a fork, package or hosted service
-  "Stanchly"), and points at stanchly.io/brand.
+  MIT grants rights to the code, not to "Stanchit" or the pin, and nothing said so, so a fork
+  could have called itself Stanchit in good faith. It now says what is welcome (saying a fork is
+  based on Stanchit, writing about it) and what is not (naming a fork, package or hosted service
+  "Stanchit"), and points at stanchit.com/brand.
 
 - **`CONTRIBUTING.md` did not say on what terms a contribution comes in.** It now asks for each
   commit to be signed off under the Developer Certificate of Origin (`git commit -s`), and says it
@@ -1760,7 +1760,7 @@ should have failed on, which `SECURITY.md` ranks as the worst class of bug here.
   control plane could only take the request's word for them -- so the collector token alone let
   whoever held it report any branch as clean. `push` now sends the CI provider's signed identity
   token alongside it: fetched from GitHub Actions automatically when the job has
-  `permissions: id-token: write`, or taken from `STANCHLY_ID_TOKEN` for GitLab's `id_tokens:`
+  `permissions: id-token: write`, or taken from `STANCHIT_ID_TOKEN` for GitLab's `id_tokens:`
   and any other provider. The output says whether the control plane trusted it, and when a job
   could have sent one and did not, says the one line to add. Never a reason to fail: no token is
   an unverified reading, which is what every reading was before.
@@ -1768,7 +1768,7 @@ should have failed on, which `SECURITY.md` ranks as the worst class of bug here.
 
 ### Fixed
 
-- **The README links to stanchly.io, a domain the project holds, instead of a domain
+- **The README links to stanchit.com, a domain the project holds, instead of a domain
   nobody had registered.** The npm package page shows this README, so every visitor was
   one click from an address anyone could have bought and filled with a sign-in page of their
   own.
@@ -2166,7 +2166,7 @@ Everything here was found by running 0.1.0 against real third-party servers rath
   anything. It now writes no file and says what to do instead.
 
 - **A 403 is no longer reported as a missing credential.** `check` collapsed 401 and 403 into one
-  outcome and printed the same remediation for both: *run `stanchly login`*. After a 403 that is
+  outcome and printed the same remediation for both: *run `stanchit login`*. After a 403 that is
   a loop, because the credential was accepted and the identity is still not permitted. Found
   against Sentry's hosted server, where the configured URL named an organization the account did
   not belong to; re-authorizing four times could not have fixed it.
@@ -2181,9 +2181,9 @@ Everything here was found by running 0.1.0 against real third-party servers rath
   identity; match both if you want every authorization outcome.
 
 The entries that used to sit here described the control plane, the dashboard and
-`@stanchly/shared-types`. None of those are in this repository: it holds the collector and the
+`@stanchit/shared-types`. None of those are in this repository: it holds the collector and the
 engine, and the rest moved to the application repository with its own changelog. The change
-taxonomy they shared now lives in `@stanchly/core`, where the engine that emits it is.
+taxonomy they shared now lives in `@stanchit/core`, where the engine that emits it is.
 
 ## [0.1.0] - unreleased
 

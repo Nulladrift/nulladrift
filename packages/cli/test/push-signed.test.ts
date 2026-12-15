@@ -42,7 +42,7 @@ beforeAll(async () => {
         return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ value: `minted-for:${url.searchParams.get("audience")}` }));
       }
       received.push({ body, headers: request.headers });
-      const reading = request.headers["stanchly-reading-token"];
+      const reading = request.headers["stanchit-reading-token"];
       response.writeHead(201, { "content-type": "application/json" }).end(
         JSON.stringify({
           readingId: "0123456789abcdef",
@@ -69,7 +69,7 @@ afterEach(async () => {
 
 /** A project with one real stdio server, and GitHub Actions' environment, for the length of `run`. */
 async function inActions<T>(env: Record<string, string | undefined>, run: (root: string) => Promise<T>): Promise<T> {
-  const root = await mkdtemp(join(tmpdir(), "stanchly-push-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-push-"));
   dirs.push(root);
   await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { wire: { command: process.execPath, args: [SERVER] } } }), "utf8");
 
@@ -95,8 +95,8 @@ const ACTIONS = () => ({
   GITHUB_ACTIONS: "true",
   ACTIONS_ID_TOKEN_REQUEST_URL: `${origin}/token?api-version=2.0`,
   ACTIONS_ID_TOKEN_REQUEST_TOKEN: "runner-request-token",
-  STANCHLY_ID_TOKEN: undefined,
-  STANCHLY_BUILD_AUDIENCE: undefined,
+  STANCHIT_ID_TOKEN: undefined,
+  STANCHIT_BUILD_AUDIENCE: undefined,
 });
 
 const pushOptions = (root: string) => ({
@@ -133,25 +133,25 @@ describe("push on GitHub Actions", () => {
 
     const [request] = received;
     const digest = createHash("sha256").update(request!.body).digest("hex");
-    expect(request!.headers["stanchly-reading-token"]).toBe(`minted-for:${origin}#sha256:${digest}`);
+    expect(request!.headers["stanchit-reading-token"]).toBe(`minted-for:${origin}#sha256:${digest}`);
     // The build token, for the control plane pushed to: the audience it expects since 0.14.1.
-    expect(request!.headers["stanchly-build-token"]).toBe(`minted-for:${origin}`);
+    expect(request!.headers["stanchit-build-token"]).toBe(`minted-for:${origin}`);
     expect(JSON.parse(request!.body)).toMatchObject({ project: "web", servers: [{ name: "wire" }] });
   });
 
   it("names a configured audience instead of the origin, for both tokens", async () => {
-    await inActions({ ...ACTIONS(), STANCHLY_BUILD_AUDIENCE: "stanchly-acme" }, push);
+    await inActions({ ...ACTIONS(), STANCHIT_BUILD_AUDIENCE: "stanchit-acme" }, push);
     const [request] = received;
     const digest = createHash("sha256").update(request!.body).digest("hex");
-    expect(request!.headers["stanchly-reading-token"]).toBe(`minted-for:stanchly-acme#sha256:${digest}`);
-    expect(request!.headers["stanchly-build-token"]).toBe("minted-for:stanchly-acme");
+    expect(request!.headers["stanchit-reading-token"]).toBe(`minted-for:stanchit-acme#sha256:${digest}`);
+    expect(request!.headers["stanchit-build-token"]).toBe("minted-for:stanchit-acme");
   });
 
   it("sends only the token it was given outside GitHub Actions", async () => {
-    await inActions({ GITHUB_ACTIONS: undefined, ACTIONS_ID_TOKEN_REQUEST_URL: undefined, ACTIONS_ID_TOKEN_REQUEST_TOKEN: undefined, STANCHLY_ID_TOKEN: "from-gitlab" }, push);
+    await inActions({ GITHUB_ACTIONS: undefined, ACTIONS_ID_TOKEN_REQUEST_URL: undefined, ACTIONS_ID_TOKEN_REQUEST_TOKEN: undefined, STANCHIT_ID_TOKEN: "from-gitlab" }, push);
     const [request] = received;
-    expect(request!.headers["stanchly-build-token"]).toBe("from-gitlab");
-    expect(request!.headers["stanchly-reading-token"]).toBeUndefined();
+    expect(request!.headers["stanchit-build-token"]).toBe("from-gitlab");
+    expect(request!.headers["stanchit-reading-token"]).toBeUndefined();
   });
 });
 
@@ -185,16 +185,16 @@ describe("a token with a line break in it", () => {
 
   it("leaves out an identity token it cannot send, and still pushes", async () => {
     const { result, text } = await stderrOf(() =>
-      inActions({ GITHUB_ACTIONS: undefined, ACTIONS_ID_TOKEN_REQUEST_URL: undefined, ACTIONS_ID_TOKEN_REQUEST_TOKEN: undefined, STANCHLY_ID_TOKEN: "id-SECRET\nx" }, push),
+      inActions({ GITHUB_ACTIONS: undefined, ACTIONS_ID_TOKEN_REQUEST_URL: undefined, ACTIONS_ID_TOKEN_REQUEST_TOKEN: undefined, STANCHIT_ID_TOKEN: "id-SECRET\nx" }, push),
     );
     expect(result).toBe(EXIT_CLEAN);
-    expect(text).toContain("STANCHLY_ID_TOKEN");
+    expect(text).toContain("STANCHIT_ID_TOKEN");
     expect(text).not.toContain("id-SECRET");
-    expect(received[0]!.headers["stanchly-build-token"]).toBeUndefined();
+    expect(received[0]!.headers["stanchit-build-token"]).toBeUndefined();
   });
 
   it("says that --token is visible to other processes", async () => {
     const { text } = await stderrOf(() => inActions({ GITHUB_ACTIONS: undefined }, push));
-    expect(text).toContain("prefer STANCHLY_TOKEN");
+    expect(text).toContain("prefer STANCHIT_TOKEN");
   });
 });

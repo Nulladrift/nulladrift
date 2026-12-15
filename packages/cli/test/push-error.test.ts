@@ -90,15 +90,15 @@ describe("every other refusal", () => {
  */
 describe("the control plane's address", () => {
   it("is https, or http only on this machine", () => {
-    expect(refuseApiUrl("https://api.stanchly.io")).toBeUndefined();
+    expect(refuseApiUrl("https://api.stanchit.com")).toBeUndefined();
     expect(refuseApiUrl("http://localhost:8787")).toBeUndefined();
     expect(refuseApiUrl("http://127.0.0.1:8787")).toBeUndefined();
-    expect(refuseApiUrl("http://api.stanchly.io")).toMatch(/https/);
-    expect(refuseApiUrl("ftp://api.stanchly.io")).toMatch(/https/);
+    expect(refuseApiUrl("http://api.stanchit.com")).toMatch(/https/);
+    expect(refuseApiUrl("ftp://api.stanchit.com")).toMatch(/https/);
   });
 
   it("refuses credentials in the address without repeating them", () => {
-    const refusal = refuseApiUrl("https://user:s3cret@api.stanchly.io");
+    const refusal = refuseApiUrl("https://user:s3cret@api.stanchit.com");
     expect(refusal).toMatch(/credentials/);
     expect(refusal).not.toContain("s3cret");
   });

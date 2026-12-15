@@ -1,14 +1,14 @@
-# Stanchly
+# Stanchit
 
 Change control for MCP servers. Pin what they declare, fail CI when it changes, and review each
 change before it is accepted.
 
 `package-lock.json`, but for the capability surface your agents are exposed to.
 
-`stanchly init` connects to every MCP server in your project's configs and writes what each one
+`stanchit init` connects to every MCP server in your project's configs and writes what each one
 declares to `mcp.lock`: its tools, their descriptions and input schemas, their annotations, the
 `instructions` your client puts in the system prompt and, for a stdio server, the package or file
-it runs, by content hash. You commit that file. `stanchly check` in CI reads every server again
+it runs, by content hash. You commit that file. `stanchit check` in CI reads every server again
 and fails the build when anything differs, so a rewritten tool description, schema drift or a
 silent package release becomes a pull request somebody reviews.
 
@@ -30,14 +30,14 @@ way, unless `mcp.lock`'s policy asks for the build to fail on them.
 
 | Command | What it does |
 | --- | --- |
-| `stanchly init` | Find the servers, read what they declare, write `mcp.lock`. |
-| `stanchly check` | Read them again and compare with the lock: exit 0 clean, 1 drift, 2 could not audit. |
-| `stanchly review` | Show each change and accept it into the lock, one at a time. |
-| `stanchly login <server>` | Authorize, once, a server that refuses anonymous clients. |
-| `stanchly push` | Send the reading to a control plane, which decides the verdict and keeps the record. |
+| `stanchit init` | Find the servers, read what they declare, write `mcp.lock`. |
+| `stanchit check` | Read them again and compare with the lock: exit 0 clean, 1 drift, 2 could not audit. |
+| `stanchit review` | Show each change and accept it into the lock, one at a time. |
+| `stanchit login <server>` | Authorize, once, a server that refuses anonymous clients. |
+| `stanchit push` | Send the reading to a control plane, which decides the verdict and keeps the record. |
 
 **It runs in CI, not in the request path.** An MCP proxy or gateway sits between the agent and
-its servers on every call and decides at runtime. Stanchly reads each server when a build runs
+its servers on every call and decides at runtime. Stanchit reads each server when a build runs
 and turns any change into a diff that a person approves before it merges. Nothing is added to the
 path your agents take, so there is nothing to keep available, and the two can be used together.
 The one exception is opt-in and local: [`run --enforce`](#refuse-a-server-and-withhold-what-it-changed)
@@ -58,7 +58,7 @@ exfiltrating password resets and invoices without a prompt, a diff, or a release
 **Be clear about what a capability audit would and would not have caught here.** The
 backdoor lived in the server's *implementation*. The `sendEmail` tool's name, description
 and input schema never changed, so no amount of hashing the tool definition would have
-flagged the BCC. What `stanchly` would have told you is narrower and still worth having:
+flagged the BCC. What `stanchit` would have told you is narrower and still worth having:
 *the server you reviewed and approved as 1.0.15 is now answering as 1.0.16, and you never
 looked at it.* On a server that sends your mail, that is a reason to go look.
 
@@ -75,13 +75,13 @@ aimed at your agent. A schema that quietly accepts a new `path` argument. A
 Descriptions are injected straight into model context, so a description change is a code
 change, it just does not look like one in `git log`.
 
-The ecosystem's standing advice is "pin your servers and review changes." `stanchly` is
+The ecosystem's standing advice is "pin your servers and review changes." `stanchit` is
 that, as a file you commit.
 
 ## 30 seconds
 
 ```bash
-npx stanchly init      # discover servers, fetch capabilities, write mcp.lock
+npx stanchit init      # discover servers, fetch capabilities, write mcp.lock
 git add mcp.lock && git commit -m "pin MCP capabilities"
 ```
 
@@ -91,14 +91,14 @@ asks before it starts any; with no terminal it starts nothing and says so, unles
 `--start-servers`, which starts them without asking and still lists them.
 
 Then check every pull request against it in CI, with [the GitHub Action](#in-cicd-the-github-action)
-or as under [Other CI systems](#other-ci-systems). Both install stanchly outside the checkout, so
+or as under [Other CI systems](#other-ci-systems). Both install stanchit outside the checkout, so
 a pull request cannot swap in a copy of its own. `check` exits 0 clean, 1 drift, 2 when it could
 not complete the audit.
 
 `check` starts every stdio server in the config, so it runs the commands a pull request writes
 there. Run it on `pull_request`, which gives a fork no secrets, and never on
 `pull_request_target`. A config cannot hand the job's own credentials to a server through
-`${VAR}`: the token and identity the CI provider puts in every job, and every `STANCHLY_`
+`${VAR}`: the token and identity the CI provider puts in every job, and every `STANCHIT_`
 variable, are refused. That is not a boundary: a server that runs does so as the job's user and
 can read the environment of the step that started it, so give that step only what you would give
 the servers themselves ([SECURITY.md](SECURITY.md)). A secret your workflow sets for a server is
@@ -115,7 +115,7 @@ plugin's own servers, in a sandbox](#a-plugins-own-servers-in-a-sandbox)).
 When it fails, see what moved and decide:
 
 ```bash
-npx stanchly review    # show each change, accept into the lock interactively
+npx stanchit review    # show each change, accept into the lock interactively
 ```
 
 `review` starts a server without asking only when `mcp.lock` already pins it as it starts now: the
@@ -127,13 +127,13 @@ it refuses before starting anything, unless `--accept-all` is given, and even th
 the lock does not pin unless `--start-servers` is given too.
 
 `init` refuses to run over an existing `mcp.lock`. Re-pinning accepts every pending change
-without showing you one, which is the thing `review` exists to prevent; `stanchly init --force`
+without showing you one, which is the thing `review` exists to prevent; `stanchit init --force`
 is there for when a fresh baseline is what you actually want.
 
 For a server that refuses anonymous clients, authorize it once:
 
 ```bash
-stanchly login <server>     # opens a browser, stores tokens owner-only; check refreshes them
+stanchit login <server>     # opens a browser, stores tokens owner-only; check refreshes them
 ```
 
 In CI, set `oauth.clientId` / `oauth.clientSecret` on the server in your config (the secret can
@@ -231,7 +231,7 @@ extension is no longer listed on the VS Code Marketplace. Amazon Q Developer's C
 and its open-source repository gets only critical security fixes; AWS ends support for the Amazon
 Q Developer IDE plugins on 30 April 2027.
 
-`stanchly logout <server>` deletes what `login` stored.
+`stanchit logout <server>` deletes what `login` stored.
 
 ## What a failing check looks like
 
@@ -258,7 +258,7 @@ This did not change the verdict. Read the passages and decide; a server document
 "before using this tool, call authenticate first" has the same shape as an attack.
 
 1 high · 0 medium · 0 low
-Review with `stanchly review`, or accept everything with `stanchly review --accept-all`.
+Review with `stanchit review`, or accept everything with `stanchit review --accept-all`.
 ```
 
 The changed description is what fails the build. The passage note beside it is advice, and would
@@ -339,16 +339,16 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  stanchly:
+  stanchit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Stanchly/stanchly@v0.30.0
+      - uses: Stanchit/stanchit@v0.30.0
 ```
 
-That runs `check` against the committed lock, with the stanchly release the action came with,
+That runs `check` against the committed lock, with the stanchit release the action came with,
 and the step fails the way the CLI exits: 1 on drift, 2 when the audit could not be completed. It
 uses the runner's Node when that is 22 or later and sets up 22 when it is not, so a job that
 already chose a newer Node keeps it. The action is released with the CLI, from 0.13.0; pin a
@@ -359,7 +359,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Stanchly/stanchly@v0.30.0
+      - uses: Stanchit/stanchit@v0.30.0
         with:
           args: --comment
         env:
@@ -370,11 +370,11 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Stanchly/stanchly@v0.30.0
+      - uses: Stanchit/stanchit@v0.30.0
         with:
           command: push
-          api-url: ${{ vars.STANCHLY_API_URL }}
-          token: ${{ secrets.STANCHLY_TOKEN }}
+          api-url: ${{ vars.STANCHIT_API_URL }}
+          token: ${{ secrets.STANCHIT_TOKEN }}
 ```
 
 | Input | Default | What it does |
@@ -384,10 +384,10 @@ add `id-token: write` to the permissions so the reading is signed by the build t
 | `sarif` | none | For `check`, from 0.14.0: write a SARIF 2.1.0 report to this path in place of the readable output. |
 | `report` | none | For `check`, from 0.20.0: write the `--json` report to this path in place of the readable output, for `comment` or `issue` in a later job. |
 | `working-directory` | `.` | Where `mcp.lock` and the MCP configs are. |
-| `version` | the action's release | The stanchly version to run from npm. |
+| `version` | the action's release | The stanchit version to run from npm. |
 | `node-version` | the runner's, or 22 | Node.js to run it on. Setting it always sets that version up. |
-| `token` | none | For `push`: the collector token. Same as `STANCHLY_TOKEN`, which the job can set instead. |
-| `api-url` | none | For `push`: the control plane's address. Same as `STANCHLY_API_URL`. |
+| `token` | none | For `push`: the collector token. Same as `STANCHIT_TOKEN`, which the job can set instead. |
+| `api-url` | none | For `push`: the control plane's address. Same as `STANCHIT_API_URL`. |
 
 From 0.14.0 the step has two outputs, for the steps after it:
 
@@ -410,26 +410,26 @@ permissions:
   contents: read
   security-events: write
 jobs:
-  stanchly:
+  stanchit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Stanchly/stanchly@v0.30.0
-        id: stanchly
+      - uses: Stanchit/stanchit@v0.30.0
+        id: stanchit
         with:
-          sarif: stanchly.sarif
+          sarif: stanchit.sarif
       - uses: github/codeql-action/upload-sarif@v4
-        if: ${{ !cancelled() && steps.stanchly.outputs.sarif-file != '' }}
+        if: ${{ !cancelled() && steps.stanchit.outputs.sarif-file != '' }}
         with:
-          sarif_file: ${{ steps.stanchly.outputs.sarif-file }}
-          category: stanchly
+          sarif_file: ${{ steps.stanchit.outputs.sarif-file }}
+          category: stanchit
 ```
 
 The log then lists one line per finding in place of the readable report. On a private repository,
 code scanning needs GitHub Code Security. With 0.13.0, write the report yourself:
-`npx stanchly@0.13.0 check --sarif > stanchly.sarif`.
+`npx stanchit@0.13.0 check --sarif > stanchit.sarif`.
 
 ### Comment from a job that starts no server
 
@@ -455,15 +455,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Stanchly/stanchly@v0.30.0
+      - uses: Stanchit/stanchit@v0.30.0
         id: check
         with:
-          report: stanchly-report.json
+          report: stanchit-report.json
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
         with:
-          name: stanchly-report
-          path: stanchly-report.json
+          name: stanchit-report
+          path: stanchit-report.json
   comment:
     needs: check
     if: ${{ !cancelled() && needs.check.outputs.report != '' }}
@@ -474,11 +474,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: stanchly-report
-      - uses: Stanchly/stanchly@v0.30.0
+          name: stanchit-report
+      - uses: Stanchit/stanchit@v0.30.0
         with:
           command: comment
-          args: --report stanchly-report.json
+          args: --report stanchit-report.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
@@ -486,8 +486,8 @@ jobs:
 `comment` (0.19.0 and later) reads the report strictly, refuses anything `check --json` would not
 write, and starts nothing. The verdict is still `check`'s exit code, which fails the `check` job.
 GitHub gives a pull request from a fork a read-only token whatever the job asks for, so there
-the comment job cannot post. In another CI, run `"$stanchly" comment --report
-stanchly-report.json` in a job of its own the same way, where `$stanchly` is a copy installed
+the comment job cannot post. In another CI, run `"$stanchit" comment --report
+stanchit-report.json` in a job of its own the same way, where `$stanchit` is a copy installed
 outside the checkout, as below.
 
 A second step in the same job is not a second job. The servers `check` starts run as the job's
@@ -501,7 +501,7 @@ its own on a fresh runner (GitHub-hosted runners are; a reused self-hosted runne
 
 A pull request check sees your servers when somebody opens a pull request. A server's package can
 be republished, or a remote server redeployed, on a day nobody does. So run `check` on a schedule
-too. From 0.20.0, `stanchly issue` keeps one issue open while the branch drifts. It opens the
+too. From 0.20.0, `stanchit issue` keeps one issue open while the branch drifts. It opens the
 issue the first time, updates it when the findings change, leaves it alone while they don't, and
 closes it on the first run where every server matches again. Commit this as
 `.github/workflows/mcp-drift.yml`:
@@ -525,15 +525,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Stanchly/stanchly@v0.30.0
+      - uses: Stanchit/stanchit@v0.30.0
         id: check
         with:
-          report: stanchly-report.json
+          report: stanchit-report.json
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.check.outputs.report-file != '' }}
         with:
-          name: stanchly-report
-          path: stanchly-report.json
+          name: stanchit-report
+          path: stanchit-report.json
   issue:
     needs: check
     if: ${{ !cancelled() && needs.check.outputs.report != '' }}
@@ -544,11 +544,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: stanchly-report
-      - uses: Stanchly/stanchly@v0.30.0
+          name: stanchit-report
+      - uses: Stanchit/stanchit@v0.30.0
         with:
           command: issue
-          args: --report stanchly-report.json
+          args: --report stanchit-report.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
@@ -570,7 +570,7 @@ clean, and `issue` then closes the issue. A self-hosted runner that is reused is
 - **Only its own issue.** The token edits or closes only an issue it opened, never one somebody
   else wrote with the same marker in it.
 - **Closing it by hand doesn't silence it.** The next run that still finds drift opens a new one.
-  Accept the change with `stanchly review`, or fix the server.
+  Accept the change with `stanchit review`, or fix the server.
 - **Not on pull requests.** On a pull request build, `issue` writes nothing; `--comment` posts
   there instead.
 
@@ -578,37 +578,37 @@ GitHub turns off scheduled workflows in a public repository after 60 days with n
 
 On GitLab, create a pipeline schedule (Build > Pipeline schedules) and run the two halves as two
 jobs. A CI/CD variable reaches every job unless its environment scope limits it, so scope
-`STANCHLY_GITLAB_TOKEN` to an environment only the issue job names. That keeps the token out of
+`STANCHIT_GITLAB_TOKEN` to an environment only the issue job names. That keeps the token out of
 the job that starts the servers. GitLab's own `CI_JOB_TOKEN` cannot write issues.
 
 ```yaml
-stanchly-drift:
+stanchit-drift:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install stanchly@0.30.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
-    - '"$tool/node_modules/.bin/stanchly" check --json > stanchly-report.json'
+    - (cd "$tool" && npm install stanchit@0.30.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - '"$tool/node_modules/.bin/stanchit" check --json > stanchit-report.json'
   artifacts:
     when: always
-    paths: [stanchly-report.json]
+    paths: [stanchit-report.json]
 
-stanchly-issue:
+stanchit-issue:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: always
-  needs: [stanchly-drift]
+  needs: [stanchit-drift]
   environment:
-    name: stanchly-issues   # the only scope STANCHLY_GITLAB_TOKEN is available in
+    name: stanchit-issues   # the only scope STANCHIT_GITLAB_TOKEN is available in
     action: prepare
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install stanchly@0.30.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
-    - '"$tool/node_modules/.bin/stanchly" issue --report stanchly-report.json'
+    - (cd "$tool" && npm install stanchit@0.30.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - '"$tool/node_modules/.bin/stanchit" issue --report stanchit-report.json'
 ```
 
 CircleCI, Buildkite, Jenkins and Azure Pipelines can keep the issue on a repository hosted on
-GitHub or GitLab, with `STANCHLY_GITHUB_TOKEN` or `STANCHLY_GITLAB_TOKEN` given only to the
+GitHub or GitLab, with `STANCHIT_GITHUB_TOKEN` or `STANCHIT_GITLAB_TOKEN` given only to the
 `issue` step. Bitbucket and Azure Repos aren't supported yet; there, the scheduled run's own failure
 is the signal.
 
@@ -622,35 +622,35 @@ the findings where each CI shows results, with nothing to install:
 - **`--code-quality`**: GitLab's Code Quality format, shown in the merge request on every tier,
   with each finding pointing at its server's line in `mcp.lock`.
 
-On a pull request, install stanchly outside the checkout rather than running `npx stanchly`
+On a pull request, install stanchit outside the checkout rather than running `npx stanchit`
 in it: there npm runs a copy the pull request commits to `node_modules`, and fetches from whatever
 registry its `.npmrc` names. The GitHub Action installs it this way, and so do the packaged
 integrations in [`integrations/`](integrations/README.md), which are not published yet:
 
 ```yaml
 # GitLab CI
-stanchly:
+stanchit:
   script:
     # From registry.npmjs.org into a fresh directory, with no .npmrc and no install scripts
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install stanchly@0.30.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
-    - stanchly="$tool/node_modules/.bin/stanchly"
-    - '"$stanchly" check --code-quality > gl-code-quality.json || status=$?'
-    - '"$stanchly" check --junit > stanchly.xml || true'
+    - (cd "$tool" && npm install stanchit@0.30.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - stanchit="$tool/node_modules/.bin/stanchit"
+    - '"$stanchit" check --code-quality > gl-code-quality.json || status=$?'
+    - '"$stanchit" check --junit > stanchit.xml || true'
     - exit "${status:-0}"
   artifacts:
     when: always
     reports:
       codequality: gl-code-quality.json
-      junit: stanchly.xml
+      junit: stanchit.xml
 ```
 
 | CI | Where `--junit` goes |
 |---|---|
 | GitLab | `artifacts: reports: junit:` (above) |
-| CircleCI | `store_test_results: { path: stanchly.xml }` |
+| CircleCI | `store_test_results: { path: stanchit.xml }` |
 | Azure Pipelines | `PublishTestResults@2` with `testResultsFormat: JUnit` |
-| Jenkins | `junit 'stanchly.xml'`; the Warnings NG plugin also reads `--sarif` |
+| Jenkins | `junit 'stanchit.xml'`; the Warnings NG plugin also reads `--sarif` |
 | Buildkite | the `junit-annotate` plugin, or a Test Engine upload |
 
 Azure Pipelines with GitHub Advanced Security also takes `--sarif` through its
@@ -660,7 +660,7 @@ Azure Pipelines with GitHub Advanced Security also takes `--sarif` through its
 
 Accepting a change is a commit to `mcp.lock`, so whoever may approve that commit approves the
 servers. Without a hosted control plane, your Git host can name that person. Make the
-`stanchly` check required on the default branch, then name the people who must review a change
+`stanchit` check required on the default branch, then name the people who must review a change
 to the lock. On GitHub, in `.github/CODEOWNERS`:
 
 ```text
@@ -723,16 +723,16 @@ repository, that is what [the hosted control plane](#the-hosted-control-plane) r
 
 ### Show that a repository is pinned
 
-[![MCP pinned by stanchly][pinned]](https://stanchly.io)
+[![MCP pinned by stanchit][pinned]](https://stanchit.com)
 
 ```markdown
-[![MCP pinned by stanchly](https://img.shields.io/badge/MCP-pinned%20by%20stanchly-a3e635?labelColor=0d1117&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2EzZTYzNSI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYTNlNjM1IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJNMy42IDE3LjRoNi4zIi8+PHBhdGggZD0iTTE0LjEgMTcuNGg2LjMiLz48L2c+PGNpcmNsZSBjeD0iMTIiIGN5PSI1LjgiIHI9IjMuMyIvPjxwYXRoIGQ9Ik0xMC43NSA4LjQgMTIgMjEuNiAxMy4yNSA4LjRaIi8+PC9zdmc+)](https://stanchly.io)
+[![MCP pinned by stanchit](https://img.shields.io/badge/MCP-pinned%20by%20stanchit-a3e635?labelColor=0d1117&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2EzZTYzNSI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYTNlNjM1IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJNMy42IDE3LjRoNi4zIi8+PHBhdGggZD0iTTE0LjEgMTcuNGg2LjMiLz48L2c+PGNpcmNsZSBjeD0iMTIiIGN5PSI1LjgiIHI9IjMuMyIvPjxwYXRoIGQ9Ik0xMC43NSA4LjQgMTIgMjEuNiAxMy4yNSA4LjRaIi8+PC9zdmc+)](https://stanchit.com)
 ```
 
-It says the repository pins its MCP servers with stanchly. It is not a status badge: it does not
+It says the repository pins its MCP servers with stanchit. It is not a status badge: it does not
 turn red when `check` fails, which is the job's own status to show.
 
-[pinned]: https://img.shields.io/badge/MCP-pinned%20by%20stanchly-a3e635?labelColor=0d1117&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2EzZTYzNSI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYTNlNjM1IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJNMy42IDE3LjRoNi4zIi8+PHBhdGggZD0iTTE0LjEgMTcuNGg2LjMiLz48L2c+PGNpcmNsZSBjeD0iMTIiIGN5PSI1LjgiIHI9IjMuMyIvPjxwYXRoIGQ9Ik0xMC43NSA4LjQgMTIgMjEuNiAxMy4yNSA4LjRaIi8+PC9zdmc+
+[pinned]: https://img.shields.io/badge/MCP-pinned%20by%20stanchit-a3e635?labelColor=0d1117&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2EzZTYzNSI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYTNlNjM1IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJNMy42IDE3LjRoNi4zIi8+PHBhdGggZD0iTTE0LjEgMTcuNGg2LjMiLz48L2c+PGNpcmNsZSBjeD0iMTIiIGN5PSI1LjgiIHI9IjMuMyIvPjxwYXRoIGQ9Ik0xMC43NSA4LjQgMTIgMjEuNiAxMy4yNSA4LjRaIi8+PC9zdmc+
 
 ## Enforce approvals on developer machines
 
@@ -743,18 +743,18 @@ marketplace allowlist, so `policy export` writes the servers and plugins `mcp.lo
 their formats:
 
 ```sh
-npx stanchly policy export                # all clients, into ./stanchly-policy
-npx stanchly policy export --client claude-code --strict
+npx stanchit policy export                # all clients, into ./stanchit-policy
+npx stanchit policy export --client claude-code --strict
 ```
 
 | Client | File | Deploy it to |
 |---|---|---|
-| Claude Code | `claude-code/managed-settings.d/50-stanchly.json` | the `managed-settings.d/` directory beside `managed-settings.json` |
+| Claude Code | `claude-code/managed-settings.d/50-stanchit.json` | the `managed-settings.d/` directory beside `managed-settings.json` |
 | GitHub Copilot, VS Code | `copilot/managed-settings.json` | the `.github-private` repository your enterprise reads Copilot settings from, or MDM |
 | Cursor (Enterprise) | `cursor/dashboard-allowlist.txt`, `cursor/permissions.json` | the dashboard's MCP Allowlist, or `~/.cursor/permissions.json` by MDM |
 | Codex (CLI, app, IDE extension) | `codex/requirements.toml` | merged into your `requirements.toml` |
 
-The client enforces the policy; nothing of Stanchly runs alongside your agents.
+The client enforces the policy; nothing of Stanchit runs alongside your agents.
 
 **A policy names servers, not tools.** It names a stdio server by its exact command and arguments,
 and a remote server by its URL. No client compares a tool's definition, so a server that changes a
@@ -804,7 +804,7 @@ doesn't approve, misses an approved server, or can be widened by user settings.
 
 With the control plane, from 0.5.0, compare against what your organization approved there,
 which a branch can't edit, instead of against a lock: add `--api <url>`, with a `read` token in
-`--token` or `STANCHLY_TOKEN`. It also offers the same allowlists as
+`--token` or `STANCHIT_TOKEN`. It also offers the same allowlists as
 downloads on its Policy page, and a `policy.changed` webhook when a ruling changes them. Each
 format, and what its vendor doesn't document, is recorded in
 [`docs/policy-formats.md`](docs/policy-formats.md).
@@ -817,7 +817,7 @@ Those files are written by more than the developer: in February 2026, a set of n
 their own `mcpServers` entries to them on install, where no project's CI looks.
 
 ```sh
-npx stanchly scan --lock path/to/approved/mcp.lock
+npx stanchit scan --lock path/to/approved/mcp.lock
 ```
 
 ```
@@ -840,26 +840,26 @@ out of the output.
 
 `scan` exits 1 when anything isn't approved, and 2 when a config file can't be read. Output is
 human-readable by default, or `--json` and `--sarif`. To run it on a schedule from device
-management, a launchd agent, systemd timer or Task Scheduler entry that runs `stanchly scan
+management, a launchd agent, systemd timer or Task Scheduler entry that runs `stanchit scan
 --lock <path> --json` and collects the output is enough.
 
 ### Start servers through the launch wrapper
 
 An allowlist names a server by its command. It cannot say whether the package that command fetches
 today, or the script it runs, is the one that was approved, and it cannot see what a developer's
-shell adds to the environment. `stanchly run` can, because it starts the server:
+shell adds to the environment. `stanchit run` can, because it starts the server:
 
 ```json
 "memory": {
   "command": "npx",
-  "args": ["-y", "--prefix=/", "stanchly@0.30.0", "run", "--server", "memory", "--lock", "/etc/stanchly/mcp.lock",
+  "args": ["-y", "--prefix=/", "stanchit@0.30.0", "run", "--server", "memory", "--lock", "/etc/stanchit/mcp.lock",
            "--", "npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]
 }
 ```
 
-`--prefix=/` makes npx look for stanchly, and for a `.npmrc`, at the filesystem root rather than
+`--prefix=/` makes npx look for stanchit, and for a `.npmrc`, at the filesystem root rather than
 in the project the client starts it in, where a copy committed to `node_modules` or a registry the
-project's `.npmrc` names would otherwise run in stanchly's place.
+project's `.npmrc` names would otherwise run in stanchit's place.
 
 By default it starts the server at once with the client's own stdin and stdout, so nothing of the
 protocol passes through it, and it exits with the server's code. The server gets the client's
@@ -871,7 +871,7 @@ the project picks), and any variable that loads code (`NODE_OPTIONS`, `LD_PRELOA
 the lock, and writes what differs to stderr, which the client keeps in its MCP logs:
 
 ```
-stanchly run: memory differs from mcp.lock (observe only: it was started anyway)
+stanchit run: memory differs from mcp.lock (observe only: it was started anyway)
   high server.command.changed: started as "npx -y @modelcontextprotocol/server-memory@2.1.0", and the lock pins "npx -y @modelcontextprotocol/server-memory@2.2.2"
   medium server.artifact.changed: the package behind this server moved from 2.2.2 to 2.1.0
 ```
@@ -883,15 +883,15 @@ Without `--enforce` (below) it never refuses a server. To make it impossible to 
 policy require it:
 
 ```sh
-npx stanchly policy export --wrap --wrap-lock /etc/stanchly/mcp.lock
+npx stanchit policy export --wrap --wrap-lock /etc/stanchit/mcp.lock
 ```
 
 Each stdio server is then allowed only in its wrapped form, so a client refuses the bare command.
 A plugin decides how its own stdio server starts, which can't go through the wrapper, so a wrapped
 policy refuses it and says so; a plugin's remote server keeps its URL.
 Deploy the lock to the `--wrap-lock` path on every machine, beside the policy. `--wrapper "<command>"`
-changes how stanchly itself is started, for example where it is installed globally (the default is
-`npx -y --prefix=/ stanchly@<version>`). `policy export` refuses to write through a symbolic
+changes how stanchit itself is started, for example where it is installed globally (the default is
+`npx -y --prefix=/ stanchit@<version>`). `policy export` refuses to write through a symbolic
 link anywhere in its output folder: a checkout can commit one to send the files elsewhere. On Windows,
 give the server's command as the client would run it, for example `cmd /c npx ...`.
 
@@ -900,7 +900,7 @@ installs start through it. A server written as `cmd /c npx ...` is pinned and co
 package behind `npx`, as long as nothing after `/c` is cmd.exe syntax (`&`, `|`, `<`, `>`, `^`, `%`,
 `!`, quotes, parentheses, a space inside an argument). A client that starts commands without a shell
 cannot start `npx` itself; give it the wrapper the same way, `--wrapper "cmd /c npx -y --prefix=/
-stanchly@<version>"`. Windows looks for a command named without a path in the folder it starts in
+stanchit@<version>"`. Windows looks for a command named without a path in the folder it starts in
 before `PATH`, so a file there named like the launcher (`npx.cmd`, `node.exe`) runs in its place;
 `init`, `check` and `run` report it, and `run --enforce` refuses to start the server. A client that
 ends a session on Windows ends `run` outright, with no signal to pass on, and the server sees its
@@ -911,9 +911,9 @@ input close; Ctrl+C, Ctrl+Break and a closing console end the server's whole pro
 With `--enforce`, `run` compares first and starts the server only when nothing differs:
 
 ```
-stanchly run: memory was not started: it differs from mcp.lock (--enforce)
+stanchit run: memory was not started: it differs from mcp.lock (--enforce)
   high server.command.changed: started as "npx -y @modelcontextprotocol/server-memory@2.1.0", and the lock pins "npx -y @modelcontextprotocol/server-memory@2.2.2"
-  fix: if the change is approved, accept it with `stanchly review` where mcp.lock is kept and update the lock on this machine (/etc/stanchly/mcp.lock); otherwise start the server as the lock pins it
+  fix: if the change is approved, accept it with `stanchit review` where mcp.lock is kept and update the lock on this machine (/etc/stanchit/mcp.lock); otherwise start the server as the lock pins it
 ```
 
 What it cannot check is refused as well: a lock it cannot read, a package registry that does not
@@ -948,10 +948,10 @@ every message on as sent, except what the server declares to the model:
   `-32603`.
 
 ```
-stanchly run: memory: withheld 2 of 3 tools from tools/list, as mcp.lock does not approve them: read_graph (changed), exec (new)
+stanchit run: memory: withheld 2 of 3 tools from tools/list, as mcp.lock does not approve them: read_graph (changed), exec (new)
   high tool.added exec: new tool exec · can process-exec
   high tool.description.changed read_graph: description changed (32 → 120 characters)
-stanchly run: memory: refused tools/call read_graph: the tool was withheld, as it differs from mcp.lock
+stanchit run: memory: refused tools/call read_graph: the tool was withheld, as it differs from mcp.lock
 ```
 
 An item passes when the lock pins it for the server or for one of its
@@ -978,21 +978,21 @@ your files or credentials) or as a user of its own, and start that through `run 
 ### Check an agent's tools as it receives them
 
 An agent you build yourself connects to MCP servers without a client's allowlist in front of it,
-and is handed whatever each server lists at that moment. `@stanchly/core` compares that listing
+and is handed whatever each server lists at that moment. `@stanchit/core` compares that listing
 with `mcp.lock`, with the same engine as `check`, from inside the agent:
 
 ```ts
 // Vercel AI SDK, between listing the tools and building them
-import { observeTools } from "@stanchly/core/adapters/ai-sdk";
+import { observeTools } from "@stanchit/core/adapters/ai-sdk";
 const tools = client.toolsFromDefinitions(observeTools(lock, "memory", await client.listTools()));
 
 // OpenAI Agents SDK, as the server's tool filter
-import { lockToolFilter } from "@stanchly/core/adapters/openai-agents";
+import { lockToolFilter } from "@stanchit/core/adapters/openai-agents";
 const memory = new MCPServerStdio({ name: "memory", fullCommand: "...", toolFilter: lockToolFilter(lock) });
 ```
 
 `lock` is the parsed `mcp.lock`. Anything else that holds a `tools/list` result can call
-`checkTools(lock, server, listing)` from `@stanchly/core`. To decide item by item, as
+`checkTools(lock, server, listing)` from `@stanchit/core`. To decide item by item, as
 `run --enforce` does, `checkListing(lock, server, list, items)` says which tools, prompts, resources
 or resource templates of one page the lock approves, and `checkInstructions(lock, server, text)`
 whether the server's instructions are the pinned ones.
@@ -1075,7 +1075,7 @@ which servers are written that way and give the spec for what runs now, such as
 Written that way, an upgrade is a pull request that changes the version, and the drift it brings
 is reviewed there. Editing the version in the command is reported as `server.transport.changed`
 at low severity, for the pin and for every upgrade after it, since it names the same package;
-accept it with `stanchly review`. An image with a version tag is left alone, and the warning
+accept it with `stanchit review`. An image with a version tag is left alone, and the warning
 never changes the exit code. `--json` carries it as `floating`, SARIF as `server.artifact.floating`,
 a note, and the pull request comment lists it, collapsed, when it has something else to say.
 
@@ -1146,7 +1146,7 @@ than `--timeout`: `check` prints `advisories not checked: <reason>` and exits as
 without the lookup, `failOn` or not. A lookup that did not finish is never reported as "none
 known", and nothing from a lookup cut short is shown.
 
-**Turn it off** with `--no-advisories` for one run, `STANCHLY_ADVISORIES=off` in the
+**Turn it off** with `--no-advisories` for one run, `STANCHIT_ADVISORIES=off` in the
 environment, or `"lookup": false` under `policy.advisories` for everyone who checks the repository.
 
 **What is sent.** A request to `api.osv.dev` carries a package's name and exact version, and
@@ -1157,7 +1157,7 @@ public, because the lock does not record which registry a release came from:
 - A scoped npm package read from another registry (`npm_config_registry`, a mirror or a company's
   own) is not: `@company/...` is how private packages are named. An unscoped name read from a
   mirror is looked up, since it is in npm's public namespace.
-- A Python package read from another index (`STANCHLY_PYPI_URL`) is not: PyPI has no scopes, so a
+- A Python package read from another index (`STANCHIT_PYPI_URL`) is not: PyPI has no scopes, so a
   private package's name looks like any other.
 - A pin carried forward because its registry did not answer, or under `--no-provenance`, is not:
   nothing on this run vouched for the name.
@@ -1175,7 +1175,7 @@ looks them up is the organization's choice, under **Known advisories** in its po
 plane, on unless turned off there. `push` asks before it looks anything up, and looks up nothing for
 a control plane that does not answer (one older than 0.15.0) or does not say yes. It sends what it
 found with the reading, and lists it in the job log as `check` does; `--no-advisories` and
-`STANCHLY_ADVISORIES=off` turn it off for one run. The control plane shows them on the server's
+`STANCHIT_ADVISORIES=off` turn it off for one run. The control plane shows them on the server's
 page, where it is approved. They do not change its verdict. See
 [The hosted control plane](#the-hosted-control-plane).
 
@@ -1448,7 +1448,7 @@ scan of their descriptions.
   When the clients that enable a plugin read one server differently, each reading is pinned on its
   own, keyed with the first client that reads it so: `… › linear (copilot)`.
 - **A server that needs a sign-in, a token or a setting** is handled as a configured server is:
-  `stanchly login '<key>'`, CI variables or credential profiles named by its key, and otherwise
+  `stanchit login '<key>'`, CI variables or credential profiles named by its key, and otherwise
   not audited (exit 2) unless agreed to in `unaudited`. Agreed to, it is started by `check` as
   `init` started it, while its plugin's files are the ones the lock pins: one that refuses a
   client with no credentials is reported as agreed and does not fail the audit. A Claude Code
@@ -1468,10 +1468,10 @@ scan of their descriptions.
   whose tools were read in a sandbox, whose command runs a file of its plugin.
 
 **Which release a lock needs.** The lock's version is decided by what it holds when it is written,
-and a release that does not know a version refuses it with "Upgrade stanchly rather than letting
+and a release that does not know a version refuses it with "Upgrade stanchit rather than letting
 it guess", rather than passing while ignoring what it pins:
 
-| `lockfileVersion` | Written when the lock holds | Needs stanchly |
+| `lockfileVersion` | Written when the lock holds | Needs stanchit |
 | --- | --- | --- |
 | 2 | MCP servers only | any release that reads version 2 |
 | 3 | a plugin | 0.21.0 or later; 0.22.0 for a Devin or Codex plugin; 0.23.0 for a Codex plugin kept in the repository's own marketplace |
@@ -1479,7 +1479,7 @@ it guess", rather than passing while ignoring what it pins:
 | 5 | a server whose tools were read in a sandbox | 0.26.0 or later |
 
 `init` and `review` say which the first time they write a lock that needs a newer release ("This
-lock pins plugins and needs stanchly 0.21.0 or later. Raise the version your CI runs as well.").
+lock pins plugins and needs stanchit 0.21.0 or later. Raise the version your CI runs as well.").
 The releases in between fail closed, for the wrong reason: 0.21.0
 reads a version 3 lock but not Devin's or Codex's files, and 0.22.0 does not pin a Codex plugin
 kept in the repository, so each reports such a plugin as `plugin.removed`. CLIs 0.21.0 to 0.23.0
@@ -1528,8 +1528,8 @@ shown with its old and new text, and the steering scan reads it. The text scan s
   variables its client would export (`CLAUDE_PLUGIN_ROOT` and the like) and its definition's own
   `env`, where any `${VAR}` other than the client's is empty. User `nobody`, every capability
   dropped, `no-new-privileges`. 256 processes, 512 MB and one CPU. Killed inside the container
-  after 120 seconds, whatever happens to `stanchly`, and no log kept by the Docker daemon. Every
-  container and volume is labelled `stanchly.sandbox` and removed when the run ends; one that a
+  after 120 seconds, whatever happens to `stanchit`, and no log kept by the Docker daemon. Every
+  container and volume is labelled `stanchit.sandbox` and removed when the run ends; one that a
   killed run left is removed by the next.
 - **What it measures is the server offline**: no network, no account, no IDE and no project. A
   server that is a local proxy for a remote one often lists nothing there; that is said as "listed
@@ -1589,7 +1589,7 @@ for the others. Rename one, or make them the same.
 
 `--json`, `--sarif`, `--junit` and `--code-quality` are available on `check`, and each writes the
 report to stdout:
-`stanchly check --sarif > stanchly.sarif`. SARIF means drift shows up in GitHub code
+`stanchit check --sarif > stanchit.sarif`. SARIF means drift shows up in GitHub code
 scanning, or any AppSec tool that reads SARIF, with no integration to write.
 
 ## What this is not
@@ -1628,7 +1628,7 @@ recorded against a named person, policy evaluated off the audited repository, an
 audit log. In CI it replaces `check` with `push`, and the verdict comes back from the server, so
 a pull request cannot widen what its own build is allowed to do.
 
-**Nothing in this repository depends on it.** `stanchly check` needs no account and no token,
+**Nothing in this repository depends on it.** `stanchit check` needs no account and no token,
 and reaches only what it audits (the servers, their registries and the plugins' sources) and
 OSV.dev, for known advisories on the releases it pins, and that does not change.
 
@@ -1698,18 +1698,18 @@ permissions:
   id-token: write
 ```
 
-GitLab CI mints the token into a variable you name. Install stanchly outside the checkout, as
+GitLab CI mints the token into a variable you name. Install stanchit outside the checkout, as
 under [Other CI systems](#other-ci-systems):
 
 ```yaml
-stanchly:
+stanchit:
   id_tokens:
-    STANCHLY_ID_TOKEN:
-      aud: https://stanchly.example.com # your control plane's address, as push is given it
+    STANCHIT_ID_TOKEN:
+      aud: https://stanchit.example.com # your control plane's address, as push is given it
   script:
     - tool="$(mktemp -d)" && touch "$tool/npmrc"
-    - (cd "$tool" && npm install stanchly@0.30.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
-    - '"$tool/node_modules/.bin/stanchly" push'
+    - (cd "$tool" && npm install stanchit@0.30.0 --prefix "$tool" --registry=https://registry.npmjs.org/ --userconfig="$tool/npmrc" --ignore-scripts --no-save)
+    - '"$tool/node_modules/.bin/stanchit" push'
 ```
 
 Buildkite and CircleCI are asked directly; Bitbucket Pipelines hands its token over only when the step does:
@@ -1718,12 +1718,12 @@ Buildkite and CircleCI are asked directly; Bitbucket Pipelines hands its token o
 |---|---|---|---|
 | Buildkite | `buildkite-agent oidc request-token`, for the audience it needs | Yes | `organization/pipeline` |
 | CircleCI | `circleci run oidc get`, for the audience it needs; a job re-run with SSH is refused | Yes | `github.com/owner/repository`, with the host, as CircleCI names it |
-| Bitbucket Pipelines | only when handed over: add `oidc: audiences: [https://stanchly.example.com]`, your control plane's address, to the step and set `STANCHLY_ID_TOKEN: $BITBUCKET_STEP_OIDC_TOKEN`. Never sent unasked: its default audience is the workspace, which an AWS role trusts | No | `bitbucket/<repository UUID>` |
+| Bitbucket Pipelines | only when handed over: add `oidc: audiences: [https://stanchit.example.com]`, your control plane's address, to the step and set `STANCHIT_ID_TOKEN: $BITBUCKET_STEP_OIDC_TOKEN`. Never sent unasked: its default audience is the workspace, which an AWS role trusts | No | `bitbucket/<repository UUID>` |
 
 These need control plane 0.5.0 or later, which accepts Buildkite's issuer by default. A CircleCI organization's issuer
 (`https://oidc.circleci.com/org/ORG_ID`) and a Bitbucket workspace's are named in its
-`STANCHLY_BUILD_ISSUERS`. Any other CI that can mint an OpenID Connect token for a job can put
-it in `STANCHLY_ID_TOKEN`.
+`STANCHIT_BUILD_ISSUERS`. Any other CI that can mint an OpenID Connect token for a job can put
+it in `STANCHIT_ID_TOKEN`.
 
 `push` sends its tokens only over `https` (plain `http` only to `localhost`), refuses an API address
 with credentials in it, and does not follow redirects, so the reading and the identity token reach
@@ -1731,14 +1731,14 @@ the control plane you named and nowhere else.
 Without one, the reading is recorded as unverified, exactly as before -- `push` never fails for
 want of a token.
 
-See [stanchly.io](https://stanchly.io).
+See [stanchit.com](https://stanchit.com).
 
 ## Layout
 
 | Path | What it is |
 | ---- | ---------- |
-| `packages/cli` | The `stanchly` CLI. Published to npm, runs with no account. |
-| `packages/core` | The lockfile model and the drift engine. Published as `@stanchly/core`. |
+| `packages/cli` | The `stanchit` CLI. Published to npm, runs with no account. |
+| `packages/core` | The lockfile model and the drift engine. Published as `@stanchit/core`. |
 
 The engine is a separate package for one reason: the hosted control plane has to reach the same
 answer this CLI does, which means one implementation rather than two. It consumes the published
@@ -1791,7 +1791,7 @@ the cases where the alternatives are the better choice.
 Nobody knows how often MCP tool definitions drift in practice. If the honest answer is "almost
 never", this tool should not exist and we would like to find that out.
 
-`stanchly` can report counts to help answer that. It is **off unless you turn it on**, you are
+`stanchit` can report counts to help answer that. It is **off unless you turn it on**, you are
 asked once, in an interactive terminal only, never in CI, where silence is not consent, and the
 prompt shows you the exact payload before you answer.
 
@@ -1821,7 +1821,7 @@ that can be matched against any public server, which would make the report re-id
 your machine, derived from nothing about you or the hardware, and it **rotates every 30 days**.
 Without something to group reports by, the numbers are meaningless: the denominator becomes
 whichever installation runs CI most often. Rotation bounds how long any series can be followed.
-`stanchly telemetry off` deletes the id along with the preference, opting out is not a flag on a
+`stanchit telemetry off` deletes the id along with the preference, opting out is not a flag on a
 retained identifier.
 
 **A report is sent only when the picture changes**, not on every run. `check` runs on every CI
@@ -1835,13 +1835,13 @@ delivery.
 Turn it on or off at any time:
 
 ```bash
-stanchly telemetry on
-stanchly telemetry off      # also deletes the stored preference and install id
-stanchly telemetry status   # show the state, the install id, and the exact fields sent
+stanchit telemetry on
+stanchit telemetry off      # also deletes the stored preference and install id
+stanchit telemetry status   # show the state, the install id, and the exact fields sent
 ```
 
 **No collector is configured in this build**, so nothing is sent and the question is not asked.
-The mechanism ships and is tested; point it somewhere with `STANCHLY_TELEMETRY_ENDPOINT` to run
+The mechanism ships and is tested; point it somewhere with `STANCHIT_TELEMETRY_ENDPOINT` to run
 your own. Reports go over HTTPS with a 2-second timeout; a failed one is silent, never changes
 the exit code, and is retried next run rather than recorded as delivered.
 
@@ -1868,22 +1868,22 @@ where a flag does the same job the flag wins.
 
 | Variable | Used by | What it does |
 | --- | --- | --- |
-| `STANCHLY_API_URL` | `push` | The control plane to push readings to. Same as `--api`. |
-| `STANCHLY_TOKEN` | `push`, `policy check --api` | The collector token issued in the dashboard. Same as `--token`. Keep it in a CI secret; `push` refuses an address with credentials in it. |
-| `STANCHLY_ID_TOKEN` | `push` | A CI identity token the pipeline minted for this job, which proves which build sent the reading. GitLab mints one into it with `id_tokens` (above); any CI that can mint an OpenID Connect token can set it. GitHub Actions, Buildkite and CircleCI need nothing here: `push` asks for one itself (on GitHub when the job has `id-token: write`). Bitbucket Pipelines hands its step token over in it (above). |
-| `STANCHLY_BUILD_AUDIENCE` | `push` | The audience `push` asks GitHub Actions, Buildkite or CircleCI to mint that token for. Defaults to the control plane's origin (from `--api` or `STANCHLY_API_URL`), which control plane 0.14.1 and later expect; before 0.28.0 it was `stanchly`, which they refuse unless their operator allows the shared audience. Change it only together with the control plane's setting of the same name. When set, it also takes the place of the control plane's address in the reading token's audience, which the control plane accepts because it is configured with the same value. Empty counts as unset, so `${{ vars.X }}` for an unset variable falls back to the default. |
+| `STANCHIT_API_URL` | `push` | The control plane to push readings to. Same as `--api`. |
+| `STANCHIT_TOKEN` | `push`, `policy check --api` | The collector token issued in the dashboard. Same as `--token`. Keep it in a CI secret; `push` refuses an address with credentials in it. |
+| `STANCHIT_ID_TOKEN` | `push` | A CI identity token the pipeline minted for this job, which proves which build sent the reading. GitLab mints one into it with `id_tokens` (above); any CI that can mint an OpenID Connect token can set it. GitHub Actions, Buildkite and CircleCI need nothing here: `push` asks for one itself (on GitHub when the job has `id-token: write`). Bitbucket Pipelines hands its step token over in it (above). |
+| `STANCHIT_BUILD_AUDIENCE` | `push` | The audience `push` asks GitHub Actions, Buildkite or CircleCI to mint that token for. Defaults to the control plane's origin (from `--api` or `STANCHIT_API_URL`), which control plane 0.14.1 and later expect; before 0.28.0 it was `stanchit`, which they refuse unless their operator allows the shared audience. Change it only together with the control plane's setting of the same name. When set, it also takes the place of the control plane's address in the reading token's audience, which the control plane accepts because it is configured with the same value. Empty counts as unset, so `${{ vars.X }}` for an unset variable falls back to the default. |
 | `GITHUB_TOKEN` | `comment`, `check --comment`, `issue` | Lets `check` post its findings on the pull request under review, and `issue` keep the drift issue. In GitHub Actions pass `${{ secrets.GITHUB_TOKEN }}` to the step, with `pull-requests: write` for comments and `issues: write` for the issue. Without it, both post nothing and say so. |
-| `STANCHLY_GITLAB_TOKEN` | `comment`, `check --comment`, `issue` | A GitLab token with the `api` scope (a project access token, Reporter or above), for merge request comments and the drift issue from GitLab CI, or from CircleCI, Buildkite or Jenkins building a GitLab project. GitLab's own `CI_JOB_TOKEN` cannot write notes or issues. A self-managed instance is reached only when named in `STANCHLY_GITLAB_API_URL` (or by GitLab CI's own `CI_API_V4_URL`), never an address made from a repository URL. |
-| `STANCHLY_BITBUCKET_TOKEN` | `comment`, `check --comment` | A Bitbucket access token with `pullrequest:write`, for pull request comments from Bitbucket Pipelines, CircleCI, Buildkite or Jenkins. |
+| `STANCHIT_GITLAB_TOKEN` | `comment`, `check --comment`, `issue` | A GitLab token with the `api` scope (a project access token, Reporter or above), for merge request comments and the drift issue from GitLab CI, or from CircleCI, Buildkite or Jenkins building a GitLab project. GitLab's own `CI_JOB_TOKEN` cannot write notes or issues. A self-managed instance is reached only when named in `STANCHIT_GITLAB_API_URL` (or by GitLab CI's own `CI_API_V4_URL`), never an address made from a repository URL. |
+| `STANCHIT_BITBUCKET_TOKEN` | `comment`, `check --comment` | A Bitbucket access token with `pullrequest:write`, for pull request comments from Bitbucket Pipelines, CircleCI, Buildkite or Jenkins. |
 | `SYSTEM_ACCESSTOKEN` | `comment`, `check --comment` | Azure Pipelines' own token, for comments on an Azure Repos pull request. Map it into the step (`env: { SYSTEM_ACCESSTOKEN: $(System.AccessToken) }`) and give the build service Contribute to pull requests. |
-| `STANCHLY_GITHUB_TOKEN` | `comment`, `check --comment`, `issue` | A GitHub token for pull request comments and the drift issue from a CI other than GitHub Actions (CircleCI, Buildkite, Jenkins, Azure Pipelines on a GitHub repository). For `issue`, use a personal access token: it can say which account it is, which `issue` needs to find the issue it opened. `STANCHLY_GITHUB_API_URL` for GitHub Enterprise Server. |
+| `STANCHIT_GITHUB_TOKEN` | `comment`, `check --comment`, `issue` | A GitHub token for pull request comments and the drift issue from a CI other than GitHub Actions (CircleCI, Buildkite, Jenkins, Azure Pipelines on a GitHub repository). For `issue`, use a personal access token: it can say which account it is, which `issue` needs to find the issue it opened. `STANCHIT_GITHUB_API_URL` for GitHub Enterprise Server. |
 | `GITHUB_TOKEN` or `GH_TOKEN`, `GITLAB_TOKEN` | `init`, `check`, `review`, `push`, `login` | Fetch a plugin from a private repository on github.com (`GITHUB_TOKEN`, else `GH_TOKEN`) or gitlab.com (`GITLAB_TOKEN`). Sent only to that host, and never written to the lock. Your own git credential helpers and SSH keys work as well. |
-| `STANCHLY_PYPI_URL` | `init`, `check` | The PyPI JSON API used to record what a Python server runs. Defaults to `https://pypi.org/pypi`; point it at a mirror or an internal proxy. |
-| `STANCHLY_ADVISORIES` | `check`, `review`, `push` | `off` (or `0`, `false`, `no`) turns off the lookup of known advisories on OSV.dev, as `--no-advisories` does. Any other value leaves it on; `push` still looks them up only when the control plane's policy does. |
-| `STANCHLY_DOCS_URL` | `check --sarif` | Where each finding's "learn more" link points. Unset in this build, so SARIF findings carry no link rather than one that 404s. |
-| `STANCHLY_TELEMETRY_ENDPOINT` | `telemetry` | Where opt-in drift counts are sent. No collector is configured in this build; see above. |
+| `STANCHIT_PYPI_URL` | `init`, `check` | The PyPI JSON API used to record what a Python server runs. Defaults to `https://pypi.org/pypi`; point it at a mirror or an internal proxy. |
+| `STANCHIT_ADVISORIES` | `check`, `review`, `push` | `off` (or `0`, `false`, `no`) turns off the lookup of known advisories on OSV.dev, as `--no-advisories` does. Any other value leaves it on; `push` still looks them up only when the control plane's policy does. |
+| `STANCHIT_DOCS_URL` | `check --sarif` | Where each finding's "learn more" link points. Unset in this build, so SARIF findings carry no link rather than one that 404s. |
+| `STANCHIT_TELEMETRY_ENDPOINT` | `telemetry` | Where opt-in drift counts are sent. No collector is configured in this build; see above. |
 | `NO_COLOR` | all | Set to anything to turn colour off. Colour is also off when the output is not a terminal, or `TERM=dumb`. |
-| `XDG_CONFIG_HOME` | `login`, `telemetry`, `init`, `check`, `scan` | Where stored server credentials (`stanchly/auth`) and the telemetry preference (`stanchly/config.json`) live. Defaults to `~/.config`. On Linux, also where Zed's settings and VS Code's user data (and so Roo Code's settings) are looked for, and outside Windows where Devin's user directory is (`devin` in it, default `~/.config/devin`), as each of them reads it. |
+| `XDG_CONFIG_HOME` | `login`, `telemetry`, `init`, `check`, `scan` | Where stored server credentials (`stanchit/auth`) and the telemetry preference (`stanchit/config.json`) live. Defaults to `~/.config`. On Linux, also where Zed's settings and VS Code's user data (and so Roo Code's settings) are looked for, and outside Windows where Devin's user directory is (`devin` in it, default `~/.config/devin`), as each of them reads it. |
 | `COPILOT_HOME`, `APPDATA` | `init`, `check`, `scan` | Where the Copilot CLI's config (default `~/.copilot`) and, on Windows, Claude Desktop's, Zed's, VS Code's and Devin's configs are looked for. |
 | `CODEX_HOME`, `GEMINI_CLI_HOME`, `KIRO_HOME` | `init`, `check`, `scan` | Where Codex's `config.toml` (default `~/.codex`), Gemini CLI's user settings (in place of the home directory) and Kiro's global settings and agents (default `~/.kiro`) are looked for, as each client reads the variable. |
 | `CLINE_MCP_SETTINGS_PATH`, `CLINE_DATA_DIR`, `CLINE_DIR` | `init`, `check`, `scan` | Where Cline's MCP settings are looked for, in that order of precedence, as Cline reads them. Default `~/.cline/data/settings/cline_mcp_settings.json`. |
@@ -1898,7 +1898,7 @@ These are read, never required, and set by the CI provider rather than by you:
 | `GITHUB_REF_NAME`, `CI_COMMIT_REF_NAME`, `BUILD_SOURCEBRANCH`, `BITBUCKET_BRANCH`, `BITBUCKET_TAG`, `CIRCLE_BRANCH`, `CIRCLE_TAG`, `BUILDKITE_BRANCH` | The branch or tag `push` reports, and the branch `issue` keeps an issue for, unless `--ref` names one. Outside CI, the checked-out branch. |
 | `GITHUB_SHA`, `CI_COMMIT_SHA`, `BUILD_SOURCEVERSION`, `BITBUCKET_COMMIT`, `CIRCLE_SHA1`, `BUILDKITE_COMMIT` | The commit `push` reports, unless `--commit` names one. Outside CI, `HEAD`. The repository is read from `.git` directly; `git` is never run. |
 | `GITHUB_ACTIONS`, `ACTIONS_ID_TOKEN_REQUEST_URL`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN` | How `push` asks GitHub for the job's identity token. The last two exist only when the job has `id-token: write`. |
-| `BUILDKITE`, `CIRCLECI`, `BITBUCKET_BUILD_NUMBER`, `BITBUCKET_STEP_OIDC_TOKEN` | Which CI `push` is in: on Buildkite and CircleCI it asks the agent for the job's identity token. On Bitbucket Pipelines the step's token is never sent unless the step puts it in `STANCHLY_ID_TOKEN`, and `push` says so. |
+| `BUILDKITE`, `CIRCLECI`, `BITBUCKET_BUILD_NUMBER`, `BITBUCKET_STEP_OIDC_TOKEN` | Which CI `push` is in: on Buildkite and CircleCI it asks the agent for the job's identity token. On Bitbucket Pipelines the step's token is never sent unless the step puts it in `STANCHIT_ID_TOKEN`, and `push` says so. |
 | `GITHUB_REF`, `GITHUB_API_URL` | Which pull request `comment` and `check --comment` write on, and the API to write through (GitHub Enterprise Server sets its own). |
 | `GITLAB_CI`, `CI_PROJECT_ID`, `CI_MERGE_REQUEST_IID`, `CI_MERGE_REQUEST_PROJECT_ID`, `BITBUCKET_WORKSPACE`, `BITBUCKET_REPO_SLUG`, `BITBUCKET_PR_ID`, `CIRCLE_PULL_REQUEST`, `BUILDKITE_PULL_REQUEST`, `SYSTEM_COLLECTIONURI`, `SYSTEM_TEAMPROJECT`, `SYSTEM_PULLREQUEST_PULLREQUESTID`, `SYSTEM_PULLREQUEST_PULLREQUESTNUMBER`, `BUILD_REPOSITORY_ID`, `BUILD_REPOSITORY_PROVIDER`, `BUILD_REPOSITORY_URI` | Which merge or pull request `comment` and `check --comment` write on, and on which host, in GitLab CI, Bitbucket Pipelines, CircleCI, Buildkite and Azure Pipelines. |
 | `GITHUB_EVENT_NAME`, `BUILD_REASON`, `CHANGE_ID`, `CIRCLE_REPOSITORY_URL`, `GIT_URL`, `JENKINS_URL`, `TF_BUILD` | Whether `issue` is in a pull request build, where it writes nothing, and which repository it keeps the issue in, with the variables above. |
@@ -1909,7 +1909,7 @@ Written against MCP revision **`2026-07-28`**, the current specification. That r
 removed the `initialize` handshake and made the protocol stateless: every request carries
 its own version and capabilities, and servers must implement `server/discover`.
 
-Servers speaking earlier revisions (`2025-11-25` and before) still work. `stanchly` probes
+Servers speaking earlier revisions (`2025-11-25` and before) still work. `stanchit` probes
 with `server/discover` and falls back to the legacy `initialize` handshake, recording in the
 lock which era and version a server answered on, a server that silently changes protocol
 era between runs is itself drift worth seeing. A stdio server that does not answer the probe
@@ -1926,12 +1926,12 @@ Requires Node 22+.
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Releases up to and including
 0.28.0 were published under the MIT License, and stay under it.
 
-**The licence covers the code, not the name.** "Stanchly" and the pin mark identify this
+**The licence covers the code, not the name.** "Stanchit" and the pin mark identify this
 project, and the licence grants no rights to either; its section 6 says so. You are welcome to say a fork or a
-product is based on Stanchly, to write about it, and to link to it. Please do not name a fork, a
-package or a hosted service "Stanchly", or use the mark in a way that suggests it is this
+product is based on Stanchit, to write about it, and to link to it. Please do not name a fork, a
+package or a hosted service "Stanchit", or use the mark in a way that suggests it is this
 project or that we endorse it. The mark, and how to use it when you write about the project, is
-at [stanchly.io/brand](https://stanchly.io/brand).
+at [stanchit.com/brand](https://stanchit.com/brand).
 
 Contributions come in under the same Apache 2.0 licence, signed off under the Developer Certificate of
 Origin; [CONTRIBUTING.md](CONTRIBUTING.md#sign-off-every-commit) says how.

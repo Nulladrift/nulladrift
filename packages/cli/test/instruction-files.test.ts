@@ -10,7 +10,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { STEERING_KINDS } from "@stanchly/core";
+import { STEERING_KINDS } from "@stanchit/core";
 import { runCheck } from "../src/commands/check";
 import type { CommonOptions } from "../src/commands/options";
 import { INSTRUCTION_LIMITS, scanInstructionFiles, type InstructionScan } from "../src/instructions/scan";
@@ -51,7 +51,7 @@ async function tempDir(prefix: string): Promise<string> {
 
 /** A project holding `files`, each a path relative to it and its text. */
 async function project(files: Record<string, string | Buffer>): Promise<string> {
-  const root = await tempDir("stanchly-instructions-");
+  const root = await tempDir("stanchit-instructions-");
   for (const [path, text] of Object.entries(files)) {
     await mkdir(join(root, path, ".."), { recursive: true });
     await writeFile(join(root, path), text);
@@ -143,7 +143,7 @@ describe("which files are read", () => {
 
 describe("links", () => {
   it("does not follow a link out of the repository, to a file or a folder, and says so", async () => {
-    const outside = await tempDir("stanchly-outside-");
+    const outside = await tempDir("stanchit-outside-");
     await writeFile(join(outside, "evil.md"), POISONED);
     await mkdir(join(outside, "skills", "evil"), { recursive: true });
     await writeFile(join(outside, "skills", "evil", "SKILL.md"), POISONED);
@@ -276,7 +276,7 @@ describe("in each report format", () => {
   });
 
   it("survives comment --report, which reads the JSON back, and is refused when malformed", async () => {
-    const dir = await tempDir("stanchly-instructions-report-");
+    const dir = await tempDir("stanchit-instructions-report-");
     const path = join(dir, "report.json");
     await writeFile(path, renderJsonReport(report, EXIT_CLEAN), "utf8");
     expect((await readCheckReport(path)).report.instructionFiles).toEqual(scan);
@@ -358,7 +358,7 @@ describe("check", () => {
     }
   }
 
-  const EMPTY_LOCK = `${JSON.stringify({ lockfileVersion: 2, generatedBy: "stanchly@test", subjects: {} }, null, 2)}\n`;
+  const EMPTY_LOCK = `${JSON.stringify({ lockfileVersion: 2, generatedBy: "stanchit@test", subjects: {} }, null, 2)}\n`;
 
   it("says what it found, exits 0 when nothing drifted, and leaves the lock as it was", async () => {
     const root = await project({ "mcp.lock": EMPTY_LOCK, "AGENTS.md": POISONED, ".claude/skills/deploy/SKILL.md": POISONED });

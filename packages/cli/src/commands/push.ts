@@ -1,5 +1,5 @@
 /**
- * `stanchly push` -- capture the current surface and send it to a control plane, which decides
+ * `stanchit push` -- capture the current surface and send it to a control plane, which decides
  * the verdict.
  *
  * The exit code comes from the server, not from here. That is the point of pushing rather than
@@ -7,7 +7,7 @@
  * cannot widen what its own build is allowed to do.
  */
 import { createHash } from "node:crypto";
-import { redactIssuerFormats, severityRank } from "@stanchly/core";
+import { redactIssuerFormats, severityRank } from "@stanchit/core";
 import { z } from "zod";
 import { adviseOn, advisoriesOffByEnv, releasesToLookUp, type ServerRelease } from "../advisories";
 import { captureAll, type CaptureResult, type PluginPins } from "../audit";
@@ -313,7 +313,7 @@ export function refuseApiUrl(apiUrl: string): string | undefined {
   } catch {
     return "the control plane's address is not a URL.";
   }
-  if (url.username || url.password) return "the control plane's address carries credentials. Pass the token with --token or STANCHLY_TOKEN instead.";
+  if (url.username || url.password) return "the control plane's address carries credentials. Pass the token with --token or STANCHIT_TOKEN instead.";
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   if (url.protocol === "https:" || (url.protocol === "http:" && loopback)) return undefined;
   return `the control plane has to be reached over https (http only on this machine), not ${url.protocol}`;
@@ -369,8 +369,8 @@ function sentReason(reason: string): string {
 }
 
 export async function runPush(options: PushOptions): Promise<ExitCode> {
-  const apiUrl = (options.apiUrl ?? process.env["STANCHLY_API_URL"] ?? "").replace(/\/+$/, "");
-  const token = options.token ?? process.env["STANCHLY_TOKEN"] ?? "";
+  const apiUrl = (options.apiUrl ?? process.env["STANCHIT_API_URL"] ?? "").replace(/\/+$/, "");
+  const token = options.token ?? process.env["STANCHIT_TOKEN"] ?? "";
   if (!apiUrl || !token) {
     /*
      * Name the one that is missing. Both were reported as "needs a control plane to push to",
@@ -381,8 +381,8 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     process.stderr.write(
       [
         red(`push needs ${missing}.`),
-        ...(!apiUrl ? [dim("  --api <url> or STANCHLY_API_URL")] : []),
-        ...(!token ? [dim("  --token <token> or STANCHLY_TOKEN")] : []),
+        ...(!apiUrl ? [dim("  --api <url> or STANCHIT_API_URL")] : []),
+        ...(!token ? [dim("  --token <token> or STANCHIT_TOKEN")] : []),
         "",
       ].join("\n"),
     );
@@ -409,7 +409,7 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    */
   if (UNSENDABLE.test(token)) {
     process.stderr.write(
-      `${red("push refused:")} the collector token (${options.token !== undefined ? "--token" : "STANCHLY_TOKEN"}) contains a line break or NUL; a secret saved with a trailing newline is the usual cause\n`,
+      `${red("push refused:")} the collector token (${options.token !== undefined ? "--token" : "STANCHIT_TOKEN"}) contains a line break or NUL; a secret saved with a trailing newline is the usual cause\n`,
     );
     return EXIT_INCOMPLETE;
   }
@@ -418,7 +418,7 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    * runs, and in shell history after. Not refused, since scripts depend on it; said.
    */
   if (options.token !== undefined) {
-    process.stderr.write(`${yellow("note:")} --token is visible to other processes on this machine; prefer STANCHLY_TOKEN.\n`);
+    process.stderr.write(`${yellow("note:")} --token is visible to other processes on this machine; prefer STANCHIT_TOKEN.\n`);
   }
 
   /*
@@ -432,7 +432,7 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
    * the control plane says the organization does. Asked while the servers are read, which takes
    * longer; the answer is waited for only once they have been.
    */
-  const offHere = options.advisories === false ? "turned off by --no-advisories" : advisoriesOffByEnv() ? "turned off by STANCHLY_ADVISORIES" : undefined;
+  const offHere = options.advisories === false ? "turned off by --no-advisories" : advisoriesOffByEnv() ? "turned off by STANCHIT_ADVISORIES" : undefined;
   const advisoryPlan: Promise<AdvisoryPlan> =
     offHere !== undefined ? Promise.resolve({ lookUp: false, status: "off", reason: offHere }) : askAdvisoryPlan(apiUrl, token, options.timeoutMs);
   const pinNotes: string[] = [];
@@ -733,7 +733,7 @@ export async function runPush(options: PushOptions): Promise<ExitCode> {
     process.stderr.write(`${yellow("note:")} ${what} contains a line break or NUL, so it was left out; the reading goes unsigned.\n`);
     return undefined;
   };
-  const buildToken = sendable(build && "token" in build ? build.token : undefined, "the identity token (STANCHLY_ID_TOKEN)");
+  const buildToken = sendable(build && "token" in build ? build.token : undefined, "the identity token (STANCHIT_ID_TOKEN)");
   const readingToken = sendable(reading && "token" in reading ? reading.token : undefined, "the reading token");
 
   let response: Response;

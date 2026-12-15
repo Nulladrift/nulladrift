@@ -51,11 +51,11 @@ let root: string;
 let market: string;
 let marker: string;
 const saved: Record<string, string | undefined> = {};
-const ENV = ["STANCHLY_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN"];
+const ENV = ["STANCHIT_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN"];
 
 beforeAll(() => {
   for (const name of ENV) saved[name] = process.env[name];
-  process.env["STANCHLY_TEST_LOCAL_SOURCES"] = "1";
+  process.env["STANCHIT_TEST_LOCAL_SOURCES"] = "1";
   delete process.env["GITHUB_TOKEN"];
   delete process.env["GH_TOKEN"];
 });
@@ -68,7 +68,7 @@ afterAll(() => {
 });
 
 beforeEach(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), "stanchly-plugin-code-")));
+  base = await realpath(await mkdtemp(join(tmpdir(), "stanchit-plugin-code-")));
   root = join(base, "project");
   market = join(base, "market");
   marker = join(base, "ran");
