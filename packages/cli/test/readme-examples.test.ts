@@ -33,7 +33,7 @@ interface Step {
 
 /** What one GitHub Actions step of stanchit's does: start servers, deliver a report, or neither. */
 function role(step: Step): "starts servers" | "delivers" | undefined {
-  if (step.uses?.startsWith("StanchIt/stanchit@")) {
+  if (step.uses?.startsWith("Stanchit/stanchit@")) {
     const command = step.with?.command ?? "check";
     return command === "comment" || command === "issue" ? "delivers" : "starts servers";
   }

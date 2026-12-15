@@ -85,4 +85,4 @@ None of them is published yet: each is to be run on its real CI first (see
 - **Azure Pipelines:** create a Marketplace publisher `stanchit`, then
   `npx tfx-cli extension create --manifest-globs vss-extension.json` in `azure/` and upload it.
 - **Buildkite:** push `buildkite/` as the root of a repository named `stanchit-buildkite-plugin`
-  and tag `v0.30.0`. Pipelines use it as `StanchIt/stanchit#v0.30.0`.
+  and tag `v0.30.0`. Pipelines use it as `Stanchit/stanchit#v0.30.0`.

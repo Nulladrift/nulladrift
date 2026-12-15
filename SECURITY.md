@@ -81,7 +81,7 @@ together, and you are credited unless you ask otherwise.
   committed `node_modules/stanchit`, a project `.npmrc`, a program first on `PATH`, or on Windows
   a file named like the launcher in the folder the server starts in), choose the
   registry an artifact is checked against, or make `policy export` or `run --log` write through a
-  link it planted. [GHSA-x8fr-ph45-66gq](https://github.com/StanchIt/stanchit/security/advisories/GHSA-x8fr-ph45-66gq) was of this kind.
+  link it planted. [GHSA-x8fr-ph45-66gq](https://github.com/Stanchit/stanchit/security/advisories/GHSA-x8fr-ph45-66gq) was of this kind.
 - **Script injection in the shipped workflows, the GitHub Action (`action.yml`) or the CI
   integrations in `integrations/`,** or any other path by which a pull request can make CI run
   attacker-controlled code or exfiltrate a secret.
