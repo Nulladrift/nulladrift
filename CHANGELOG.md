@@ -14,7 +14,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 - **Renamed to Stanchit.** The CLI is published as `stanchit` and the engine as
   `@stanchit/core`; the command is `stanchit` (`npx stanchit check`), the GitHub Action is
-  `Stanchit/stanchit`, and the site is stanchit.com. Everything the CLI reads or writes under the old
+  `StanchIt/stanchit`, and the site is stanchit.com. Everything the CLI reads or writes under the old
   name has the new one: the variables (`STANCHIT_TOKEN`, `STANCHIT_API_URL`, `STANCHIT_ADVISORIES`
   and the rest), the headers it sends a control plane, its user agent, the name it gives MCP
   servers as a client, and `~/.config/stanchit` for stored credentials and the telemetry setting.
@@ -1085,7 +1085,7 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   only to gitlab.com or an address the job names; a token containing a line break is refused
   rather than quoted in an error.
 
-Fixes for [GHSA-x8fr-ph45-66gq](https://github.com/Stanchit/stanchit/security/advisories/GHSA-x8fr-ph45-66gq),
+Fixes for [GHSA-x8fr-ph45-66gq](https://github.com/StanchIt/stanchit/security/advisories/GHSA-x8fr-ph45-66gq),
 in `stanchit` and `@stanchit/core` 0.16.0 to 0.18.0. **After upgrading, run
 `policy export --wrap` again and redeploy the allowlists**: the wrapped command has changed, and
 clients compare every argument.
@@ -1323,7 +1323,7 @@ Fixes from a security review of the CLI, the engine and the GitHub Action. Upgra
 
 ### Added
 
-- **A GitHub Action.** `uses: Stanchit/stanchit@v0.13.0` runs `check`, or `push` with a
+- **A GitHub Action.** `uses: StanchIt/stanchit@v0.13.0` runs `check`, or `push` with a
   token and the control plane's address, at the stanchit release the action came with. It
   uses the runner's Node when that is 22 or later and sets up 22 otherwise, so a job that already
   chose a newer Node keeps it. Every input reaches the CLI through the environment rather than

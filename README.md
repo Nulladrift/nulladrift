@@ -345,7 +345,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Stanchit/stanchit@v0.30.0
+      - uses: StanchIt/stanchit@v0.30.0
 ```
 
 That runs `check` against the committed lock, with the stanchit release the action came with,
@@ -359,7 +359,7 @@ To post the findings on the pull request, give the job `pull-requests: write` an
 token:
 
 ```yaml
-      - uses: Stanchit/stanchit@v0.30.0
+      - uses: StanchIt/stanchit@v0.30.0
         with:
           args: --comment
         env:
@@ -370,7 +370,7 @@ To send each reading to a control plane instead, which decides the verdict and k
 add `id-token: write` to the permissions so the reading is signed by the build that sent it:
 
 ```yaml
-      - uses: Stanchit/stanchit@v0.30.0
+      - uses: StanchIt/stanchit@v0.30.0
         with:
           command: push
           api-url: ${{ vars.STANCHIT_API_URL }}
@@ -416,7 +416,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Stanchit/stanchit@v0.30.0
+      - uses: StanchIt/stanchit@v0.30.0
         id: stanchit
         with:
           sarif: stanchit.sarif
@@ -455,7 +455,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Stanchit/stanchit@v0.30.0
+      - uses: StanchIt/stanchit@v0.30.0
         id: check
         with:
           report: stanchit-report.json
@@ -475,7 +475,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: stanchit-report
-      - uses: Stanchit/stanchit@v0.30.0
+      - uses: StanchIt/stanchit@v0.30.0
         with:
           command: comment
           args: --report stanchit-report.json
@@ -525,7 +525,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: Stanchit/stanchit@v0.30.0
+      - uses: StanchIt/stanchit@v0.30.0
         id: check
         with:
           report: stanchit-report.json
@@ -545,7 +545,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: stanchit-report
-      - uses: Stanchit/stanchit@v0.30.0
+      - uses: StanchIt/stanchit@v0.30.0
         with:
           command: issue
           args: --report stanchit-report.json
