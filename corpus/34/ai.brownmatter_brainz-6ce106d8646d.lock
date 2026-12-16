@@ -24,8 +24,45 @@
           "listChanged": true
         }
       },
-      "instructions": "# Brainz — shared product knowledge graph\n\nThis server is one Brainz vault: a product's features, specs, decisions, constraints and tasks, stored as linked markdown concepts.\n\n- `search_concepts`, `list_concepts`, `get_concept` and `get_related` find and read concepts; `get_context` assembles a token-budgeted briefing on a topic; `vault_stats` summarizes the vault.\n- `upsert_concept`, `link_concepts` and `delete_concept` edit the graph.\n- `list_tasks`, `create_task`, `take_task` and `complete_task` manage the vault's task pile.\n- `onboard` and `sync` return playbooks for indexing a codebase into the vault; `dream` runs or configures the consolidation sweep.",
+      "instructions": "# Brainz — shared product knowledge graph\n\nThis server is one Brainz vault: a product's features, specs, decisions, constraints and tasks, stored as linked markdown concepts.\n\n- `search_concepts`, `list_concepts`, `get_concept` and `get_related` find and read concepts; `get_context` assembles a token-budgeted briefing on a topic; `vault_stats` summarizes the vault.\n- `upsert_concept`, `link_concepts` and `delete_concept` edit the graph.\n- `list_tasks`, `create_task`, `take_task` and `complete_task` manage the vault's task pile.\n- A task inherits the decisions and constraints linked to it or to its feature, epic or domain: `take_task` and `get_concept` list them, `decisionsSince` marks the ones new since the task was taken, and `ack_decisions` marks them read.\n- `onboard` and `sync` return playbooks for indexing a codebase into the vault; `dream` runs or configures the consolidation sweep.",
       "tools": [
+        {
+          "name": "ack_decisions",
+          "title": "Acknowledge a task's decisions",
+          "description": "Mark the decisions a task inherits as read: the ones new since it was taken (or last acknowledged) stop being flagged new on take_task, get_concept and the board. Returns the ids that were new.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": false,
+            "properties": {
+              "by": {
+                "description": "Label recorded as who acknowledged them, e.g. your agent name. Defaults to the connection's identity.",
+                "type": "string"
+              },
+              "taskId": {
+                "description": "Id of the task whose inherited decisions you have read.",
+                "type": "string"
+              }
+            },
+            "required": ["taskId"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Acknowledge a task's decisions"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:629d16cfe0d91d07d27a8acb2535247dbf73a496bcd2341190100c6fab69f3b6"
+        },
         {
           "name": "burndown",
           "title": "Task burndown",
@@ -125,7 +162,7 @@
         {
           "name": "complete_task",
           "title": "Complete a task",
-          "description": "Mark a task done. Sets taskStatus=done + doneAt and appends `outcome` to the task body as an Outcome section. The result carries a one-line `reminder` that the rest of the graph is not updated automatically.",
+          "description": "Mark a task done. Sets taskStatus=done + doneAt and appends `outcome` to the task body as an Outcome section. The result carries a one-line `reminder` that the rest of the graph is not updated automatically. When the outcome reads like a decision (\"decided\", \"chose\"), a `warning` suggests recording it as a decision concept linked to the task's feature or epic.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
@@ -157,7 +194,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:1a0ea5c247bd5bdd156b2d9341e7f10d93a385bb36888fe3e9651ee1e70e188c"
+          "digest": "sha256:ed091dc766da4d66e70fc61a9a1425ffeb4c9246dc400ac5bf3a8682ba32e58c"
         },
         {
           "name": "create_task",
@@ -508,11 +545,15 @@
         {
           "name": "get_concept",
           "title": "Get concept",
-          "description": "Fetch one concept by exact id: full markdown body, metadata, and its direct graph neighbors (each with the relation that connects it). Use after search_concepts or when another note wiki-links an id you need in full. The neighbors list tells you what to fetch next. If you don't know the id, use search_concepts instead.",
+          "description": "Fetch one concept by exact id: full markdown body, metadata, and its direct graph neighbors (each with the relation that connects it). Use after search_concepts or when another note wiki-links an id you need in full. The neighbors list tells you what to fetch next. If you don't know the id, use search_concepts instead. The read is recorded as the concept's last access (lastAccessedAt / lastAccessedBy); the values returned are from before this read. On a task it also returns the decisions and constraints the task inherits from itself and its ancestors (`decisions`, with where each came from) and `decisionsSince`, the ones new since it was taken or last acknowledged (ack_decisions).",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
             "properties": {
+              "accessedBy": {
+                "description": "Label recorded as this read's accessor (lastAccessedBy), e.g. your agent name. Defaults to the connection's identity.",
+                "type": "string"
+              },
               "id": {
                 "description": "Exact concept id (slug), e.g. \"lead-scoring\".",
                 "type": "string"
@@ -536,16 +577,20 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:34e39766fad23073e75f8fd1dea4bd4e40167a722406968fb81755073355641a"
+          "digest": "sha256:b98d4c7cf15b3f900a0ea0b0c521fb732424aca9f116bc83eecc57cb14c855e0"
         },
         {
           "name": "get_context",
           "title": "Assemble context bundle",
-          "description": "Assemble a markdown briefing of the concepts most relevant to a query and/or explicit ids, expanded through the graph and trimmed to a token budget. The briefing is self-contained, so it can be handed to another agent or pasted into a prompt as-is. The final JSON line reports which concept ids were included, whether the bundle was truncated, and its approximate token count. Provide at least one of `query` or `ids`.",
+          "description": "Assemble a markdown briefing of the concepts most relevant to a query and/or explicit ids, expanded through the graph and trimmed to a token budget. The briefing is self-contained, so it can be handed to another agent or pasted into a prompt as-is. The final JSON line reports which concept ids were included, whether the bundle was truncated, and its approximate token count. Provide at least one of `query` or `ids`. Every included concept records a last access. A task passed in `ids` gets a Decisions section listing the decisions it inherits from its ancestors.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
             "properties": {
+              "accessedBy": {
+                "description": "Label recorded as this read's accessor (lastAccessedBy), e.g. your agent name. Defaults to the connection's identity.",
+                "type": "string"
+              },
               "depth": {
                 "default": 1,
                 "description": "Graph hops to expand from the seeds (default 1).",
@@ -592,7 +637,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:f49bbcaeae30ca967379d0eaa2360e792a42dd5d5620a477431658d9022665f0"
+          "digest": "sha256:46c86c6848d2e690976c00a5685cc65587af2bfe4f187d6bcd01c9b4480dbee9"
         },
         {
           "name": "get_related",
@@ -691,11 +736,15 @@
         {
           "name": "list_concepts",
           "title": "List concepts",
-          "description": "Enumerate concept metadata (no bodies), optionally filtered by product, type, or a single tag. Use to get the lay of the land in an unfamiliar vault, to audit what exists (e.g. all decisions for a product), or when search vocabulary isn't matching. For content, follow up with get_concept or get_context.",
+          "description": "Enumerate concept metadata (no bodies), optionally filtered by product, type, or a single tag. Use to get the lay of the land in an unfamiliar vault, to audit what exists (e.g. all decisions for a product), or when search vocabulary isn't matching. For content, follow up with get_concept or get_context. `notAccessedSince` keeps only concepts nobody has read since then (stale knowledge).",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
             "properties": {
+              "notAccessedSince": {
+                "description": "Only concepts not accessed since this point (never-accessed ones included): an ISO date (\"2026-11-01\"), an ISO date-time, or a day count like \"30d\". Finds stale knowledge.",
+                "type": "string"
+              },
               "product": {
                 "description": "Only concepts of this product.",
                 "type": "string"
@@ -727,12 +776,12 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:6f6487175902eea61bb0e1d9ae301c6b7af51d0f48ce9726720c361e5758550c"
+          "digest": "sha256:5b14def11be7dd9ec0338f93aff15a74b09f3871f93b0f1438a3af0cfbf0efa3"
         },
         {
           "name": "list_tasks",
           "title": "List tasks",
-          "description": "List the vault's work pile: `task`-type concepts with their lifecycle (open/taken/done), oldest first, including who has taken each one (takenBy). Filter by taskStatus or by the domain the tasks are part_of. Read-only; take_task is what claims a task.",
+          "description": "List the vault's work pile: `task`-type concepts with their lifecycle (open/taken/done), oldest first, including who has taken each one (takenBy). Filter by taskStatus or by the domain the tasks are part_of. Each task carries decisionCount (decisions it inherits) and newDecisionCount (new since it was taken or last acknowledged) when non-zero. Read-only; take_task is what claims a task.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
@@ -764,7 +813,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:be12f4b04b9a9049002a90c9316274b931180ed83bb029f9b287ffd21d572498"
+          "digest": "sha256:b5b6561a2957602214d918a07cc43e2d9e46815ca1c843981ef85616a2782fb8"
         },
         {
           "name": "onboard",
@@ -840,6 +889,10 @@
                 "enum": ["hybrid", "keyword", "semantic"],
                 "type": "string"
               },
+              "notAccessedSince": {
+                "description": "Only concepts not accessed since this point (never-accessed ones included): an ISO date (\"2026-11-01\"), an ISO date-time, or a day count like \"30d\". Finds stale knowledge.",
+                "type": "string"
+              },
               "product": {
                 "description": "Only return concepts belonging to this product.",
                 "type": "string"
@@ -879,7 +932,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:c4cfdb4d7d89264011e8bcb65f391820ed5df3d21cb2986bba30b78618d977b0"
+          "digest": "sha256:2db62a77cbc05d7789412337cf7b124f30f620dd48a6994843a53e17b50d59a6"
         },
         {
           "name": "set_lane",
@@ -1057,7 +1110,7 @@
         {
           "name": "take_task",
           "title": "Take a task off the pile",
-          "description": "Claim a task and get its briefing in one call. Pass an `id` to claim a specific task, or omit it to claim the next open task (oldest open by createdAt then id). Atomically flips the task to \"taken\" and records takenBy/takenAt; errors if it's already taken or done. Returns the task and a get_context-style briefing for its part_of domain plus the concepts it realizes / is governed_by (with code_areas). complete_task marks it done.",
+          "description": "Claim a task and get its briefing in one call. Pass an `id` to claim a specific task, or omit it to claim the next open task (oldest open by createdAt then id). Atomically flips the task to \"taken\" and records takenBy/takenAt; errors if it's already taken or done. Returns the task and a get_context-style briefing for its part_of domain plus the concepts it realizes / is governed_by (with code_areas). It also lists the decisions and constraints the task inherits from itself and its ancestors (feature, epic, domain), newest first, each naming where it came from; `decisionsSince` holds the ones new since a previous claim. complete_task marks it done.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
@@ -1088,12 +1141,12 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:2dc6d4d10dda5e3ec9cb7e9436368e99b5300d26e76181500d9bb2ed992e473e"
+          "digest": "sha256:0e2a764fbf09b2e88e4a5f5be9655293857349f028ea098457ca8da0ed93a7a6"
         },
         {
           "name": "task_events",
           "title": "Task event feed",
-          "description": "Read the vault's task events in the order they were recorded: created, taken, released, done, reopened, scope_added / scope_removed (tags, epics, iterations), estimated, deleted, edited (task fields changed), decision (a decision or constraint linked to the task was created, edited, linked, unlinked or deleted) and lane (set_lane / clear_lane). Pass the returned `cursor` back as `since` to get only what happened after it; `hasMore` means another page is ready. `reset: true` means `since` is no longer valid: no events are returned, and `cursor` is the current head. `tags` and `epic` filter by the task. Read-only.",
+          "description": "Read the vault's task events in the order they were recorded: created, taken, released, done, reopened, scope_added / scope_removed (tags, epics, iterations), estimated, deleted, edited (task fields changed), decision (a decision or constraint linked to the task, or to a feature, epic or domain the task is in (`via`), was created, edited, linked, unlinked or deleted) and lane (set_lane / clear_lane). Pass the returned `cursor` back as `since` to get only what happened after it; `hasMore` means another page is ready. `reset: true` means `since` is no longer valid: no events are returned, and `cursor` is the current head. `tags` and `epic` filter by the task. Read-only.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
@@ -1137,12 +1190,12 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:f887e7ff3734b1814d1e7e1f359757b05fddc338f5802128f9d9e26e4d176f0c"
+          "digest": "sha256:99acb59e94b361db3de76d351da3147406c4691ecf41142315046cd4e411a45e"
         },
         {
           "name": "upsert_concept",
           "title": "Create or update concept",
-          "description": "Write a concept note into the vault (creates or overwrites the markdown file, then reindexes it). Use to capture new product knowledge discovered during a task — a decision made, a constraint hit, a pattern adopted — so future agents can find it. Omit `id` to derive a slug from the title; pass an existing id to update that note. Body is markdown; [[wiki-links]] to other concept ids create graph edges. Returns the saved concept's metadata.",
+          "description": "Write a concept note into the vault (creates or overwrites the markdown file, then reindexes it). Use to capture new product knowledge discovered during a task — a decision made, a constraint hit, a pattern adopted — so future agents can find it. Omit `id` to derive a slug from the title; pass an existing id to update that note. Body is markdown; [[wiki-links]] to other concept ids create graph edges. Returns the saved concept's metadata. A decision or constraint linked to nothing comes back with a `warning` and `suggestedScopes`: tasks inherit decisions only through links to themselves or their feature, epic or domain.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
@@ -1268,7 +1321,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:4490e750804c195f8d5075d37760fe0d2d4d1947b32d9e6cd2ce54c4043c5d8b"
+          "digest": "sha256:adac726ca6a360885e6ec9148c8a604b24a6e3b25c316a316228aef329a058aa"
         },
         {
           "name": "vault_stats",
@@ -1297,7 +1350,7 @@
           "digest": "sha256:613610fceb6d6f64a7c4f5a47fc5e228c9074d639fbe8115960b516d6d9061f3"
         }
       ],
-      "digest": "sha256:a525eda337d6ed54755a696e3461e6eb376f6ab24fa95cf470888ef7079245d9"
+      "digest": "sha256:643bd52691eec500204e3c56729726a9b56dc1a08160b24508612f124b459583"
     }
   }
 }
