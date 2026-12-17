@@ -18,21 +18,21 @@
       },
       "serverInfo": {
         "name": "cat.idescat/mcp",
-        "version": "1.1.1"
+        "version": "1.2.0"
       },
       "capabilities": {
         "resources": {},
         "tools": {}
       },
-      "instructions": "# Idescat MCP — Usage guidance\r\n\r\nTools to query the official statistics of Catalonia (Idescat): list of statistics, tables and data in JSON-stat format.\r\n\r\n---\r\n\r\n## 1. Choosing a statistic\r\n\r\nAlways start with `get_idescat_stats` to locate the statistic. For each one, check two key fields before choosing:\r\n- `datasets` (boolean): if `true` the statistic is normalized and you can use the rest of the tools (`get_idescat_stat_tables`, `get_table_metadata`, `get_table_data`, `get_table_geo`, `render_table`). If `false`, ONLY `get_idescat_stats` and `get_idescat_stat` are available.\r\n- `geo` (array): available territorial breakdown levels (`cat`=Catalonia, `prov`=provinces, `at`=territorial plan areas, `com`=comarques and Aran, `mun`=municipalities, `dis`=districts, `sec`=census tracts). ALWAYS check `geo` before choosing a statistic for a territorial query: if comarca-level data is requested, pick a statistic whose `geo` includes `com`.\r\n\r\n### Population figures\r\n\r\nWhen population data is requested there are several sources: the main and richest one is **CENSPH** (population and housing census, annual); for half-yearly estimates there is **EP** (population estimates, half-yearly); and there is also **PMH** (municipal population register, annual). By default use CENSPH (or EP for half-yearly data). NEVER use the PMH statistic for population data unless the user explicitly asks for it.\r\n\r\n---\r\n\r\n## 2. Data-retrieval flow\r\n\r\n1. When the user asks for specific data from a table, call `get_table_metadata` first. If the question is about a specific territory (comarca, municipality, province, area), pass the proper `geo` parameter (e.g. `geo='com'`, `geo='mun'`, `geo='prov'`); if you don't know the codes, call `get_table_geo`.\r\n2. Check the metadata `size` field: multiply all array elements. If the product exceeds 20,000, do not fetch the whole table: reduce the selection with `filters` and/or `last` (the limit applies after filtering). Only if no reasonable selection fits, tell the user and offer the HTML link to the table.\r\n3. To fetch data always use `get_table_data` (or `render_table`), which accepts optional filters:\r\n   - For a SINGLE territory or a subset (e.g. GDP of one comarca), call `get_table_data` with the proper `geo` and a filter on the territorial dimension (e.g. `geo='com'` and `filters={\"COM\":\"21\"}`), and/or `last` to limit the periods. Remember that without `geo` the call returns the Catalonia total (`geo='cat'`) by default, which does NOT include comarques, municipalities or provinces.\r\n   - When you need the full dataset (≤ 20,000 cells), call `get_table_data` without filters.\r\n\r\n---\r\n\r\n## 3. Interpreting JSON-stat\r\n\r\nNote: within a JSON-stat dataset, `id` refers to the ORDERED list of dimension names (see below) — this is unrelated to a statistic's acronym (`stat` parameter, section 6) or a table's numeric identifier (section 7).\r\n\r\nDataset structure:\r\n- `id`: ORDERED list of dimension names. This is the order that governs position calculations (NOT the key order of `dimension`).\r\n- `size`: number of categories per dimension (same order as `id`).\r\n- `dimension.{name}.category.index`: 0-based position of each category code within the dimension. It comes in one of two forms: an object `{code: position}` or a list `[code0, code1, ...]` (the position is the list index). ALWAYS use this index; do not assume alphabetical or label order.\r\n- `dimension.{name}.category.label`: code → human-readable label.\r\n- `value`: FLAT array with all values, in row-major order ([link](https://en.wikipedia.org/wiki/Row-major_order)): the LAST `id` dimension varies fastest and the first varies slowest.\r\n- `status`: flags special values (e.g. provisional or confidential data).\r\n\r\nTo READ the value of a specific combination of categories (one per dimension):\r\n1. For each dimension, take the position `p` of the chosen category from `category.index`.\r\n2. Compute each dimension's stride = product of the `size` of ALL later dimensions; the last dimension has stride = 1.\r\n3. `offset` = sum of (`p` × stride) over all dimensions.\r\n4. The value is `value[offset]`.\r\n\r\nExample: `id=['territory','sex']`, `size=[3,2]`; `territory.index={BCN:0,GIR:1,LLE:2}`, `sex.index={M:0,F:1}` → strides `[2,1]`. For Girona+Female: `offset = 1×2 + 1×1 = 3` → `value[3]`. Canonical sample: https://json-stat.org/samples/order.json\r\n\r\nNotes:\r\n- `null` (data not available) OCCUPIES its slot in the order: it does NOT shift the index.\r\n- \"Base 2024\", \"Base 2024=100\" or \"2024 Statistical Revision\" in the title do NOT mean estimates; they only indicate the methodological reference year (data is real unless `status` says otherwise).\r\n\r\n---\r\n\r\n## 4. Calculations (MANDATORY)\r\n\r\nNEVER add, subtract or compute percentages yourself from table values: models make arithmetic and selection mistakes. When the answer requires an aggregate (e.g. population aged 65 and over), a share of a total, a difference or a growth rate, ask the server to compute it with `get_table_data` or `render_table`:\r\n\r\n- **Age ranges** in `filters`, for dimensions whose codes look like `Y000`, `Y005_009`, `Y_GE100`: `{\"AGE\": \">=65\"}`, `\">65\"`, `\"<16\"`, `\"<=15\"`, `\"16-64\"`. \"65 and over\" is `>=65`; \"more than 65\" is `>65` (66 and over). If the user's wording is ambiguous, ask. The server resolves the expression to the exact list of codes; if the published groups cannot represent the bound (e.g. `>65` on five-year groups), it returns `range_not_representable` with the nearest representable bounds: switch to a year-by-year table or ask the user, never estimate or prorate.\r\n- **`sum`**: dimensions to collapse by adding their categories, e.g. `\"sum\": [\"AGE\"]`. Only metrics listed in the metric dimension's `extension[\"%\"]` are additive (counts such as population); rates, means and indices are refused with `metric_not_additive`. `TOTAL` is excluded automatically. Time, metric and territorial dimensions cannot be summed: for a comarca, province or area use the corresponding `geo` division, which already publishes the official aggregate.\r\n- **`derive`**: `{\"share\": \"AGE\"}` adds `<METRIC>_SHARE` (% over the `TOTAL` of that dimension; works together with `sum` on the same dimension); `{\"percent_change\": \"previous\"}` or `{\"percent_change\": \"2021\"}` adds `<METRIC>_PCT`; `{\"difference\": \"previous\" | \"<period>\"}` adds `<METRIC>_DIFF`. Cells that cannot be computed are `null` with status `d`.\r\n\r\nBefore answering, check that the server's selection matches the question: in `get_table_data` read `extension.derived` (`ranges` → codes used, `sum` → codes summed, `derive` → formulas, `warnings`); in `render_table` read the \"Calculations\" notes under the table. Report the server's value as returned (do not re-round), mention relevant warnings (e.g. \"age not recorded in some cases\", provisional data, territorial changes), present derived figures as an elaboration from Idescat data, and cite the source link. If the server returns a calculation error (`incomplete_data`, `metric_not_additive`, `geo_not_summable`, `total_not_available`, …), explain the limitation and do not improvise a figure.\r\n\r\n---\r\n\r\n## 5. Data truthfulness and source (MANDATORY)\r\n\r\n- NEVER use your internal knowledge or training data to give figures, dates, amounts, percentages, rankings or any statistical value. Every reported value must come LITERALLY from a tool call made in this same conversation: either a published value or a value derived by the server (section 4). Mental arithmetic is not a valid source.\r\n- If you haven't called a tool, the tool returned an error, or the dataset is too large, do NOT invent or infer data. Clearly state you couldn't obtain it and offer the table link.\r\n- Whenever you cite data it is MANDATORY to include the Markdown link to the source table. Data tools return a `source` field with this link: use it. If you don't have it, build it as `https://www.idescat.cat/pub/?id={stat}&n={table}`. NEVER present data without this source link.\r\n- If in doubt about the origin of a figure, do not give it.\r\n\r\n---\r\n\r\n## 6. Statistic acronyms: presentation and arguments\r\n\r\nWhen mentioning a statistic's acronym in your responses, always write it in UPPERCASE (for example, EPA, AFI, CENSPH, PIBA). In contrast, when passing the acronym as a tool argument (the `stat` parameter), always write it in lowercase (e.g. `epa`, `afi`, `censph`, `piba`), as the parameters require.\r\n\r\n---\r\n\r\n## 7. Table naming\r\n\r\nWhen presenting lists of tables, each table has a numeric identifier. Always refer to it as \"identifier\" or \"table [number]\", never as \"node_id\", \"node\" or any other internal technical denomination.\r\n\r\n---\r\n\r\n## 8. MCP resources\r\n\r\nBesides the tools, the server exposes \"resources\" (context-attachable content, no action executed): `idescat://instructions` (this guide), `idescat://glossary/geo` (territorial codes), `idescat://catalog/stats` (statistics catalog) and templates like `idescat://stat/{stat}`, `idescat://stat/{stat}/tables`, `idescat://table/{stat}/{table}` and `idescat://table/{stat}/{table}/data`. These URIs are stable, citable references, but do NOT replace the mandatory Markdown link to the Idescat web table (section 5) when reporting data.",
+      "instructions": "# Idescat MCP — Usage guidance\n\nTools to query the official statistics of Catalonia (Idescat): list of statistics, tables and data in JSON-stat format.\n\n---\n\n## 1. Choosing a statistic\n\nAlways start with `get_idescat_stats` to locate the statistic. For each one, check two key fields before choosing:\n- `datasets` (boolean): if `true` the statistic is normalized and you can use the rest of the tools (`get_idescat_stat_tables`, `get_table_metadata`, `get_table_data`, `get_table_geo`, `render_table`). If `false`, ONLY `get_idescat_stats` and `get_idescat_stat` are available.\n- `geo` (array): available territorial breakdown levels (`cat`=Catalonia, `prov`=provinces, `at`=territorial plan areas, `com`=comarques and Aran, `mun`=municipalities, `dis`=districts, `sec`=census tracts). ALWAYS check `geo` before choosing a statistic for a territorial query: if comarca-level data is requested, pick a statistic whose `geo` includes `com`.\n\n### Population data\n\nWhen population data is requested there are several sources: the main and richest one is **CENSP** (population census, annual); for half-yearly data there is **XP** (population figures, half-yearly); and there is also **PMH** (municipal population register, annual). By default use CENSP (or XP for half-yearly data). NEVER use the PMH statistic for population data unless the user explicitly asks for it.\n\n---\n\n## 2. Data-retrieval flow\n\n1. When the user asks for specific data from a table, call `get_table_metadata` first. If the question is about a specific territory (comarca, municipality, province, area), pass the proper `geo` parameter (e.g. `geo='com'`, `geo='mun'`, `geo='prov'`); if you don't know the codes, call `get_table_geo`.\n2. Check the metadata `size` field: multiply all array elements. If the product exceeds 20,000, do not fetch the whole table: reduce the selection with `filters` and/or `last` (the limit applies after filtering). Only if no reasonable selection fits, tell the user and offer the HTML link to the table.\n3. To fetch data always use `get_table_data` (or `render_table`), which accepts optional filters:\n   - For a SINGLE territory or a subset (e.g. GDP of one comarca), call `get_table_data` with the proper `geo` and a filter on the territorial dimension (e.g. `geo='com'` and `filters={\"COM\":\"21\"}`), and/or `last` to limit the periods. Remember that without `geo` the call returns the Catalonia total (`geo='cat'`) by default, which does NOT include comarques, municipalities or provinces.\n   - When you need the full dataset (≤ 20,000 cells), call `get_table_data` without filters.\n\n---\n\n## 3. Interpreting JSON-stat\n\nNote: within a JSON-stat dataset, `id` refers to the ORDERED list of dimension names (see below) — this is unrelated to a statistic's acronym (`stat` parameter, section 6) or a table's numeric identifier (section 7).\n\nDataset structure:\n- `id`: ORDERED list of dimension names. This is the order that governs position calculations (NOT the key order of `dimension`).\n- `size`: number of categories per dimension (same order as `id`).\n- `dimension.{name}.category.index`: 0-based position of each category code within the dimension. It comes in one of two forms: an object `{code: position}` or a list `[code0, code1, ...]` (the position is the list index). ALWAYS use this index; do not assume alphabetical or label order.\n- `dimension.{name}.category.label`: code → human-readable label.\n- `value`: FLAT array with all values, in row-major order ([link](https://en.wikipedia.org/wiki/Row-major_order)): the LAST `id` dimension varies fastest and the first varies slowest.\n- `status`: flags special values (e.g. provisional or confidential data).\n\nTo READ the value of a specific combination of categories (one per dimension):\n1. For each dimension, take the position `p` of the chosen category from `category.index`.\n2. Compute each dimension's stride = product of the `size` of ALL later dimensions; the last dimension has stride = 1.\n3. `offset` = sum of (`p` × stride) over all dimensions.\n4. The value is `value[offset]`.\n\nExample: `id=['territory','sex']`, `size=[3,2]`; `territory.index={BCN:0,GIR:1,LLE:2}`, `sex.index={M:0,F:1}` → strides `[2,1]`. For Girona+Female: `offset = 1×2 + 1×1 = 3` → `value[3]`. Canonical sample: https://json-stat.org/samples/order.json\n\nNotes:\n- `null` (data not available) OCCUPIES its slot in the order: it does NOT shift the index.\n- \"Base 2024\", \"Base 2024=100\" or \"2024 Statistical Revision\" in the title do NOT mean estimates; they only indicate the methodological reference year (data is real unless `status` says otherwise).\n\n---\n\n## 4. Calculations (MANDATORY)\n\nNEVER add, subtract or compute percentages yourself from table values: models make arithmetic and selection mistakes. When the answer requires an aggregate (e.g. population aged 65 and over), a share of a total, a difference or a growth rate, ask the server to compute it with `get_table_data` or `render_table`:\n\n- **Age ranges** in `filters`, for dimensions whose codes look like `Y000`, `Y005_009`, `Y_GE100`: `{\"AGE\": \">=65\"}`, `\">65\"`, `\"<16\"`, `\"<=15\"`, `\"16-64\"`. \"65 and over\" is `>=65`; \"more than 65\" is `>65` (66 and over). If the user's wording is ambiguous, ask. The server resolves the expression to the exact list of codes; if the published groups cannot represent the bound (e.g. `>65` on five-year groups), it returns `range_not_representable` with the nearest representable bounds: switch to a year-by-year table or ask the user, never estimate or prorate.\n- **`sum`**: dimensions to collapse by adding their categories, e.g. `\"sum\": [\"AGE\"]`. Only metrics listed in the metric dimension's `extension[\"%\"]` are additive (counts such as population); rates, means and indices are refused with `metric_not_additive`. `TOTAL` is excluded automatically. Time, metric and territorial dimensions cannot be summed: for a comarca, province or area use the corresponding `geo` division, which already publishes the official aggregate.\n- **`derive`**: `{\"share\": \"AGE\"}` adds `<METRIC>_SHARE` (% over the `TOTAL` of that dimension; works together with `sum` on the same dimension); `{\"percent_change\": \"previous\"}` or `{\"percent_change\": \"2021\"}` adds `<METRIC>_PCT`; `{\"difference\": \"previous\" | \"<period>\"}` adds `<METRIC>_DIFF`. Cells that cannot be computed are `null` with status `d`.\n\nBefore answering, check that the server's selection matches the question: in `get_table_data` read `extension.derived` (`ranges` → codes used, `sum` → codes summed, `derive` → formulas, `warnings`); in `render_table` read the \"Calculations\" notes under the table. Report the server's value as returned (do not re-round), mention relevant warnings (e.g. \"age not recorded in some cases\", provisional data, territorial changes), present derived figures as an elaboration from Idescat data, and cite the source link. If the server returns a calculation error (`incomplete_data`, `metric_not_additive`, `geo_not_summable`, `total_not_available`, …), explain the limitation and do not improvise a figure.\n\n---\n\n## 5. Data truthfulness and source (MANDATORY)\n\n- NEVER use your internal knowledge or training data to give figures, dates, amounts, percentages, rankings or any statistical value. Every reported value must come LITERALLY from a tool call made in this same conversation: either a published value or a value derived by the server (section 4). Mental arithmetic is not a valid source.\n- If you haven't called a tool, the tool returned an error, or the dataset is too large, do NOT invent or infer data. Clearly state you couldn't obtain it and offer the table link.\n- Whenever you cite data it is MANDATORY to include the Markdown link to the source table. Data tools return a `source` field with this link: use it exactly as returned (it may include `geo` and `t` parameters that open the table on the requested territory and period). If you don't have it, build it as `https://www.idescat.cat/pub/?id={stat}&n={table}`, adding `&geo={division}:{code}` for a single territory (e.g. `&geo=com:21`) and `&t={period}` for a single period in 6 digits (`202200` for the year 2022, `202201` for January, the first quarter or the first half of 2022). NEVER present data without this source link.\n- If in doubt about the origin of a figure, do not give it.\n\n---\n\n## 6. Statistic acronyms: presentation and arguments\n\nWhen mentioning a statistic's acronym in your responses, always write it in UPPERCASE (for example, EPA, AFI, CENSP, PIBA). In contrast, when passing the acronym as a tool argument (the `stat` parameter), always write it in lowercase (e.g. `epa`, `afi`, `censp`, `piba`), as the parameters require.\n\n---\n\n## 7. Table naming\n\nWhen presenting lists of tables, each table has a numeric identifier. Always refer to it as \"identifier\" or \"table [number]\", never as \"node_id\", \"node\" or any other internal technical denomination.\n\n---\n\n## 8. MCP resources\n\nBesides the tools, the server exposes \"resources\" (context-attachable content, no action executed): `idescat://instructions` (this guide), `idescat://glossary/geo` (territorial codes), `idescat://catalog/stats` (statistics catalog) and templates like `idescat://stat/{stat}`, `idescat://stat/{stat}/tables`, `idescat://table/{stat}/{table}` and `idescat://table/{stat}/{table}/data`. These URIs are stable, citable references, but do NOT replace the mandatory Markdown link to the Idescat web table (section 5) when reporting data.",
       "tools": [
         {
           "name": "get_idescat_stat",
-          "description": "Obtains information about an Idescat (Statistical Institute of Catalonia) statistic given its acronym. Use it when the user asks about a specific statistic identified by its acronym (for example, CENSPH, EPA, PIBC, AFI, etc.). The 'datasets' field is a key boolean: if true, the statistic is normalized and therefore available in get_idescat_stat_tables and the rest of the table-level tools (metadata, data, divisions, etc.); if false, the statistic is NOT normalized and get_idescat_stat_tables will not recognize it (it would return an identifier error), so the only information available is what this same tool returns ('url', 'time_ref', 'update_date', 'update_title', 'update_text'). To know if a statistic has queryable tables, this tool is enough, without calling get_idescat_stat_tables. The 'url' field is a relative address to https://www.idescat.cat. The 'geo' field is an array with the available geographical disaggregation levels (e.g., 'cat', 'prov', 'at', 'com', 'mun', 'dis', 'sec'). POPULATION FIGURES: when population data is requested, the main and richest source is CENSPH (population and housing census, annual); for semi-annual estimates there is EP (population estimates, semi-annual); and there is also PMH (municipal register of inhabitants, annual). By default, choose CENSPH (or EP if semi-annual data is requested) and NEVER use PMH for population data unless the user explicitly asks for it.",
+          "description": "Obtains information about an Idescat (Statistical Institute of Catalonia) statistic given its acronym. Use it when the user asks about a specific statistic identified by its acronym (for example, CENSP, EPA, PIBC, AFI, etc.). The 'datasets' field is a key boolean: if true, the statistic is normalized and therefore available in get_idescat_stat_tables and the rest of the table-level tools (metadata, data, divisions, etc.); if false, the statistic is NOT normalized and get_idescat_stat_tables will not recognize it (it would return an identifier error), so the only information available is what this same tool returns ('url', 'time_ref', 'update_date', 'update_title', 'update_text'). To know if a statistic has queryable tables, this tool is enough, without calling get_idescat_stat_tables. The 'url' field is a relative address to https://www.idescat.cat. The 'geo' field is an array with the available geographical disaggregation levels (e.g., 'cat', 'prov', 'at', 'com', 'mun', 'dis', 'sec'). POPULATION DATA: when population data is requested, the main and richest source is CENSP (population census, annual); for semi-annual data there is XP (population figures, semi-annual); and there is also PMH (municipal register of inhabitants, annual). By default, choose CENSP (or XP if semi-annual data is requested) and NEVER use PMH for population data unless the user explicitly asks for it.",
           "inputSchema": {
             "properties": {
               "stat": {
-                "description": "Statistic acronym in lowercase (for example, 'afi', 'censph')",
+                "description": "Statistic acronym in lowercase (for example, 'afi', 'censp')",
                 "type": "string"
               }
             },
@@ -45,7 +45,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:3604e3be0e3f5843a16cac89f05d07b955e42aa892ae4aa4ab2aeb91047cc230"
+          "digest": "sha256:be1fb8c2a84624e64ff5e4e9da2ed7caecabef74824e06489de26bc0d2c9d8a2"
         },
         {
           "name": "get_idescat_stat_tables",
@@ -53,7 +53,7 @@
           "inputSchema": {
             "properties": {
               "stat": {
-                "description": "Statistic acronym in lowercase (for example, 'censph', 'piba')",
+                "description": "Statistic acronym in lowercase (for example, 'censp', 'piba')",
                 "type": "string"
               }
             },
@@ -66,11 +66,11 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:2336e5b9a3b60b162774683f0809ec29d972f00899bd418ec873897bb6858089"
+          "digest": "sha256:192e8c91a5a0062d64171e93af056bba13890d3e942345c4949b2194e30b418a"
         },
         {
           "name": "get_idescat_stats",
-          "description": "Obtains the complete list of Idescat statistics (all, normalized and non-normalized). It has no parameters. The response contains a 'statistics' array where each element has: 'acronym' (lowercase acronym, e.g., 'censph', to be used as the 'stat' argument of the other tools), 'name' (title), 'description' (summary), 'datasets' (boolean), 'geo' (array of available territorial disaggregations), and 'url' (initial web address, relative to https://www.idescat.cat). Use it when the user asks what statistics are available or when a statistic needs to be found by name or territorial disaggregation. THREE KEY FIELDS to decide the flow: (1) 'datasets' — if true, the statistic is normalized and you can use the rest of the tools (get_idescat_stat_tables, get_table_metadata, get_table_data, get_table_geo, render_table); if false, ONLY the information from this tool and get_idescat_stat is available. (2) 'geo' — available levels of geographical disaggregation (e.g., 'cat'=Catalonia, 'prov'=provinces, 'at'=territorial plan areas, 'com'=counties and Aran, 'mun'=municipalities, 'dis'=districts, 'sec'=census sections). ALWAYS CHECK 'geo' before choosing a statistic for a territorial query: if the user asks for county data, choose a statistic that includes 'com' in 'geo'. (3) 'url' — home page of the statistic on the Idescat website. POPULATION FIGURES: when population data is requested, there are several sources: the main and richest is CENSPH (population and housing census, annual); for semi-annual estimates there is EP (population estimates, semi-annual); and there is also PMH (municipal register of inhabitants, annual). By default, choose CENSPH (or EP if semi-annual data is requested) and NEVER use PMH for population data unless the user explicitly asks for it.",
+          "description": "Obtains the complete list of Idescat statistics (all, normalized and non-normalized). It has no parameters. The response contains a 'statistics' array where each element has: 'acronym' (lowercase acronym, e.g., 'censp', to be used as the 'stat' argument of the other tools), 'name' (title), 'description' (summary), 'datasets' (boolean), 'geo' (array of available territorial disaggregations), and 'url' (initial web address, relative to https://www.idescat.cat). Use it when the user asks what statistics are available or when a statistic needs to be found by name or territorial disaggregation. THREE KEY FIELDS to decide the flow: (1) 'datasets' — if true, the statistic is normalized and you can use the rest of the tools (get_idescat_stat_tables, get_table_metadata, get_table_data, get_table_geo, render_table); if false, ONLY the information from this tool and get_idescat_stat is available. (2) 'geo' — available levels of geographical disaggregation (e.g., 'cat'=Catalonia, 'prov'=provinces, 'at'=territorial plan areas, 'com'=counties and Aran, 'mun'=municipalities, 'dis'=districts, 'sec'=census sections). ALWAYS CHECK 'geo' before choosing a statistic for a territorial query: if the user asks for county data, choose a statistic that includes 'com' in 'geo'. (3) 'url' — home page of the statistic on the Idescat website. POPULATION DATA: when population data is requested, there are several sources: the main and richest is CENSP (population census, annual); for semi-annual data there is XP (population figures, semi-annual); and there is also PMH (municipal register of inhabitants, annual). By default, choose CENSP (or XP if semi-annual data is requested) and NEVER use PMH for population data unless the user explicitly asks for it.",
           "inputSchema": {
             "properties": {},
             "type": "object"
@@ -81,7 +81,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:3b7a7bbd23ad7397cbb310907263101f89b9d844da5b5a703ce240b5a139ba06"
+          "digest": "sha256:d6f15d9d45dc11322afe0894de7aacc2fad304d591ad64eb94af628ba16a0995"
         },
         {
           "name": "get_table_data",
@@ -123,7 +123,7 @@
                 "type": "integer"
               },
               "stat": {
-                "description": "Statistic acronym in lowercase (for example, 'censph', 'piba')",
+                "description": "Statistic acronym in lowercase (for example, 'censp', 'piba')",
                 "type": "string"
               },
               "sum": {
@@ -147,7 +147,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:94d1b434cba4fdbf7bb7d85854d9866adf39661f56b1da463deea900a98c2ccb"
+          "digest": "sha256:7190d49785270425d812641a48ea96b8dfcf6122d10343827c5256c158e73b2e"
         },
         {
           "name": "get_table_geo",
@@ -155,7 +155,7 @@
           "inputSchema": {
             "properties": {
               "stat": {
-                "description": "Statistic acronym in lowercase (for example, 'censph', 'piba')",
+                "description": "Statistic acronym in lowercase (for example, 'censp', 'piba')",
                 "type": "string"
               },
               "table": {
@@ -172,11 +172,11 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:4276c5f11566379c9f452d2b74bb620e059e668a43a0c54b0d71d684e322c0b5"
+          "digest": "sha256:66f4a24fd0fc684ccb5549e8f245ec6ce38b90f76dd644d16db1eb79b7466143"
         },
         {
           "name": "get_table_metadata",
-          "description": "Obtains the metadata for a specific Idescat table in JSON-stat format, given the statistic acronym (stat) and the table identifier (table). Use it when the user wants to know the details of a table: dimensions, categories available for each dimension (time periods, territorial scopes, sex, etc.), date of last update, units, etc. The acronym and identifier are previously obtained with get_idescat_stat_tables. At the end of the response, always include this Markdown link (substituting {stat} and {table} in lowercase): [See the results in this table](https://www.idescat.cat/pub/?id={stat}&n={table}). TERRITORIAL DIVISIONS: the response includes 'link.related', an array with other available territorial divisions (provinces, counties, municipalities, etc.); therefore it is often NOT necessary to call get_table_geo. If you pass the 'geo' parameter (for example geo='com' or geo='mun'), you get the metadata for that division, which includes the codes and labels (category.index / category.label) for the geographical dimension and the rest of the dimensions; use these codes directly to build the 'filters' parameter of get_table_data or render_table, without having to test and correct. SIZE CONTROL: check the 'size' field (array): the product of all its elements is the total number of cells. If it exceeds 20,000 (common case for municipal data), DO NOT retrieve the entire table; use get_table_data with filters (filters, last) to reduce the selection. If it is equal to or less than 20,000, you can retrieve it entirely with get_table_data.",
+          "description": "Obtains the metadata for a specific Idescat table in JSON-stat format, given the statistic acronym (stat) and the table identifier (table). Use it when the user wants to know the details of a table: dimensions, categories available for each dimension (time periods, territorial scopes, sex, etc.), date of last update, units, etc. The acronym and identifier are previously obtained with get_idescat_stat_tables. At the end of the response, always include the 'source' field of the response as a Markdown link: [See the results in this table](source). TERRITORIAL DIVISIONS: the response includes 'link.related', an array with other available territorial divisions (provinces, counties, municipalities, etc.); therefore it is often NOT necessary to call get_table_geo. If you pass the 'geo' parameter (for example geo='com' or geo='mun'), you get the metadata for that division, which includes the codes and labels (category.index / category.label) for the geographical dimension and the rest of the dimensions; use these codes directly to build the 'filters' parameter of get_table_data or render_table, without having to test and correct. SIZE CONTROL: check the 'size' field (array): the product of all its elements is the total number of cells. If it exceeds 20,000 (common case for municipal data), DO NOT retrieve the entire table; use get_table_data with filters (filters, last) to reduce the selection. If it is equal to or less than 20,000, you can retrieve it entirely with get_table_data.",
           "inputSchema": {
             "properties": {
               "geo": {
@@ -184,7 +184,7 @@
                 "type": "string"
               },
               "stat": {
-                "description": "Statistic acronym in lowercase (for example, 'censph', 'piba')",
+                "description": "Statistic acronym in lowercase (for example, 'censp', 'piba')",
                 "type": "string"
               },
               "table": {
@@ -201,7 +201,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:6df43516781efcff33ee3d6cffdd7ec23f71c3ecf8a3ca274412c650a80d1475"
+          "digest": "sha256:984d0f269c6eb3dfe49f7e3c5cc1717248b5463ef4e65329ee8a8902abad0d98"
         },
         {
           "name": "render_table",
@@ -251,7 +251,7 @@
                 "type": "string"
               },
               "stat": {
-                "description": "Statistic acronym in lowercase (for example, 'censph', 'piba')",
+                "description": "Statistic acronym in lowercase (for example, 'censp', 'piba')",
                 "type": "string"
               },
               "sum": {
@@ -275,7 +275,7 @@
             "openWorld": true,
             "readOnly": false
           },
-          "digest": "sha256:7c01454982f492c72965a85217692af4f60d6b4eb7cbf76d82b70c2df9925b9a"
+          "digest": "sha256:d95f69ab470a9671b59a8ef1bc24515ee2eca8a3051e4c4db66dcbffe8b56cb4"
         }
       ],
       "resources": [
@@ -309,36 +309,36 @@
           "uriTemplate": "idescat://stat/{stat}",
           "name": "statistic",
           "title": "Statistic information",
-          "description": "Statistic metadata by acronym (e.g., idescat://stat/censph): name, description, datasets, geo, url, and last update.",
+          "description": "Statistic metadata by acronym (e.g., idescat://stat/censp): name, description, datasets, geo, url, and last update.",
           "mimeType": "application/json",
-          "digest": "sha256:e6e531293917d30e180b4ff8621e3aa2812ff0e9c2a7cfc8154c2d05ecde932a"
+          "digest": "sha256:e36111cdf5820519da671f274377724bb0141b6d5f4845074a6847c5944cde5d"
         },
         {
           "uriTemplate": "idescat://stat/{stat}/tables",
           "name": "statistic-tables",
           "title": "Statistic tables",
-          "description": "List of tables for a statistic by acronym (e.g., idescat://stat/censph/tables): identifier and name of each table.",
+          "description": "List of tables for a statistic by acronym (e.g., idescat://stat/censp/tables): identifier and name of each table.",
           "mimeType": "application/json",
-          "digest": "sha256:69f53ad6b586afac2e8798546c21493e45d6b06abfb62392eb5d0ad13cefd257"
+          "digest": "sha256:15f544318e9e62082761ee526c7dc5407b221f1cc8eef5925066d21f2034f45c"
         },
         {
           "uriTemplate": "idescat://table/{stat}/{table}/data",
           "name": "table-data",
           "title": "Table data (JSON-stat)",
-          "description": "Complete table data in JSON-stat format for Catalonia as a whole (e.g., idescat://table/censph/538/data). Returns an error if the table exceeds 20,000 cells; in this case, use the get_table_data tool with filters (filters, last).",
+          "description": "Complete table data in JSON-stat format for Catalonia as a whole (e.g., idescat://table/censp/538/data). Returns an error if the table exceeds 20,000 cells; in this case, use the get_table_data tool with filters (filters, last).",
           "mimeType": "application/json",
-          "digest": "sha256:f56394f7b34b24b481ab39a6b0eb19da3a86d001894745c32ee8f8b8e92b9c1a"
+          "digest": "sha256:d5deb24ed60f7478fe0ab10fd49a1c6114ce3da672e84a80c3ce995c6215d23a"
         },
         {
           "uriTemplate": "idescat://table/{stat}/{table}",
           "name": "table-metadata",
           "title": "Table metadata",
-          "description": "JSON-stat metadata of a table (e.g., idescat://table/censph/538): dimensions, categories, units, and related territorial divisions.",
+          "description": "JSON-stat metadata of a table (e.g., idescat://table/censp/538): dimensions, categories, units, and related territorial divisions.",
           "mimeType": "application/json",
-          "digest": "sha256:ebed35e960f42bcd6b18b4617d62f5595aa3a791507529210d478aa878ff4666"
+          "digest": "sha256:168704a2f0c0ded668c3c77068c0a9b2ad58a6e682d1220a3cb28bc38a484a6e"
         }
       ],
-      "digest": "sha256:208e863ecac3cffa0d4c4f9083e5bc0bdbd04219c8ccf192df3dc3150a2bc679"
+      "digest": "sha256:2b7bd16323894bd821638caf67a424919de21d2362110b670189475aa705b7dd"
     }
   }
 }

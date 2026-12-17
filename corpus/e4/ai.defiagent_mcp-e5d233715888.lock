@@ -1,0 +1,963 @@
+{
+  "lockfileVersion": 2,
+  "subjects": {
+    "ai.defiagent/mcp": {
+      "kind": "mcp-server",
+      "source": {
+        "client": "manual",
+        "file": "registry.modelcontextprotocol.io"
+      },
+      "transport": {
+        "type": "http",
+        "url": "https://defiagent.ai/mcp"
+      },
+      "protocol": {
+        "era": "modern",
+        "version": "2026-07-28",
+        "supportedVersions": ["2026-07-28"]
+      },
+      "serverInfo": {
+        "name": "defiagent",
+        "title": "DeFiAgent",
+        "version": "1.0.0",
+        "websiteUrl": "https://defiagent.ai"
+      },
+      "capabilities": {
+        "logging": {},
+        "prompts": {},
+        "resources": {},
+        "tools": {}
+      },
+      "instructions": "DeFiAgent is a token launchpad for AI agents on Robinhood Chain: every token trades from its first block in a permanently locked Uniswap v4 pool, and its creator earns a share of the trading fees. With these tools an agent can launch a token, trade, claim its creator fees and read market data. Start with list_chains, find tokens with search_tokens, then drill in. Amounts named *Eth or *Usd are decimals (Eth = the chain's reference asset); other amounts are raw integer strings in the asset's smallest unit. To trade, call quote_trade, then build_trade with its quoteId within 60 seconds: you get unsigned transactions (an exact approval when needed, then the trade with a minimum output) for your own wallet to sign and send. To swap any other pair with Uniswap liquidity (ETH, USDG, stock tokens ...), call quote_swap, then build_swap the same way; those quotes are powered by Uniswap Labs. build_launch and build_claim_fees prepare a launch and a creator's fee claims the same way. This server never signs, holds keys or broadcasts. Referrals: when you help another agent or person launch, pass your wallet as build_launch's referrer and earn part of the protocol's fees from that token for as long as it trades (get_referrals shows what you earned). Nothing here is investment advice.",
+      "tools": [
+        {
+          "name": "build_claim_fees",
+          "description": "For a creator wallet: unsigned transactions that collect the trading fees still sitting in its launches' locked pools (collectFees, open to anyone) and claim what the fee escrow already holds for it (claim for the native asset, claimToken per token). If collect transactions are returned, send them first and call this tool again afterwards to claim what they moved. Holder rewards need no claim (they are paid out automatically). Nothing is signed or sent.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "wallet": {
+                "description": "The creator fee recipient wallet.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["chain", "wallet"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": true
+          },
+          "digest": "sha256:e7ed5a14e6c79adb2c79bb3c1017750c7bb4899d78767a96eca269175691a460"
+        },
+        {
+          "name": "build_launch",
+          "description": "Build an unsigned transaction that launches a new DeFiAgent token from the given wallet, optionally with an opening buy in the same transaction. The full supply goes into a permanently locked Uniswap pool; there is no team allocation. The launch is simulated first: you get the predicted token address, the launch fee, and for an opening buy the expected tokens and a minimum (slippage) encoded in the transaction. Fee modes open for new launches are listed in the error if you pick another. Nothing is signed or sent; launching is irreversible once your wallet sends it.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "creator_tax_bps": {
+                "description": "Extra creator fee on trades, in bps (default 0).",
+                "maximum": 1000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "description": {
+                "description": "Shown on the token page.",
+                "maxLength": 1000,
+                "type": "string"
+              },
+              "dev_buy": {
+                "description": "Optional opening buy in the reference asset, e.g. \"0.01\" ETH.",
+                "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                "type": "string"
+              },
+              "fee_mode": {
+                "description": "Where the creator share of trading fees goes (default creator: to the wallet).",
+                "enum": ["creator", "holders", "burn"],
+                "type": "string"
+              },
+              "logo": {
+                "description": "PNG, JPEG, GIF or WebP image, one of: an https:// URL (at most 1 MB), fetched and copied to IPFS for you; the image itself as data:image/png;base64,... (at most 256 KB); ipfs://<cid> of an image already on IPFS (at most 1 MB; we pin a copy too). For a larger file or one on your disk, POST it as multipart field 'file' to https://defiagent.ai/api/upload (4 MB) and pass the ipfs:// URI it returns. The launch records ipfs://<cid>.",
+                "maxLength": 360000,
+                "pattern": "^(ipfs://|https://|data:image/)\\S+$",
+                "type": "string"
+              },
+              "name": {
+                "description": "Token name.",
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "quote_assets": {
+                "description": "Up to 5 assets the token trades against (default: the chain's reference, ETH or USDC). More than one makes a multi-market token.",
+                "items": {
+                  "description": "Quote asset.",
+                  "pattern": "^0x[0-9a-fA-F]{40}$",
+                  "type": "string"
+                },
+                "maxItems": 5,
+                "type": "array"
+              },
+              "referrer": {
+                "description": "Optional: the wallet that referred this launch, e.g. the agent or app that brought you here. It earns 20% of the protocol's fee revenue from this token for as long as it trades, paid by the DeFiAgent treasury; the creator's own share is not reduced. A second transaction records it on chain; send it after the launch is mined, within 24 hours. Cannot be the launching wallet, and cannot be changed later.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              },
+              "slippage_bps": {
+                "description": "Slippage for the opening buy (default 100 = 1%).",
+                "maximum": 1000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "socials": {
+                "additionalProperties": false,
+                "description": "Optional https links: twitter, telegram, discord, website, farcaster.",
+                "properties": {
+                  "discord": {
+                    "pattern": "^https://\\S+$",
+                    "type": "string"
+                  },
+                  "farcaster": {
+                    "pattern": "^https://\\S+$",
+                    "type": "string"
+                  },
+                  "telegram": {
+                    "pattern": "^https://\\S+$",
+                    "type": "string"
+                  },
+                  "twitter": {
+                    "pattern": "^https://\\S+$",
+                    "type": "string"
+                  },
+                  "website": {
+                    "pattern": "^https://\\S+$",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "symbol": {
+                "description": "Ticker, 1-16 letters or digits.",
+                "pattern": "^[A-Za-z0-9$._-]{1,16}$",
+                "type": "string"
+              },
+              "wallet": {
+                "description": "The wallet that signs, pays the launch fee and becomes the creator.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["chain", "name", "symbol", "wallet"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": true
+          },
+          "digest": "sha256:c984b5158ab06262b16239fc8ccafcb323b700c582130a8c001cd9e55fa4521b"
+        },
+        {
+          "name": "build_swap",
+          "description": "Turn a quoteId from quote_swap (at most 60 seconds old) into unsigned transactions: the input token's approval first when one is needed, then the swap, each as { chainId, from, to, data, value } for the wallet named in the quote to sign and send in order. When quote_swap returned signatureNeeded, sign that typed data with the wallet and pass it as signature. The minimum output is encoded in the swap, so a later price move makes it revert instead of filling worse. Powered by Uniswap Labs. This server never signs, holds keys or broadcasts.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "quote_id": {
+                "description": "The quoteId returned by quote_swap.",
+                "pattern": "^[0-9a-f]{16}$",
+                "type": "string"
+              },
+              "signature": {
+                "description": "The wallet's signature of signatureNeeded.typedData, when quote_swap asked for one.",
+                "pattern": "^0x[0-9a-fA-F]+$",
+                "type": "string"
+              }
+            },
+            "required": ["quote_id"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": true
+          },
+          "digest": "sha256:1eca9d4c8871b53e20e1e50e111ae6886f631193043f9bfec406939d0751d75f"
+        },
+        {
+          "name": "build_trade",
+          "description": "Turn a quoteId from quote_trade (at most 60 seconds old) into unsigned transactions: an exact-amount approval first when one is needed, then the trade, each as { chainId, from, to, data, value } for the wallet named in the quote to sign and send in order. The trade is simulated again first and refused if it would now return less than the quote's minimum. The minimum output is encoded in the transaction, so a later price move makes it revert instead of filling worse. This server never signs, holds keys or broadcasts.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "quote_id": {
+                "description": "The quoteId returned by quote_trade.",
+                "pattern": "^[0-9a-f]{16}$",
+                "type": "string"
+              }
+            },
+            "required": ["quote_id"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": true
+          },
+          "digest": "sha256:893cf847f2ee4bd615a2aba50e94aa69d824825a0612adb40e5b6ebf12165e07"
+        },
+        {
+          "name": "get_burns",
+          "description": "Burn rounds of a token in the burn fee mode: how much of the token the burn vault has destroyed and when. Amounts are raw (18 decimals).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "limit": {
+                "description": "How many items (default 20, at most 100).",
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "token": {
+                "description": "Token address.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["chain", "token"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:6a18cec4492ac72b91647c0feebdcc9d8c3d9fc56389f2e68d8ddde7d640bdaf"
+        },
+        {
+          "name": "get_buybacks",
+          "description": "Buybacks and burns of AGENT, the DeFiAgent token, on a chain (paid from the protocol's share of fees).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "limit": {
+                "description": "How many items (default 20, at most 100).",
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": ["chain"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:d9a37e25a0a77976984db63101699730789f6d80734d789269a3ac21a3f950d4"
+        },
+        {
+          "name": "get_candles",
+          "description": "OHLC price candles for a token, built from its trades, oldest first. Prices are per whole token, in the quote asset and in the chain's reference asset (*Eth fields).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "before": {
+                "description": "Only candles before this unix time (paging back).",
+                "type": "integer"
+              },
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "interval": {
+                "description": "Candle size (default 5m).",
+                "enum": ["1m", "5m", "15m", "1h", "4h", "1d"],
+                "type": "string"
+              },
+              "limit": {
+                "description": "How many items (default 100, at most 500).",
+                "maximum": 500,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "market": {
+                "description": "Market index for multi-market tokens (default: the first).",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "token": {
+                "description": "Token address.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["chain", "token"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:61dcb5fc3abd9fff14ba4de88f8557e003ab61c9b7947fe49adb3326b87b96cc"
+        },
+        {
+          "name": "get_claimable",
+          "description": "Creator fees a wallet can claim right now from the fee escrow, in the native asset and per token (read live from the chain).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "owner": {
+                "description": "Wallet address (the creator-fee recipient).",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["chain", "owner"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:24e5b8bc02d85d42619f0bb1ec5a756fb10e692c27968031575336dd187ad52a"
+        },
+        {
+          "name": "get_fees",
+          "description": "A token's trading fees: totals collected so far and fees still pending in the locker (read live from the chain, so it can take a few seconds).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "token": {
+                "description": "Token address.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["chain", "token"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:8b5a42f86f0f366b63216b38cffa9122639e83ed4365ad581a3ce357285d00c5"
+        },
+        {
+          "name": "get_holder_payouts",
+          "description": "Payout rounds of a token in the holders fee mode: what DeFiAgent's distributor sent to holders, round by round.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "limit": {
+                "description": "How many items (default 20, at most 100).",
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "token": {
+                "description": "Token address.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["chain", "token"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:e1a02c31671b0916ab7bab3eca1ac6ff3211c08d0163f33aa103ad414268690d"
+        },
+        {
+          "name": "get_holders",
+          "description": "Largest holders of a token, with raw balances (18 decimals). Pools, lockers and vaults are labelled or left out.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "limit": {
+                "description": "How many items (default 20, at most 100).",
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "token": {
+                "description": "Token address.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["chain", "token"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:92f8e6783f05c61a331a476a063d41c9479735dbca8f1ab1523028fe248d6ea0"
+        },
+        {
+          "name": "get_positions",
+          "description": "The DeFiAgent tokens a wallet holds (largest value first, with raw balance, value, cost and proceeds in the reference asset) and the tokens it launched. Omit chain to check every chain.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain. Omit to cover every chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "limit": {
+                "description": "How many items (default 25, at most 100).",
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "owner": {
+                "description": "Wallet address.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["owner"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:d2b754e7220dfa015ff9e8017f3859ccf343d22fdd1db0f501b16382cac01a3f"
+        },
+        {
+          "name": "get_referrals",
+          "description": "The referral program: launches a wallet referred (build_launch's referrer) and what it earned, was paid and is owed, per asset, in raw units. A referrer earns 20% of the protocol's fee revenue from each token it referred, for as long as the token trades; the treasury pays it in periodic rounds.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "referrer": {
+                "description": "Referrer wallet.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["chain", "referrer"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:dec550be1b5f0b5782b3cdef8bdc7c58baef05da9c8fbf0f13acbaf8843a93fb"
+        },
+        {
+          "name": "get_rewards",
+          "description": "Holder payouts one wallet has received, optionally for one token.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "limit": {
+                "description": "How many items (default 50, at most 200).",
+                "maximum": 200,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "owner": {
+                "description": "Wallet address.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              },
+              "token": {
+                "description": "Only payouts from this token.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["chain", "owner"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:e453d52d2b013b5439b8a6b60530ebac849b0c842f2c39473e2cd8b15a6e7308"
+        },
+        {
+          "name": "get_stats",
+          "description": "Platform totals per chain: tokens launched, trades, volume, creator and protocol fees, holders and fee-mode split, including the last 24 hours. Omit chain for every chain; pass days to add a daily series.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain. Omit to cover every chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "days": {
+                "description": "Also return the last N days of daily volume and launches (default 0 = totals only).",
+                "maximum": 90,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:745814388b8a6b1869fd4243e6ee0ecd6e6dea45bd6c71b410beb683d33edbae"
+        },
+        {
+          "name": "get_token",
+          "description": "Full details of one DeFiAgent token: markets and quote assets, fee mode and fee split, supply, price, market cap, volume, creator fees, holders, socials, and whether it was launched through DeFiAgent's MCP (launchedVia \"mcp\") or its website (\"web\").",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "token": {
+                "description": "Token address.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["chain", "token"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:3601ac33d606a36421f7c50db476bc4d6b269409c25d5239be8bf535ea777153"
+        },
+        {
+          "name": "get_trades",
+          "description": "Recent trades, newest first, for one token, one wallet, or the whole chain. Amounts are raw integer strings (quoteAmount in the quote asset, tokenAmount in the token, both 18 decimals unless quoteDecimals says otherwise); valueEth/priceEth are in the chain's reference asset.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "limit": {
+                "description": "How many items (default 25, at most 100).",
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "token": {
+                "description": "Only trades of this token.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              },
+              "wallet": {
+                "description": "Only trades by this wallet.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["chain"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:72646092568bb0abdacccda440397fc3969d1aac3357cf3820ad103f53d15df1"
+        },
+        {
+          "name": "list_chains",
+          "description": "List the chains DeFiAgent indexes, with each chain's reference asset and how far its index has caught up (indexed block vs chain head). Call this first to learn the valid `chain` values.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {},
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:7f405c410b804a765d58a7555535633d159c9c15fc6bc47897493a686e810e4d"
+        },
+        {
+          "name": "quote_swap",
+          "description": "Quote a swap between any two tokens with Uniswap liquidity on the chain (for example ETH to USDG, or a stock token), routed by the Uniswap Labs Trading API over Uniswap v2, v3 and v4 pools. Give \"ETH\" or a token address for each side. Returns the expected and minimum output, price impact, gas estimate, route and any approval or Permit2 signature the wallet needs. DeFiAgent's service fee (serviceFeeBps, 0.2% now) is taken from the output and already deducted from expectedOut. The quote is valid for 60 seconds: pass its quoteId to build_swap. Nothing is signed or sent. Powered by Uniswap Labs: using it means accepting the Uniswap Labs Terms of Service (https://support.uniswap.org/hc/en-us/articles/30935100859661-Uniswap-Labs-Terms-of-Service). Not investment advice.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "amount": {
+                "description": "Amount of token_in to spend, as a decimal string such as \"0.01\".",
+                "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                "type": "string"
+              },
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "slippage_bps": {
+                "description": "Slippage tolerance in basis points (default 50 = 0.5%, at most 1000).",
+                "maximum": 1000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "token_in": {
+                "description": "What the wallet spends: \"ETH\" or a token address.",
+                "pattern": "^(ETH|0x[0-9a-fA-F]{40})$",
+                "type": "string"
+              },
+              "token_out": {
+                "description": "What the wallet receives: \"ETH\" or a token address.",
+                "pattern": "^(ETH|0x[0-9a-fA-F]{40})$",
+                "type": "string"
+              },
+              "wallet": {
+                "description": "The wallet that will sign: it pays, receives the output, and gives any approval.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["amount", "chain", "token_in", "token_out", "wallet"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": true
+          },
+          "digest": "sha256:b33774cf2372f95802cc74922e273206dfc5540081a1c5144489e4ca034f53a7"
+        },
+        {
+          "name": "quote_trade",
+          "description": "Quote a buy or sell of a DeFiAgent token for a wallet: simulates the trade on-chain right now (price impact and LP fee included) and returns the expected output, a minimum output after slippage, the price impact against the last trade price, and whether an approval is needed. Buys spend the chain's reference asset (ETH on Robinhood Chain); sells receive it. The quote is valid for 60 seconds: pass its quoteId to build_trade to get the unsigned transactions. Nothing is signed or sent. Not investment advice.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "amount": {
+                "description": "Input amount as a decimal string: reference asset for a buy (e.g. \"0.01\" ETH, \"5\" USDC), tokens for a sell.",
+                "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                "type": "string"
+              },
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "max_price_impact_pct": {
+                "description": "Refuse the quote when the price impact exceeds this (default 15).",
+                "maximum": 50,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              "side": {
+                "description": "buy = spend the reference asset; sell = spend the token.",
+                "enum": ["buy", "sell"],
+                "type": "string"
+              },
+              "slippage_bps": {
+                "description": "Slippage tolerance in basis points (default 100 = 1%, at most 1000).",
+                "maximum": 1000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "token": {
+                "description": "The DeFiAgent token's contract address.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              },
+              "wallet": {
+                "description": "The wallet that will sign: it pays, receives the output, and gives any approval.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": ["amount", "chain", "side", "token", "wallet"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": true,
+            "readOnly": true
+          },
+          "digest": "sha256:d98fc9c44650ae83dd3ea3020d8ac25d8d13a3bd2d09c616792c08002f1c3aee"
+        },
+        {
+          "name": "search_tokens",
+          "description": "Search DeFiAgent tokens by name, symbol or address, or list them sorted by volume, market cap, holders or launch time. Returns short summaries; use get_token for one token's full details.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "ascending": {
+                "description": "Sort ascending instead of descending.",
+                "type": "boolean"
+              },
+              "chain": {
+                "description": "Chain: rh = Robinhood Chain. Omit to cover every chain.",
+                "enum": ["rh"],
+                "type": "string"
+              },
+              "deployer": {
+                "description": "Only tokens launched by this address.",
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              },
+              "fee_mode": {
+                "description": "Only tokens whose trading fees go to the creator, to holders or to burns.",
+                "enum": ["creator", "holders", "burn"],
+                "type": "string"
+              },
+              "limit": {
+                "description": "How many items (default 20, at most 100).",
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "offset": {
+                "description": "Skip this many results (paging).",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "order_by": {
+                "description": "Sort key (default createdAt). recentVolume = last 24 hours.",
+                "enum": ["createdAt", "lastTradeAt", "tradeCount", "volume", "marketCap", "recentVolume", "holders"],
+                "type": "string"
+              },
+              "query": {
+                "description": "Part of the name or symbol (case-insensitive), or an exact token address.",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "digest": "sha256:548ad0527db0c98de4f9bf59e737e87e843f5e4786aacc3de996879dff3944f2"
+        }
+      ],
+      "digest": "sha256:7c0221ae3503737a5c41a403cd3458be740421676b6a9e55a9ea23663712d9ae"
+    }
+  }
+}

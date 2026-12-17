@@ -32,7 +32,7 @@
           "listChanged": true
         }
       },
-      "instructions": "This connection is not signed in. Available without sign-in: what Algizian is (about_algizian), the ways to use it (ways_to_use), the first steps (how_to_get_started), prices (get_pricing), the full documentation (list_docs, get_docs_page, search_docs, resources algizian://docs/<topic>), app integration (explain_integration) and the Terraform provider (explain_terraform). Creating or changing organizations, tenants, clients or users, and anything that shows account data, needs the person to sign in: an OAuth client starts that when a protected tool is called (HTTP 401 with resource_metadata); the sign-in page is https://algizian.com/my/start. After the first sign-in the account exists at once and the tools act on that person's behalf with their own rights and the scopes they grant. Passwords and API tokens are not accepted in the chat.\n\nAlgizian is a multi-tenant OAuth 2.1 / OpenID Connect server with social sign-in. This server manages it: organizations (own the plan, limits, members and tokens), tenants (an isolated sign-in realm each: address, branding, providers, clients, users, keys, custom domain) and users.\n\nThe documentation is available as the read_docs tool and as resources; its agent-guide page is written for AI assistants. The read tools return the real state of an organization or tenant, including its plan, limits and usage.\n\nPlans and limits are set by Algizian: a plan change is requested at support@elmeris.com with the organization slug. What people can do themselves is at https://algizian.com/my.\n\nAccess: an API token (\"Authorization: Bearer ag_...\") or the console sign-in (OAuth: the connector signs the user in; they can create an organization and manage its tenants). Destructive tools need the owner, orgs:admin and a 6-digit code emailed to the owner.",
+      "instructions": "This connection is not signed in. Available without sign-in: what Algizian is (about_algizian), the ways to use it (ways_to_use), the first steps (how_to_get_started), the full documentation (list_docs, get_docs_page, search_docs, resources algizian://docs/<topic>), app integration (explain_integration) and the Terraform provider (explain_terraform). Creating or changing organizations, tenants, clients or users, and anything that shows account data, needs the person to sign in: an OAuth client starts that when a protected tool is called (HTTP 401 with resource_metadata); the sign-in page is https://algizian.com/my/start. After the first sign-in the account exists at once and the tools act on that person's behalf with their own rights and the scopes they grant. Passwords and API tokens are not accepted in the chat.\n\nAlgizian is a multi-tenant OAuth 2.1 / OpenID Connect server with social sign-in. This server manages it: organizations (own the plan, limits, members and tokens), tenants (an isolated sign-in realm each: address, branding, providers, clients, users, keys, custom domain) and users.\n\nThe documentation is available as the read_docs tool and as resources; its agent-guide page is written for AI assistants. The read tools return the real state of an organization or tenant, including its plan, limits and usage.\n\nPlans and limits are set by Algizian: a plan change is requested at support@elmeris.com with the organization slug. What people can do themselves is at https://algizian.com/my.\n\nAccess: an API token (\"Authorization: Bearer ag_...\") or the console sign-in (OAuth: the connector signs the user in; they can create an organization and manage its tenants). Destructive tools need the owner, orgs:admin and a 6-digit code emailed to the owner.",
       "tools": [
         {
           "name": "about_algizian",
@@ -291,7 +291,7 @@
         {
           "name": "create_client",
           "title": "Create client",
-          "description": "Requires sign-in (scope orgs:manage). Create an OAuth client (public with PKCE, or confidential with a secret that is shown once). Redirect URIs must be https, http on localhost, or a reverse-domain app scheme.",
+          "description": "Requires sign-in (scope orgs:manage). Create an OAuth client (public with PKCE, or confidential with a secret that is shown once). Redirect URIs must be https, http on localhost, or a reverse-domain app scheme. idTokenSignedResponseAlg picks the signing algorithm of the ID and access tokens: RS256 (default) or ES256. For a CLI or headless agent create a public client with grantTypes [\"device_code\"] (add \"refresh_token\" to get refresh tokens) and no redirectUris: it signs in with the device authorization grant at the tenant host (device_authorization_endpoint in discovery).",
           "inputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "properties": {
@@ -300,13 +300,23 @@
                 "type": "boolean"
               },
               "grantTypes": {
-                "description": "OAuth grant types the client may use",
+                "description": "authorization_code, refresh_token and device_code (RFC 8628 device authorization; public clients only)",
                 "items": {
-                  "enum": ["authorization_code", "refresh_token"],
+                  "enum": ["authorization_code", "refresh_token", "device_code"],
                   "type": "string"
                 },
                 "minItems": 1,
                 "type": "array"
+              },
+              "idTokenSignedResponseAlg": {
+                "description": "RS256 (default for new apps) or ES256: the algorithm that signs the ID tokens and access tokens",
+                "enum": ["RS256", "ES256"],
+                "type": "string"
+              },
+              "loginPrompt": {
+                "description": "always makes every sign-in request of this app show the sign-in screen (as if prompt=login were sent); default keeps single sign-on",
+                "enum": ["always", "default"],
+                "type": "string"
               },
               "name": {
                 "description": "display name",
@@ -325,15 +335,27 @@
                 "type": "array"
               },
               "redirectUris": {
-                "description": "exact redirect addresses of the app: https, http on localhost, or a reverse-domain app scheme",
-                "items": {
-                  "maxLength": 2000,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "maxItems": 20,
-                "minItems": 1,
-                "type": "array"
+                "anyOf": [
+                  {
+                    "items": {
+                      "maxLength": 2000,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 20,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 0,
+                    "minItems": 0,
+                    "type": "array"
+                  }
+                ],
+                "description": "exact redirect addresses (1 to 20); may be left out only for a client that uses just the device_code grant"
               },
               "requiredScopes": {
                 "description": "scopes the person cannot switch off on the consent screen (openid and the catalog essential scopes are always required)",
@@ -368,7 +390,7 @@
                 "type": "string"
               }
             },
-            "required": ["name", "redirectUris", "tenant"],
+            "required": ["name", "tenant"],
             "type": "object"
           },
           "outputSchema": {
@@ -407,7 +429,76 @@
               }
             ]
           },
-          "digest": "sha256:ff5c4ef5016fb83f88ab18fc7fa456490d93ff9de2142a97d7613cf442c93447"
+          "digest": "sha256:487ac4bcf7a1ac736784979e06c79523edac4eb7f51ea829cfd2598515b7f558"
+        },
+        {
+          "name": "create_client_secret",
+          "title": "Add a client secret",
+          "description": "Requires sign-in (scope orgs:manage). Add a second secret to a confidential client so it can be rotated without downtime: add it, roll it out to the app, then switch off and delete the old one. The value is generated by the server and shown once, never again. Optional label and expiresAt (ISO 8601). A client holds at most 2 secrets (409 beyond that); both work at /token, /revoke and /introspect.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "expiresAt": {
+                "description": "when the secret stops working (ISO 8601, in the future); without it the secret works until you disable or delete it",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "type": "string"
+              },
+              "id": {
+                "description": "client id",
+                "type": "string"
+              },
+              "label": {
+                "description": "a short name to tell the secrets apart, for example the service that uses it",
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              "tenant": {
+                "description": "tenant slug",
+                "type": "string"
+              }
+            },
+            "required": ["id", "tenant"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "result": {
+                "description": "The result of the call: the same JSON the REST API returns for this operation (docs/api, the OpenAPI document), or null when there is nothing to return."
+              }
+            },
+            "required": ["result"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Add a client secret"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "meta": {
+            "algizian/auth": {
+              "required": true,
+              "scope": "orgs:manage"
+            },
+            "securitySchemes": [
+              {
+                "scopes": ["orgs:manage"],
+                "type": "oauth2"
+              }
+            ]
+          },
+          "digest": "sha256:5d068017d7a9d99f337d777f9d998ef59043a24365d7894e65625789328e072a"
         },
         {
           "name": "create_invite",
@@ -483,7 +574,7 @@
         {
           "name": "create_org",
           "title": "Create organization",
-          "description": "Requires sign-in (scope orgs:create). Create your own organization (a trial: a few tenants, no custom domain). You become its owner. Needs a verified email address; one person may own a few organizations, and the call is refused when creating organizations is not open on this server. slug: 3 to 40 characters (a-z, 0-9, hyphen); name: what people see.",
+          "description": "Requires sign-in (scope orgs:create). Create your own organization (pay as you go, stage trial until something is bought: no tenant cap, the first 50,000 monthly active users free, custom domains are bought). You become its owner. Needs a verified email address; one person may own a few organizations, and the call is refused when creating organizations is not open on this server. slug: 3 to 40 characters (a-z, 0-9, hyphen); name: what people see.",
           "inputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "properties": {
@@ -535,12 +626,12 @@
               }
             ]
           },
-          "digest": "sha256:3f67037240344ef5efa1bf348545b7fc759584c9cd82b05b95fbec6546fb71eb"
+          "digest": "sha256:c7c762f21c1017ac7aeecc45aa0985b5ba25faf79f1eb773526a9b5c923679bf"
         },
         {
           "name": "create_org_tenant",
           "title": "Create tenant in an organization",
-          "description": "Requires sign-in (scope orgs:manage). Create a tenant under the organization. Its name (the slug in <slug>.<platform domain>) is assigned: seven random characters, returned in the result with the issuer URL; do not pass slug (only the platform token may). Limited by the organization plan: a trial allows a few tenants and no custom domain.",
+          "description": "Requires sign-in (scope orgs:manage). Create a tenant under the organization. Its name (the slug in <slug>.<platform domain>) is assigned: seven random characters, returned in the result with the issuer URL; do not pass slug (only the platform token may). There is no tenant cap on pay as you go (a burst limit of 20 tenants an hour per organization applies); a custom domain needs one purchased (get_org customDomains.availableNow).",
           "inputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "properties": {
@@ -587,6 +678,10 @@
                     ],
                     "description": "tenant CSS for the sign-in, consent and error pages: only allow-listed selectors, properties and values are accepted (see the branding docs), anything else is a 400 with the reason"
                   },
+                  "defaultLocale": {
+                    "description": "the language of Algizian's own wording (sign-in, consent and error pages, the emailed code) for visitors whose request names none of the offered languages; one of en, de, es, fr, ja, pt-BR; must be in locales when that is set; null clears it (English)",
+                    "type": ["string", "null"]
+                  },
                   "displayName": {
                     "anyOf": [
                       {
@@ -609,6 +704,22 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "locales": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 6,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "the languages of Algizian's own wording this tenant offers (a subset of en, de, es, fr, ja, pt-BR); null or missing offers all. The visitor's language comes from the ui_locales request parameter, then the browser's Accept-Language, then defaultLocale, then English. Wording is Algizian's and cannot be changed per tenant; client names and your own texts are shown as given"
                   },
                   "primaryColor": {
                     "anyOf": [
@@ -842,9 +953,18 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "dynamicRegistration": {
+                "description": "false closes dynamic client registration (POST /register) on this tenant: discovery leaves registration_endpoint out and the endpoint answers 403; clients can still be created through the management API or be client ID metadata documents. Default true",
+                "type": "boolean"
+              },
+              "idTokenSignedResponseAlg": {
+                "description": "RS256 (default for new apps) or ES256: the algorithm that signs the ID tokens and access tokens",
+                "enum": ["RS256", "ES256"],
+                "type": "string"
+              },
               "limits": {
                 "additionalProperties": false,
-                "description": "plan limits of the organization; null means unlimited",
+                "description": "platform-set overrides of the organization (maxTenants, emailMonthlyCap, customDomain); null means no limit. limits.customDomain true is a platform-granted unlimited allowance of custom domains, not a purchase: purchased domains are counted separately (get_org customDomains)",
                 "properties": {
                   "maxScopesPerRequest": {
                     "description": "scopes one authorization or token request may carry; default 100, up to 500 with a tenant or organization token, higher only with the platform token; the scope parameter is also capped at 16384 characters",
@@ -935,7 +1055,7 @@
               }
             ]
           },
-          "digest": "sha256:68ec021d1cf0a2921782e06a46e7e8815c1f7001c6a246f199bb6a14c9d5c1a9"
+          "digest": "sha256:6aff9260c237dc69bbc94d1e1d9e6127863a98d9c0c09be266ea83edf9a8d877"
         },
         {
           "name": "create_org_token",
@@ -1473,6 +1593,66 @@
           "digest": "sha256:7566d7b5bd64a8436cbef5e03bd8fb9910681546dc4a0bcaab2449ba0660c5df"
         },
         {
+          "name": "delete_client_secret",
+          "title": "Delete a client secret",
+          "description": "Requires sign-in (scope orgs:manage). Delete one secret of a client for good. Refused (409) for the only secret that works. Switching it off first shows whether anything still uses it.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "id": {
+                "description": "client id",
+                "type": "string"
+              },
+              "secretId": {
+                "type": "string"
+              },
+              "tenant": {
+                "description": "tenant slug",
+                "type": "string"
+              }
+            },
+            "required": ["id", "secretId", "tenant"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "result": {
+                "description": "The result of the call: the same JSON the REST API returns for this operation (docs/api, the OpenAPI document), or null when there is nothing to return."
+              }
+            },
+            "required": ["result"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Delete a client secret"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "meta": {
+            "algizian/auth": {
+              "required": true,
+              "scope": "orgs:manage"
+            },
+            "securitySchemes": [
+              {
+                "scopes": ["orgs:manage"],
+                "type": "oauth2"
+              }
+            ]
+          },
+          "digest": "sha256:7e19b2d887cbb4fd6f939c74d853a822635a9de262b6df6fbfc540ad1c222d32"
+        },
+        {
           "name": "delete_logo",
           "title": "Delete the tenant logo",
           "description": "Requires sign-in (scope orgs:manage). Remove the tenant logo; the sign-in screens show no logo again.",
@@ -1887,6 +2067,126 @@
           "digest": "sha256:42e25b7fb21e3b89f1a0d1a4fb3c7b9d6abbf88eda7492780a49e224273ea306"
         },
         {
+          "name": "disable_client_secret",
+          "title": "Disable a client secret",
+          "description": "Requires sign-in (scope orgs:manage). Switch a secret off without deleting it: it stops working at once and can be switched on again. Refused (409) for the only secret that works.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "id": {
+                "description": "client id",
+                "type": "string"
+              },
+              "secretId": {
+                "type": "string"
+              },
+              "tenant": {
+                "description": "tenant slug",
+                "type": "string"
+              }
+            },
+            "required": ["id", "secretId", "tenant"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "result": {
+                "description": "The result of the call: the same JSON the REST API returns for this operation (docs/api, the OpenAPI document), or null when there is nothing to return."
+              }
+            },
+            "required": ["result"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Disable a client secret"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "meta": {
+            "algizian/auth": {
+              "required": true,
+              "scope": "orgs:manage"
+            },
+            "securitySchemes": [
+              {
+                "scopes": ["orgs:manage"],
+                "type": "oauth2"
+              }
+            ]
+          },
+          "digest": "sha256:bd67a7c7feb0c3b74926dc1f801c4552c2b496c62b8c49d17a5f7c1df822a4ee"
+        },
+        {
+          "name": "enable_client_secret",
+          "title": "Enable a client secret",
+          "description": "Requires sign-in (scope orgs:manage). Switch a disabled secret on again. Its expiry, if any, still applies.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "id": {
+                "description": "client id",
+                "type": "string"
+              },
+              "secretId": {
+                "type": "string"
+              },
+              "tenant": {
+                "description": "tenant slug",
+                "type": "string"
+              }
+            },
+            "required": ["id", "secretId", "tenant"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "result": {
+                "description": "The result of the call: the same JSON the REST API returns for this operation (docs/api, the OpenAPI document), or null when there is nothing to return."
+              }
+            },
+            "required": ["result"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Enable a client secret"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "meta": {
+            "algizian/auth": {
+              "required": true,
+              "scope": "orgs:manage"
+            },
+            "securitySchemes": [
+              {
+                "scopes": ["orgs:manage"],
+                "type": "oauth2"
+              }
+            ]
+          },
+          "digest": "sha256:aa00b06694ad1cef3d75d7211d789023b565ee2febd4955dd6358e7d6c013d5f"
+        },
+        {
           "name": "explain_integration",
           "title": "Explain how to integrate an app",
           "description": "Framework-agnostic steps for adding Algizian sign-in to an app in any language: discovery document, PKCE, token validation. Endpoint paths are never hard-coded. Works without signing in.",
@@ -2133,7 +2433,7 @@
         {
           "name": "get_org",
           "title": "Get organization",
-          "description": "Requires sign-in (scope orgs:read). One organization with plan, limits, owner and usage (tenants, emails this month).",
+          "description": "Requires sign-in (scope orgs:read). One organization with plan (payg = pay as you go, internal or enterprise), stage (pay as you go only: trial until something is bought, then paying), limits, owner and usage (tenants, emails this month). customDomains states first what can be done now: availableNow, purchased and inUse, and whether the platform grants unlimited domains (limits.customDomain true means that platform grant; purchased domains are separate).",
           "inputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "properties": {
@@ -2181,12 +2481,12 @@
               }
             ]
           },
-          "digest": "sha256:872f98b826d991a7e2fe422beb0d6fce087050ca675ab3572a9a964a67939420"
+          "digest": "sha256:a53e4beb151a307b3ed5083a4162d4e7aa3c3e77797853d7c6b065bc84a30d44"
         },
         {
           "name": "get_org_billing",
           "title": "Get organization billing",
-          "description": "Requires sign-in (scope orgs:manage). The plan, the capacity packages of the plan, the monthly active user limit and usage, the next renewal and the saved card summary (never the full number). Read-only: capacity and add-ons are managed by a person on the billing page at https://algizian.com/my.",
+          "description": "Requires sign-in (scope orgs:manage). First a plain summary of what is available now (custom domains: availableNow, purchased, inUse), then the plan and its stage (trial until something is bought, then paying), the capacity packages of the plan, the monthly active user limit and usage, the next renewal and the saved card summary (never the full number). Read-only: capacity and add-ons are managed by a person on the billing page at https://algizian.com/my.",
           "inputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "properties": {
@@ -2234,15 +2534,21 @@
               }
             ]
           },
-          "digest": "sha256:8927a674e5553f191ed98a4a9430f2f1ec9629dd840b41d7cac6d670fae3f306"
+          "digest": "sha256:2cc6092f377ef6f30fd438d348b3d4b71b5bdb14b645f2ccc72a93d994d46b11"
         },
         {
-          "name": "get_pricing",
-          "title": "Pricing",
-          "description": "The pricing page text: cost, free tier, packages, add-ons (custom domains, emailed codes) and whether the Terraform provider and OpenTofu are included; the same source as https://algizian.com/pricing. Works without signing in.",
+          "name": "get_org_usage",
+          "title": "Get organization usage",
+          "description": "Requires sign-in (scope orgs:read). Monthly active users this UTC month against the organization limit: mau, limit (null = no limit), percent, state (ok, warning from 80%, at_limit, unlimited) and a plain summary. At the limit new people are refused at sign-in and people already active this month keep working; the owner is emailed at 80% and 100%. Read-only.",
           "inputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "properties": {},
+            "properties": {
+              "org": {
+                "description": "organization slug",
+                "type": "string"
+              }
+            },
+            "required": ["org"],
             "type": "object"
           },
           "outputSchema": {
@@ -2250,7 +2556,7 @@
             "additionalProperties": false,
             "properties": {
               "result": {
-                "description": "The answer: Markdown text for the documentation tools, a JSON object for the orientation tools."
+                "description": "The result of the call: the same JSON the REST API returns for this operation (docs/api, the OpenAPI document), or null when there is nothing to return."
               }
             },
             "required": ["result"],
@@ -2261,7 +2567,7 @@
             "idempotentHint": true,
             "openWorldHint": false,
             "readOnlyHint": true,
-            "title": "Pricing"
+            "title": "Get organization usage"
           },
           "behavior": {
             "destructive": false,
@@ -2270,13 +2576,18 @@
             "readOnly": true
           },
           "meta": {
+            "algizian/auth": {
+              "required": true,
+              "scope": "orgs:read"
+            },
             "securitySchemes": [
               {
-                "type": "noauth"
+                "scopes": ["orgs:read"],
+                "type": "oauth2"
               }
             ]
           },
-          "digest": "sha256:fefaff161583a80934f00bbe9f8f46823dda8258a35d678312fe49dda3b16cf7"
+          "digest": "sha256:852b3fa5fb8fb2b766472223eeae96a7ef672e7eacf8253cec152155fc32cbdf"
         },
         {
           "name": "get_provider_setup",
@@ -2783,6 +3094,63 @@
           "digest": "sha256:362f387727314872fbcae528ef9a71d111515babb724c911581ca7d1541a20f4"
         },
         {
+          "name": "list_client_secrets",
+          "title": "List client secrets",
+          "description": "Requires sign-in (scope orgs:read). The secrets of a confidential client (at most 2): id, label, last 4 characters, status (active or disabled), expired, created, last used (updated at most once an hour) and expiry. Never the value. A client made before secrets could be listed shows its one secret with the id \"legacy\".",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "id": {
+                "description": "client id",
+                "type": "string"
+              },
+              "tenant": {
+                "description": "tenant slug",
+                "type": "string"
+              }
+            },
+            "required": ["id", "tenant"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "result": {
+                "description": "The result of the call: the same JSON the REST API returns for this operation (docs/api, the OpenAPI document), or null when there is nothing to return."
+              }
+            },
+            "required": ["result"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "List client secrets"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "algizian/auth": {
+              "required": true,
+              "scope": "orgs:read"
+            },
+            "securitySchemes": [
+              {
+                "scopes": ["orgs:read"],
+                "type": "oauth2"
+              }
+            ]
+          },
+          "digest": "sha256:ad4c56488ec7e5d1646ab27761497de8919e2bc71871fdbcb2dda71e1325049e"
+        },
+        {
           "name": "list_clients",
           "title": "List clients",
           "description": "Requires sign-in (scope orgs:read). OAuth clients of a tenant.",
@@ -3035,6 +3403,97 @@
             ]
           },
           "digest": "sha256:08d3edd8cc2a105cde673b4438b9cfd996432b7ce4503e145cdf6bc3c8a47368"
+        },
+        {
+          "name": "list_org_audit_events",
+          "title": "List organization audit events",
+          "description": "Requires sign-in (scope orgs:manage). The administration history of the organization, oldest first: members invited, joined, removed or left, role and owner changes, tokens and service accounts created or revoked, tenants created or deleted, plan and limit changes. Each event names the actor, the target, the source (rest, mcp, operator), the request id and whether the notification mail went out. Never an email address or a secret. Filters: event, actor, address (an invited address; the server hashes it), from, to, limit, after. Owners and admins only.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "description": "who acted: user:<id>, token:<id>, service_account:<id>, platform or system:billing",
+                "maxLength": 80,
+                "type": "string"
+              },
+              "address": {
+                "description": "an email address: the server hashes it and returns the events about that address (invitations)",
+                "maxLength": 320,
+                "type": "string"
+              },
+              "after": {
+                "description": "cursor from the previous page (the next value)",
+                "maxLength": 100,
+                "type": "string"
+              },
+              "event": {
+                "description": "one event name, for example org.role_changed",
+                "enum": ["org.created", "org.updated", "org.owner_changed", "org.tenant_created", "org.tenant_deleted", "org.member_invited", "org.invite_accepted", "org.invite_declined", "org.invite_revoked", "org.role_changed", "org.member_removed", "org.member_left", "org.token_created", "org.token_revoked", "org.service_account_created", "org.service_account_updated", "org.service_account_deleted", "org.service_account_token_created", "org.client_secret_created", "org.client_secret_disabled", "org.client_secret_enabled", "org.client_secret_deleted"],
+                "type": "string"
+              },
+              "from": {
+                "description": "start of the time range (ISO 8601); default: 30 days ago",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "type": "string"
+              },
+              "limit": {
+                "description": "maximum number of items to return",
+                "maximum": 200,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "org": {
+                "description": "organization slug",
+                "type": "string"
+              },
+              "to": {
+                "description": "end of the time range (ISO 8601)",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "type": "string"
+              }
+            },
+            "required": ["org"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "result": {
+                "description": "The result of the call: the same JSON the REST API returns for this operation (docs/api, the OpenAPI document), or null when there is nothing to return."
+              }
+            },
+            "required": ["result"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+            "readOnlyHint": true,
+            "title": "List organization audit events"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": true,
+            "openWorld": false,
+            "readOnly": true
+          },
+          "meta": {
+            "algizian/auth": {
+              "required": true,
+              "scope": "orgs:manage"
+            },
+            "securitySchemes": [
+              {
+                "scopes": ["orgs:manage"],
+                "type": "oauth2"
+              }
+            ]
+          },
+          "digest": "sha256:e9d5d8e1dca4f39c73355e4c6d7c1a10b18222476ea7c0cb5896f0393e021bb3"
         },
         {
           "name": "list_org_tenants",
@@ -3610,6 +4069,10 @@
                 ],
                 "description": "tenant CSS for the sign-in, consent and error pages: only allow-listed selectors, properties and values are accepted (see the branding docs), anything else is a 400 with the reason"
               },
+              "defaultLocale": {
+                "description": "the language of Algizian's own wording (sign-in, consent and error pages, the emailed code) for visitors whose request names none of the offered languages; one of en, de, es, fr, ja, pt-BR; must be in locales when that is set; null clears it (English)",
+                "type": ["string", "null"]
+              },
               "displayName": {
                 "anyOf": [
                   {
@@ -3632,6 +4095,22 @@
                     "type": "null"
                   }
                 ]
+              },
+              "locales": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 6,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "the languages of Algizian's own wording this tenant offers (a subset of en, de, es, fr, ja, pt-BR); null or missing offers all. The visitor's language comes from the ui_locales request parameter, then the browser's Accept-Language, then defaultLocale, then English. Wording is Algizian's and cannot be changed per tenant; client names and your own texts are shown as given"
               },
               "primaryColor": {
                 "anyOf": [
@@ -3900,7 +4379,7 @@
               }
             ]
           },
-          "digest": "sha256:8fafe593c6869e0307a327e071c56b95fdc78dd9a28329320a9314acf8396176"
+          "digest": "sha256:8f78015f9686c3093fa80b08977e4e36bf3234dce298391b1be4c83c3bc0a166"
         },
         {
           "name": "read_docs",
@@ -4865,7 +5344,7 @@
         {
           "name": "set_email_settings",
           "title": "Set email sign-in settings",
-          "description": "Requires sign-in (scope orgs:manage). Set the email-code sign-in settings and turn email sign-in on. Own server: host, port (465 or 587), security (tls or starttls), username, password (write-only, stored encrypted; may be left out only when host, port and user name are unchanged), fromAddress, optional fromName and template (minimal or graphic) and dailyCap. Or sender platform (when the server offers it, see platformSenderAvailable) with only template, fromName, dailyCap and monthlyCap (monthlyCap above the platform default needs a platform token).",
+          "description": "Requires sign-in (scope orgs:manage). Set the email-code sign-in settings and turn email sign-in on. Own server: host, port (465 or 587), security (tls or starttls), username, password (write-only, stored encrypted; may be left out only when host, port and user name are unchanged), fromAddress, optional fromName and template (minimal or graphic) and dailyCap. Or sender platform (internal organizations only: a pay-as-you-go organization gets 403 and uses its own server; see platformSenderAvailable, which is false for it) with only template, fromName, dailyCap and monthlyCap (monthlyCap above the platform default needs a platform token).",
           "inputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "properties": {
@@ -4985,7 +5464,7 @@
               }
             ]
           },
-          "digest": "sha256:c9c442bdadfc9c9786c2f20e2ec70495f4dd1da6af40df9d0ce160633ff11b89"
+          "digest": "sha256:678eccb5f99496fb5e0e4bc07f0cc7b90cfd9e1eb2c4cdc8e003beb1d7fe30b4"
         },
         {
           "name": "set_logo",
@@ -5617,7 +6096,7 @@
         {
           "name": "update_client",
           "title": "Update client",
-          "description": "Requires sign-in (scope orgs:manage). Change a client name, redirect URIs, post-logout redirect URIs, grant types, required scopes or first-party flag (first-party clients skip the consent screen).",
+          "description": "Requires sign-in (scope orgs:manage). Change a client name, redirect URIs, post-logout redirect URIs, grant types, required scopes, login prompt, token signing algorithm (idTokenSignedResponseAlg) or first-party flag (first-party clients skip the consent screen).",
           "inputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "properties": {
@@ -5626,9 +6105,9 @@
                 "type": "boolean"
               },
               "grantTypes": {
-                "description": "OAuth grant types the client may use",
+                "description": "authorization_code, refresh_token and device_code (RFC 8628 device authorization; public clients only)",
                 "items": {
-                  "enum": ["authorization_code", "refresh_token"],
+                  "enum": ["authorization_code", "refresh_token", "device_code"],
                   "type": "string"
                 },
                 "minItems": 1,
@@ -5636,6 +6115,16 @@
               },
               "id": {
                 "description": "identifier of the item",
+                "type": "string"
+              },
+              "idTokenSignedResponseAlg": {
+                "description": "RS256 (default for new apps) or ES256: the algorithm that signs the ID tokens and access tokens",
+                "enum": ["RS256", "ES256"],
+                "type": "string"
+              },
+              "loginPrompt": {
+                "description": "always makes every sign-in request of this app show the sign-in screen (as if prompt=login were sent); default keeps single sign-on",
+                "enum": ["always", "default"],
                 "type": "string"
               },
               "name": {
@@ -5732,12 +6221,12 @@
               }
             ]
           },
-          "digest": "sha256:999f7c8e5d057350222ef95f92e5e0a64be672dd321504e32c3b7fc5ee37daab"
+          "digest": "sha256:62f13addb2dc91513f401bf0e39df36c01d1598f32d19845b9ea0dcaf4689813"
         },
         {
           "name": "update_tenant",
           "title": "Update tenant",
-          "description": "Requires sign-in (scope orgs:manage). Change the name, the sign-in providers, the deletion lock (locked: a locked tenant cannot be deleted until unlocked), the limits (limits.maxScopesPerRequest: scopes per authorization or token request, default 100, up to 500 for a tenant) or the branding (display name, colours, wording; the logo has its own tools, including sharedAppNotice, the line about the shared provider apps under the sign-in buttons). A null branding field clears it.",
+          "description": "Requires sign-in (scope orgs:manage). Change the name, the sign-in providers, the signing algorithm new apps get (idTokenSignedResponseAlg: RS256 or ES256, apps that already exist keep theirs), the deletion lock (locked: a locked tenant cannot be deleted until unlocked), the limits (limits.maxScopesPerRequest: scopes per authorization or token request, default 100, up to 500 for a tenant) or the branding (display name, colours, wording; the logo has its own tools, including sharedAppNotice, the line about the shared provider apps under the sign-in buttons). Branding also holds locales (the languages of Algizian's own sign-in wording and emailed code the tenant offers: en, de, es, fr, ja, pt-BR; default all) and defaultLocale (the language for visitors whose ui_locales and Accept-Language name none of them; default en). A null branding field clears it.",
           "inputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "properties": {
@@ -5779,6 +6268,10 @@
                     ],
                     "description": "tenant CSS for the sign-in, consent and error pages: only allow-listed selectors, properties and values are accepted (see the branding docs), anything else is a 400 with the reason"
                   },
+                  "defaultLocale": {
+                    "description": "the language of Algizian's own wording (sign-in, consent and error pages, the emailed code) for visitors whose request names none of the offered languages; one of en, de, es, fr, ja, pt-BR; must be in locales when that is set; null clears it (English)",
+                    "type": ["string", "null"]
+                  },
                   "displayName": {
                     "anyOf": [
                       {
@@ -5801,6 +6294,22 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "locales": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 6,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "the languages of Algizian's own wording this tenant offers (a subset of en, de, es, fr, ja, pt-BR); null or missing offers all. The visitor's language comes from the ui_locales request parameter, then the browser's Accept-Language, then defaultLocale, then English. Wording is Algizian's and cannot be changed per tenant; client names and your own texts are shown as given"
                   },
                   "primaryColor": {
                     "anyOf": [
@@ -6028,9 +6537,14 @@
                 },
                 "type": "object"
               },
+              "idTokenSignedResponseAlg": {
+                "description": "RS256 (default for new apps) or ES256: the algorithm that signs the ID tokens and access tokens",
+                "enum": ["RS256", "ES256"],
+                "type": "string"
+              },
               "limits": {
                 "additionalProperties": false,
-                "description": "plan limits of the organization; null means unlimited",
+                "description": "platform-set overrides of the organization (maxTenants, emailMonthlyCap, customDomain); null means no limit. limits.customDomain true is a platform-granted unlimited allowance of custom domains, not a purchase: purchased domains are counted separately (get_org customDomains)",
                 "properties": {
                   "maxScopesPerRequest": {
                     "description": "scopes one authorization or token request may carry; default 100, up to 500 with a tenant or organization token, higher only with the platform token; the scope parameter is also capped at 16384 characters",
@@ -6103,7 +6617,7 @@
               }
             ]
           },
-          "digest": "sha256:29368a004e11c4611c8b726d32a9dbfc00ad7723b70c7d5af7915cd3af28f352"
+          "digest": "sha256:07f96a170ddc90047cb6671414b7dded5133894e4154763461f9bbc8f1848ea4"
         },
         {
           "name": "ways_to_use",
@@ -6229,6 +6743,14 @@
           "digest": "sha256:ac421a723acc7e826e48ff28de5a53f41adf1088e80dc15436a7ed896e44d1f0"
         },
         {
+          "uri": "algizian://docs/device-flow",
+          "name": "docs-device-flow",
+          "title": "Device sign-in",
+          "description": "Some programs cannot open a browser: command-line tools, headless agents, build servers, TVs and consoles. With device sign-in the program shows a short code and an address, the person opens that address on any phone or computer, signs in a",
+          "mimeType": "text/markdown",
+          "digest": "sha256:da41a0c5df28eb213c6a9b0f4ea9754e4c9e890505c8a834f7ac8428cdd537eb"
+        },
+        {
           "uri": "algizian://docs/email-sign-in",
           "name": "docs-email-sign-in",
           "title": "Email sign-in",
@@ -6327,7 +6849,7 @@
           "digest": "sha256:51f1c07b0f98375c58afe634aee49f4ad42640eb9443eefeb9b1e3d9d048aa00"
         }
       ],
-      "digest": "sha256:cb579d2e173ea9cf315c533c9eedf94751366243726ca72f89a68a7bc770fa7d"
+      "digest": "sha256:5e3f57706ad7a374cd9a9bab38a2b1d56be0cd5a2af26c5818f69885db25d58a"
     }
   }
 }

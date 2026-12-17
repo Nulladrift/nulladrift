@@ -199,7 +199,7 @@
         {
           "name": "create_task",
           "title": "Create a task",
-          "description": "Turn a finding into first-class work: creates a `task`-type concept with taskStatus=open and the given relations — part_of a domain and/or an epic, `realizes` stories/features, `governed_by` specs — plus codeAreas pointing at where the work lands. Use when you discover work that isn't reflected in the codebase yet (a gap, a needed fix, a follow-up). The task then shows up in list_tasks / take_task and on the Kanban board. It never overwrites: when the title's id already exists, or the vault holds a similar task, the call is refused with an error listing the existing task or the candidates (id, title, taskStatus, score). `duplicateOf: <id>` instead appends the report to that task (`reopen: true` also reopens it if done); `force: true` creates a separate task, linked related_to the candidates.",
+          "description": "Turn a finding into first-class work: creates a `task`-type concept with taskStatus=open and the given relations — part_of a domain and/or an epic, `realizes` stories/features, `governed_by` specs — plus codeAreas pointing at where the work lands. Use when you discover work that isn't reflected in the codebase yet (a gap, a needed fix, a follow-up). The task then shows up in list_tasks / take_task and on the Kanban board. It never overwrites: when the title's id already exists, or the vault holds a similar task, the call is refused with an error listing the existing task or the candidates (id, title, taskStatus, score). `duplicateOf: <id>` instead appends the report to that task (`reopen: true` also reopens it if done); `force: true` creates a separate task, linked related_to the candidates. A task must link to an existing concept (a relation or a wiki-link): otherwise it is refused with suggested concepts and the relation each would use, unless one suggestion is a clear match, which is linked and reported as `autoLinked`. `force` does not lift this.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
@@ -245,9 +245,38 @@
                 },
                 "type": "array"
               },
+              "refs": {
+                "description": "Typed external refs [{kind: workitem|pr|preview|url, id?, url}], e.g. the ticket this task tracks.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": ["workitem", "pr", "preview", "url"],
+                      "type": "string"
+                    },
+                    "url": {
+                      "format": "uri",
+                      "maxLength": 2000,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["kind", "url"],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
               "reopen": {
                 "description": "With duplicateOf: reopen the existing task if it is done (otherwise its status is kept).",
                 "type": "boolean"
+              },
+              "state": {
+                "description": "Initial workflow state (default: the vault's first open state); its bucket must be open.",
+                "type": "string"
               },
               "tags": {
                 "description": "Tags, e.g. a priority tag like \"high\" or an area tag.",
@@ -279,7 +308,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:e4513a740bd02cd21ce0ebafb3506db56e70ff0e40c9d436faf962e4cafc0368"
+          "digest": "sha256:6f45ef45f2d04105745ade0c6aee86749166fcca14f0628a2edbe9b1b41447b8"
         },
         {
           "name": "create_vault",
@@ -323,13 +352,17 @@
         {
           "name": "delete_concept",
           "title": "Delete concept",
-          "description": "Remove a concept from the vault and all of its outgoing edges. Use to clear a note that is wrong, obsolete, or junk (e.g. a probe or test node that shouldn't be in the graph). Idempotent: deleting an id that doesn't exist is a no-op success (deleted:false), not an error. Deletion is permanent — prefer upsert_concept to correct a note you want to keep. Returns { deleted, id }.",
+          "description": "Remove a concept from the vault and all of its outgoing edges. Use to clear a note that is wrong, obsolete, or junk (e.g. a probe or test node that shouldn't be in the graph). Idempotent: deleting an id that doesn't exist is a no-op success (deleted:false), not an error. Deletion is permanent — prefer upsert_concept to correct a note you want to keep. A delete that would leave a neighbour linked to nothing is refused with `orphans`, naming them; pass `reparentTo: <id>` to link them to that concept in the same write. Returns { deleted, id, reparented? }.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
             "properties": {
               "id": {
                 "description": "Exact concept id (slug) to delete, e.g. \"lead-scoring\".",
+                "type": "string"
+              },
+              "reparentTo": {
+                "description": "When the delete would leave neighbours linked to nothing: an existing concept to link them to (related_to) in the same write.",
                 "type": "string"
               }
             },
@@ -351,7 +384,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:ca9b1177ac516cab2331c15dc05a99b6e21a0219b30a3e41a378310895b4a7e6"
+          "digest": "sha256:7bbee01002cb7c6eb5e972bbdd24bab21e48dd00c0e46147eb6835c8b9a197f8"
         },
         {
           "name": "dream",
@@ -374,8 +407,13 @@
               },
               "caps": {
                 "additionalProperties": false,
-                "description": "With \"configure\": Most changes per dream: maxMerges 5 (1-20), maxPromotions 5 (1-20), maxLinks 10 (1-50), maxContradictions 3 (1-10).",
+                "description": "With \"configure\": Most changes per dream: maxMerges 5 (1-20), maxPromotions 5 (1-20), maxLinks 10 (1-50), maxContradictions 3 (1-10), maxAttach 20 (1-50).",
                 "properties": {
+                  "maxAttach": {
+                    "maximum": 50,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
                   "maxContradictions": {
                     "maximum": 10,
                     "minimum": 1,
@@ -461,8 +499,11 @@
               },
               "phases": {
                 "additionalProperties": false,
-                "description": "With \"configure\": Turn individual kinds of change on or off: merges, promotions, links, contradictions.",
+                "description": "With \"configure\": Turn individual kinds of change on or off: merges, promotions, links, contradictions, attach (orphans).",
                 "properties": {
+                  "attach": {
+                    "type": "boolean"
+                  },
                   "contradictions": {
                     "type": "boolean"
                   },
@@ -502,8 +543,11 @@
               },
               "thresholds": {
                 "additionalProperties": false,
-                "description": "With \"configure\": Minimum confidence (0.5-1) per kind: merge 0.8, promote 0.7, link 0.7, contradiction 0.6 by default.",
+                "description": "With \"configure\": Minimum confidence (0.5-1) per kind: merge 0.8, promote 0.7, link 0.7, contradiction 0.6, attach 0.75 by default.",
                 "properties": {
+                  "attach": {
+                    "$ref": "#/properties/thresholds/properties/merge"
+                  },
                   "contradiction": {
                     "$ref": "#/properties/thresholds/properties/merge"
                   },
@@ -540,7 +584,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:4012da4432890f752328b829bd2438a10ea94532b4377e66561ba1bae189de90"
+          "digest": "sha256:7e20fb80fc64c11601c3a87bfe697afcdd58288a61c59cfabef7fb6d633de47c"
         },
         {
           "name": "get_concept",
@@ -582,7 +626,7 @@
         {
           "name": "get_context",
           "title": "Assemble context bundle",
-          "description": "Assemble a markdown briefing of the concepts most relevant to a query and/or explicit ids, expanded through the graph and trimmed to a token budget. The briefing is self-contained, so it can be handed to another agent or pasted into a prompt as-is. The final JSON line reports which concept ids were included, whether the bundle was truncated, and its approximate token count. Provide at least one of `query` or `ids`. Every included concept records a last access. A task passed in `ids` gets a Decisions section listing the decisions it inherits from its ancestors.",
+          "description": "Assemble a markdown briefing of the concepts most relevant to a query and/or explicit ids, expanded through the graph and trimmed to a token budget. The briefing is self-contained, so it can be handed to another agent or pasted into a prompt as-is. The final JSON line reports which concept ids were included, whether the bundle was truncated, and its approximate token count. Provide at least one of `query` or `ids`. Every included concept records a last access. A task passed in `ids` gets a Decisions section listing the decisions it inherits from its ancestors. Done tasks are left out unless named in `ids` or `includeDone: true`.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
@@ -604,6 +648,10 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "includeDone": {
+                "description": "Include tasks that are done (hidden by default; a done task named in `ids` is always included).",
+                "type": "boolean"
               },
               "product": {
                 "description": "Restrict expansion to concepts of this product.",
@@ -637,7 +685,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:46c86c6848d2e690976c00a5685cc65587af2bfe4f187d6bcd01c9b4480dbee9"
+          "digest": "sha256:696b6fc3d825ae73f0602baad1f707ebdf0ef67013bfa6c0b9f063c3672f783c"
         },
         {
           "name": "get_related",
@@ -736,11 +784,15 @@
         {
           "name": "list_concepts",
           "title": "List concepts",
-          "description": "Enumerate concept metadata (no bodies), optionally filtered by product, type, or a single tag. Use to get the lay of the land in an unfamiliar vault, to audit what exists (e.g. all decisions for a product), or when search vocabulary isn't matching. For content, follow up with get_concept or get_context. `notAccessedSince` keeps only concepts nobody has read since then (stale knowledge).",
+          "description": "Enumerate concept metadata (no bodies), optionally filtered by product, type, or a single tag. Use to get the lay of the land in an unfamiliar vault, to audit what exists (e.g. all decisions for a product), or when search vocabulary isn't matching. For content, follow up with get_concept or get_context. `notAccessedSince` keeps only concepts nobody has read since then (stale knowledge). Done tasks are left out unless `includeDone: true` or `taskStatus: \"done\"`.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
             "properties": {
+              "includeDone": {
+                "description": "Include tasks that are done (hidden by default).",
+                "type": "boolean"
+              },
               "notAccessedSince": {
                 "description": "Only concepts not accessed since this point (never-accessed ones included): an ISO date (\"2026-11-01\"), an ISO date-time, or a day count like \"30d\". Finds stale knowledge.",
                 "type": "string"
@@ -751,6 +803,11 @@
               },
               "tag": {
                 "description": "Only concepts carrying this tag.",
+                "type": "string"
+              },
+              "taskStatus": {
+                "description": "Only tasks in this lifecycle state (\"done\" lists the done tasks, which are hidden otherwise).",
+                "enum": ["open", "taken", "done"],
                 "type": "string"
               },
               "type": {
@@ -776,12 +833,12 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:5b14def11be7dd9ec0338f93aff15a74b09f3871f93b0f1438a3af0cfbf0efa3"
+          "digest": "sha256:1a99c0490110efe9e8765ad7bdacb5620938ade40a8f34ef6a6f01b498a52c3e"
         },
         {
           "name": "list_tasks",
           "title": "List tasks",
-          "description": "List the vault's work pile: `task`-type concepts with their lifecycle (open/taken/done), oldest first, including who has taken each one (takenBy). Filter by taskStatus or by the domain the tasks are part_of. Each task carries decisionCount (decisions it inherits) and newDecisionCount (new since it was taken or last acknowledged) when non-zero. Read-only; take_task is what claims a task.",
+          "description": "List the vault's work pile: `task`-type concepts with their lifecycle (open/taken/done), oldest first, including who has taken each one (takenBy). Without taskStatus it lists open and taken tasks (done ones only with `includeDone: true`). Filter by taskStatus or by the domain the tasks are part_of, or by workflow `state`. Each task carries its workflow `state` and the result carries the vault's `workflow` (states, each in an open/taken/done bucket, and allowed moves). Each task carries decisionCount (decisions it inherits) and newDecisionCount (new since it was taken or last acknowledged) when non-zero. Read-only; take_task is what claims a task.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
@@ -790,8 +847,16 @@
                 "description": "Only tasks that are part_of this domain concept id.",
                 "type": "string"
               },
+              "includeDone": {
+                "description": "Include tasks that are done (hidden by default).",
+                "type": "boolean"
+              },
+              "state": {
+                "description": "Only tasks in this workflow state (one of the vault's states; see `workflow` in the result).",
+                "type": "string"
+              },
               "taskStatus": {
-                "description": "Only tasks in this lifecycle state (\"open\" | \"taken\" | \"done\"). Omit for all.",
+                "description": "Only tasks in this lifecycle state (\"open\" | \"taken\" | \"done\"). Omit for open and taken (done is hidden unless includeDone).",
                 "enum": ["open", "taken", "done"],
                 "type": "string"
               }
@@ -813,7 +878,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:b5b6561a2957602214d918a07cc43e2d9e46815ca1c843981ef85616a2782fb8"
+          "digest": "sha256:3bce2af2eefafed8e7feab08b6c9e23323beefe0db600a1b925fc837619abd3e"
         },
         {
           "name": "onboard",
@@ -871,11 +936,15 @@
         {
           "name": "search_concepts",
           "title": "Search concepts",
-          "description": "Search the product knowledge vault by free-text query. Useful when you need product knowledge but don't yet know which concept ids exist. Returns ranked hits (id, title, type, score, snippet) only; get_concept returns one full note and get_context an assembled briefing. An empty hit list means nothing matched.",
+          "description": "Search the product knowledge vault by free-text query. Useful when you need product knowledge but don't yet know which concept ids exist. Returns ranked hits (id, title, type, score, snippet) only; get_concept returns one full note and get_context an assembled briefing. An empty hit list means nothing matched. Done tasks are left out unless `includeDone: true`.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
             "properties": {
+              "includeDone": {
+                "description": "Include tasks that are done (hidden by default).",
+                "type": "boolean"
+              },
               "limit": {
                 "default": 10,
                 "description": "Max hits to return (default 10).",
@@ -932,7 +1001,7 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:2db62a77cbc05d7789412337cf7b124f30f620dd48a6994843a53e17b50d59a6"
+          "digest": "sha256:94c53ffdebc59a3757194b96c8b3e2c2a9fa081a8ba0b15372ac437af1141646"
         },
         {
           "name": "set_lane",
@@ -1146,7 +1215,7 @@
         {
           "name": "task_events",
           "title": "Task event feed",
-          "description": "Read the vault's task events in the order they were recorded: created, taken, released, done, reopened, scope_added / scope_removed (tags, epics, iterations), estimated, deleted, edited (task fields changed), decision (a decision or constraint linked to the task, or to a feature, epic or domain the task is in (`via`), was created, edited, linked, unlinked or deleted) and lane (set_lane / clear_lane). Pass the returned `cursor` back as `since` to get only what happened after it; `hasMore` means another page is ready. `reset: true` means `since` is no longer valid: no events are returned, and `cursor` is the current head. `tags` and `epic` filter by the task. Read-only.",
+          "description": "Read the vault's task events in the order they were recorded: created, taken, released, done, reopened, scope_added / scope_removed (tags, epics, iterations), estimated, deleted, edited (task fields changed), decision (a decision or constraint linked to the task, or to a feature, epic or domain the task is in (`via`), was created, edited, linked, unlinked or deleted), lane (set_lane / clear_lane) and transition (the task's workflow state changed: from, to, by, note). Pass the returned `cursor` back as `since` to get only what happened after it; `hasMore` means another page is ready. `reset: true` means `since` is no longer valid: no events are returned, and `cursor` is the current head. `tags` and `epic` filter by the task. Read-only.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
@@ -1190,12 +1259,59 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:99acb59e94b361db3de76d351da3147406c4691ecf41142315046cd4e411a45e"
+          "digest": "sha256:3d20cb79d51cb34e6df6f59939d28774d14c20f20d5a63cb1e9d0c425a7dd8c3"
+        },
+        {
+          "name": "transition_task",
+          "title": "Move a task to another workflow state",
+          "description": "Move a task to another state of the vault's workflow (list_tasks returns it), e.g. triaged → in_progress → needs_merchant. Records a `transition` event with who moved it, when, and `note`. A move into another bucket also updates taskStatus (taken records takenBy/takenAt, done records doneAt). A move the workflow doesn't allow is refused with the allowed states. Returns the task.",
+          "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": false,
+            "properties": {
+              "by": {
+                "description": "Who is moving it (agent/orchestrator label). Defaults to the connection's identity.",
+                "type": "string"
+              },
+              "id": {
+                "description": "Task id.",
+                "type": "string"
+              },
+              "note": {
+                "description": "Why: recorded on the transition event with who moved it and when.",
+                "maxLength": 2000,
+                "type": "string"
+              },
+              "to": {
+                "description": "The workflow state to move the task to.",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["id", "to"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false,
+            "title": "Move a task to another workflow state"
+          },
+          "behavior": {
+            "destructive": false,
+            "idempotent": false,
+            "openWorld": false,
+            "readOnly": false
+          },
+          "execution": {
+            "taskSupport": "forbidden"
+          },
+          "digest": "sha256:699289bb1497acc3435b3931094b4802ac158864d9e372c4413bee738d92850f"
         },
         {
           "name": "upsert_concept",
           "title": "Create or update concept",
-          "description": "Write a concept note into the vault (creates or overwrites the markdown file, then reindexes it). Use to capture new product knowledge discovered during a task — a decision made, a constraint hit, a pattern adopted — so future agents can find it. Omit `id` to derive a slug from the title; pass an existing id to update that note. Body is markdown; [[wiki-links]] to other concept ids create graph edges. Returns the saved concept's metadata. A decision or constraint linked to nothing comes back with a `warning` and `suggestedScopes`: tasks inherit decisions only through links to themselves or their feature, epic or domain.",
+          "description": "Write a concept note into the vault (creates or overwrites the markdown file, then reindexes it). Use to capture new product knowledge discovered during a task — a decision made, a constraint hit, a pattern adopted — so future agents can find it. Omit `id` to derive a slug from the title; pass an existing id to update that note. Body is markdown; [[wiki-links]] to other concept ids create graph edges. Returns the saved concept's metadata. A decision or constraint linked to nothing comes back with a `warning` and `suggestedScopes`: tasks inherit decisions only through links to themselves or their feature, epic or domain. Orphans are not allowed: a NEW concept must relate to (or wiki-link) an existing concept, else the call is refused with `unlinked` and suggested links (one clear match is linked for it and reported as `autoLinked`); an edit that would leave any concept linked to nothing is refused with `orphans`, naming it. An existing orphan can still be edited, and comes back with a `warning` and `suggestedLinks` while it stays unlinked.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": false,
@@ -1247,6 +1363,38 @@
                 "description": "Product grouping key.",
                 "type": "string"
               },
+              "refs": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "maxLength": 2000,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": ["workitem", "pr", "preview", "url"],
+                          "type": "string"
+                        },
+                        "url": {
+                          "format": "uri",
+                          "maxLength": 2000,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["kind", "url"],
+                      "type": "object"
+                    },
+                    "maxItems": 20,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For tasks: typed external refs [{kind: workitem|pr|preview|url, id?, url}] (null clears them)."
+              },
               "relations": {
                 "additionalProperties": {
                   "items": {
@@ -1268,6 +1416,10 @@
                   }
                 ],
                 "description": "For iterations/milestones: start day YYYY-MM-DD (null clears it)."
+              },
+              "state": {
+                "description": "For tasks: workflow state, one of the vault's states (list_tasks returns the workflow). Sets taskStatus to the state's bucket. To move a task with its history recorded, prefer transition_task.",
+                "type": ["string", "null"]
               },
               "status": {
                 "description": "Lifecycle status (default \"active\").",
@@ -1321,12 +1473,12 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:adac726ca6a360885e6ec9148c8a604b24a6e3b25c316a316228aef329a058aa"
+          "digest": "sha256:0e475a059ff542b4e285a7f9722947b36068c18801c0550f0957e8ade6a26e71"
         },
         {
           "name": "vault_stats",
           "title": "Vault stats",
-          "description": "Summarize the vault: counts of concepts and edges, the products and tags in use, a breakdown by concept type, and whether semantic search is available. Useful for gauging how much knowledge is here and which product/tag filters exist.",
+          "description": "Summarize the vault: counts of concepts and edges, the products and tags in use, a breakdown by concept type, and whether semantic search is available. Useful for gauging how much knowledge is here and which product/tag filters exist. `orphans` counts the concepts linked to nothing (no relation or wiki-link to another concept) and `orphanIds` lists them.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "properties": {},
@@ -1347,10 +1499,10 @@
           "execution": {
             "taskSupport": "forbidden"
           },
-          "digest": "sha256:613610fceb6d6f64a7c4f5a47fc5e228c9074d639fbe8115960b516d6d9061f3"
+          "digest": "sha256:3bc2cdf765df865d8ec825be060b118c203c4383083beb277722bb0be331d084"
         }
       ],
-      "digest": "sha256:643bd52691eec500204e3c56729726a9b56dc1a08160b24508612f124b459583"
+      "digest": "sha256:8b863aad32701590cfac451cbc434029afb7167cd7cffd6004234dcaa6e8fad3"
     }
   }
 }

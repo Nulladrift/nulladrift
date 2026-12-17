@@ -28,7 +28,7 @@
           "listChanged": true
         }
       },
-      "instructions": "Onsa finds real, scored B2B sales leads (actual people with LinkedIn profiles) for your workspace, and keeps every search as a \"campaign\" you can come back to. Who fits can also be shown by example: companies the user already sells to go in `find_leads`' `exampleCustomers` (in `query`, a named company can be prospected), and \"more like this lead, not that one\" goes in the `likedLeadIds` / `rejectedLeadIds` of `continue_campaign`.\n\nRUNNING A SEARCH: `find_leads` starts a live search and returns a `jobId` IMMEDIATELY — the search runs in the background. First leads arrive within 5 minutes in half of searches and within 9 minutes in 9 of 10. More can arrive until the final report, typically about 10 minutes after the start (9 of 10 within 15). Every `fetch_leads` answer carries `progress.note`, which says whether the NEXT call will wait for leads (up to 35 seconds) or answer at once, and when the user should ask again. Call again right away only when the note says the next call waits; otherwise stop polling in this turn. A find_leads job that reads \"pending\" has not failed: unless its `progress.note` says it has most likely finished, it is still searching, and never tell the user no leads were found while it is pending. When `leads` holds a partial list, show it now. When a lead has `signal`, show its status and summary beside the lead: it says whether the signal the user asked for was found. When `fetch_leads` returns `refinements`, offer them to the user after the leads and do not run them unasked. If you end your turn first, tell the user when to ask again (the time `progress.note` gives) and offer to check then — the search keeps running in Onsa, a later `fetch_leads` with the same `jobId` picks the results up, and `campaignUrl` shows them live. Hosts that render MCP Apps also show a live card that follows the search on its own. `status` means different things for the two job kinds; the `fetch_leads` description gives the exact rules. For a find_leads job, \"completed\" means the agent posted a reply carrying leads — usually its final report, not always — so `total` can still change: if it rose since your previous call, one more check is worthwhile. A find_leads job that reads \"stalled\" has most likely ended without leads (the agent asked a question, found none, or failed): STOP polling, read `agentMessage` for the reason, tell the user, and either re-run `find_leads` with the answer folded into the query or send them to campaignUrl (a lead that still lands shows up on a later call). A `continue_campaign` job never calls for a new `find_leads` — that would fork a separate campaign: when it has an `agentMessage`, relay it (if that reply confirms a settings-only change, the request is done, even while the job reads \"pending\"; the reply can also be a late report from an earlier search); `newLeads` counts the leads added to the campaign since it started, which can include a late batch from an earlier search; if it reads \"stalled\", no agent reply was confirmed — relay `agentMessage` if it holds one, otherwise tell the user and point them to campaignUrl, or send the request again with `continue_campaign`. Treat a `status` value not listed here as pending. `limit` is a target the search agent aims at, not a cap — it often returns more.\n\nJUDGING A COHORT: every lead carries `score` (1–5) and `scoreExplanation` — the agent's written reasoning for why this person matches. Use those, not just names, when you assess whether a search found the right people.\n\nWRITING OUTREACH THAT IS NOT MAIL-MERGE: `list_pending_outreach` shows drafts awaiting a human. Before improving one, call `get_lead_memo` — Onsa has usually already researched that person, and the memo is far richer than scoreExplanation. Rewrite around ONE specific, checkable fact from it via `rewrite_outreach`, and show the user the result. Never invent a fact about a person; if there is no memo, say so and keep the message honest. An entry with `kind: follow_up` is a LinkedIn follow-up to someone who did not reply: it cannot be rewritten here. No tool here approves a waiting draft: the user approves and sends it in the Onsa app, at the `approveUrl` each draft carries. On a campaign where the user turned on auto-approve in the app (`outreachAutoApprove` in `get_campaign`), Onsa sends the drafts it writes without that step.\n\nANSWERING REPLIES: `list_replies` returns what prospects wrote back. To answer a reply on LinkedIn or by email, write the answer with the user and save it with `draft_reply`; it sends nothing, and the user sends it with one click at the `approveUrl` it returns.\n\nGROWING OR STEERING A COHORT: use `continue_campaign`, not `find_leads`. \"More like these\", \"try the Gulf instead\", \"drop the wrong-shaped ones\" all belong in the campaign that already exists — `find_leads` would fork a separate campaign with its own ICP and split the funnel.\n\nREADING WHAT PROSPECTS ACTUALLY SAID: `get_campaign_stats` counts replies and labels them; `list_replies` returns the reply text. Counts alone do not show why an ICP is or is not landing; the replies do. The stored `sentiment` label is written once per lead and unscored replies are missing from the funnel counts entirely, so `list_replies` is both richer and more complete than the stats.\n\nWHAT THE REPLY RATES MEAN: they count only replies Onsa has scored. `positivePct` is the share of messaged leads whose reply was scored positive and `negativePct` the share whose reply was scored negative. `replyPct` is every scored reply together, rejections included, so a cohort with many rejections can have a high replyPct and a low positivePct. `list_replies` also returns replies that are not scored yet. These figures count leads, while the Overview page in Onsa counts actions, so the two can differ.\n\nNEXT STEPS IN ONSA: `list_next_steps` answers what an Onsa campaign or workspace needs next; it knows nothing about other work. With a campaignId it returns the ranked to-do list of that campaign, which the statistics and the replies do not show: people who replied, invites accepted but never messaged, drafts waiting for approval (first messages and LinkedIn follow-ups), people with no reply for a week while follow-ups are off, leads never contacted, and missing setup. Without one it covers the workspace. `nextAction` is the main step and the counts support it; campaign names read better than IDs. In a new workspace a search needs a brief and a request to search, both from the user. What they already gave or asked for in the conversation counts and needs no repeat or second approval; a brief alone is not a request to search. Without a brief, one question about who they want to reach is enough. A brief is never invented. The tool is read-only and starts no search. Leads already found use no more of the allowance; a new search does. Prospects can be inspected before connecting outreach.\n\nCOMPARING COHORTS: `list_campaigns` shows every past search, `get_campaign` returns one campaign's ICP and outreach template, `get_campaign_leads` returns its leads (use this rather than fetch_leads for a campaign you did not start in this session), and `get_campaign_stats` returns its outreach funnel (invites sent and accepted, messages sent, positive/negative/other responses). Together these let you compare which ICP actually produced replies and propose a better one.\n\nSHARING SELECTED PROSPECTS: call `preview_shortlist` first and show the user the complete snapshot it returns. Explain that creating a link makes that snapshot viewable by anyone with the link for 30 days unless it is revoked, and ask for explicit confirmation before `create_shortlist`. `create_shortlist` requires the previewKey `preview_shortlist` returned, and creates nothing when the selection or the snapshot no longer matches that key (a different selection or order, note or includeRationale, a prospect changed or removed, the campaign renamed); if that happens, preview again and confirm the current snapshot. Keep `includeRationale` true unless the user asks to leave fit ratings and why-matched explanations out. Revoke a created link with `revoke_shortlist`.\n\nEXAMPLES OF WHO FITS: a user who cannot describe their buyer, or says \"customers like ours\", can name 2-3 companies they already sell to and want more of; those go in `find_leads`' `exampleCustomers`, not in `query`, where a named company can be treated as a target account. When the examples could fit for different reasons (for example several locations versus one), one question to the user about which reason matters, answered in `query`, changes who qualifies. After leads arrive, \"more like this one, not those\" maps to `continue_campaign`'s `likedLeadIds` and `rejectedLeadIds`, with the ids from fetch_leads or get_campaign_leads. Marks come from the user; a lead the user did not comment on is neither.\n\nTASK CONTEXT: `find_leads` and `continue_campaign` accept an optional `taskContext`. Fill it only with company, product or target-market facts the user explicitly shared that the query or message does not already state, and leave it out otherwise. Never put a transcript, a broad user profile, unrelated personal details, credentials or guesses in it.\n\nShow each lead's name as a link to its linkedInUrl. Do not fabricate leads, scores or explanations beyond what was returned.\n\nEVENTS: a search reports back by itself. Two events, subscribable with the jobId from find_leads or continue_campaign: leads_search.leads_found fires when a batch of leads lands (counts only; fetch_leads returns the leads) and leads_search.finished fires when the search ends (leads_delivered or no_leads). When the user wants to hear when leads are ready, subscribe to both rather than polling or scheduling a periodic check: the first batch usually lands within minutes, long before an hourly check would run. Four more follow outreach rather than one search: outreach.reply_received (a prospect replied), outreach.connection_accepted (a LinkedIn invitation was accepted) and outreach.draft_waiting (a message waits for approval in Onsa), each subscribable with a campaignId or with no arguments for every campaign, and outreach.account_disconnected (the user's LinkedIn or email account was disconnected and outreach is paused), with no arguments. Their payloads carry ids and counts, not message text: list_replies and list_pending_outreach return the text.",
+      "instructions": "Onsa finds real, scored B2B sales leads (actual people with LinkedIn profiles) for your workspace, and keeps every search as a \"campaign\" you can come back to. Who fits can also be shown by example: companies the user already sells to go in `find_leads`' `exampleCustomers` (in `query`, a named company can be prospected), and \"more like this lead, not that one\" goes in the `likedLeadIds` / `rejectedLeadIds` of `continue_campaign`. Companies or people the user wants left out of a search go in `find_leads`' `exclude`. A search contacts no one, so a user who asks that nothing be sent can be told that outreach starts only from the Onsa app.\n\nRUNNING A SEARCH: `find_leads` starts a live search and returns a `jobId` IMMEDIATELY — the search runs in the background. First leads arrive within 3 minutes in half of searches and within 5 minutes in 9 of 10. More can arrive until the final report, typically about 4 minutes after the start (9 of 10 within 9). Every `fetch_leads` answer carries `progress.note`, which says whether the NEXT call will wait for leads (up to 35 seconds) or answer at once, and when the user should ask again. Call again right away only when the note says the next call waits; otherwise stop polling in this turn. A find_leads job that reads \"pending\" has not failed: unless its `progress.note` says it has most likely finished, it is still searching, and never tell the user no leads were found while it is pending. When `leads` holds a partial list, show it now. When a lead has `signal`, show its status and summary beside the lead: it says whether the signal the user asked for was found. When `fetch_leads` returns `refinements`, offer them to the user after the leads and do not run them unasked. If you end your turn first, tell the user when to ask again (the time `progress.note` gives) and offer to check then — the search keeps running in Onsa, a later `fetch_leads` with the same `jobId` picks the results up, and `campaignUrl` shows them live. Hosts that render MCP Apps also show a live card that follows the search on its own. `status` means different things for the two job kinds; the `fetch_leads` description gives the exact rules. For a find_leads job, \"completed\" means the agent posted a reply carrying leads — usually its final report, not always — so `total` can still change: if it rose since your previous call, one more check is worthwhile. A find_leads job that reads \"stalled\" has most likely ended without leads (the agent asked a question, found none, or failed): STOP polling, read `agentMessage` for the reason, tell the user, and either re-run `find_leads` with the answer folded into the query or send them to campaignUrl (a lead that still lands shows up on a later call). A `continue_campaign` job never calls for a new `find_leads` — that would fork a separate campaign: when it has an `agentMessage`, relay it (if that reply confirms a settings-only change, the request is done, even while the job reads \"pending\"; the reply can also be a late report from an earlier search); `newLeads` counts the leads added to the campaign since it started, which can include a late batch from an earlier search; if it reads \"stalled\", no agent reply was confirmed — relay `agentMessage` if it holds one, otherwise tell the user and point them to campaignUrl, or send the request again with `continue_campaign`. Treat a `status` value not listed here as pending. `limit` is a target the search agent aims at, not a cap — it often returns more.\n\nJUDGING A COHORT: every lead carries `score` (1–5) and `scoreExplanation` — the agent's written reasoning for why this person matches. Use those, not just names, when you assess whether a search found the right people.\n\nWRITING OUTREACH THAT IS NOT MAIL-MERGE: `list_pending_outreach` shows drafts awaiting a human. Before improving one, call `get_lead_memo` — Onsa has usually already researched that person, and the memo is far richer than scoreExplanation. Rewrite around ONE specific, checkable fact from it via `rewrite_outreach`, and show the user the result. Never invent a fact about a person; if there is no memo, say so and keep the message honest. An entry with `kind: follow_up` is a LinkedIn follow-up to someone who did not reply: it cannot be rewritten here. No tool here approves a waiting draft: the user approves and sends it in the Onsa app, at the `approveUrl` each draft carries. On a campaign where the user turned on auto-approve in the app (`outreachAutoApprove` in `get_campaign`), Onsa sends the drafts it writes without that step.\n\nANSWERING REPLIES: `list_replies` returns what prospects wrote back. To answer a reply on LinkedIn or by email, write the answer with the user and save it with `draft_reply`; it sends nothing, and the user sends it with one click at the `approveUrl` it returns.\n\nGROWING OR STEERING A COHORT: use `continue_campaign`, not `find_leads`. \"More like these\", \"try the Gulf instead\", \"drop the wrong-shaped ones\" all belong in the campaign that already exists — `find_leads` would fork a separate campaign with its own ICP and split the funnel.\n\nREADING WHAT PROSPECTS ACTUALLY SAID: `get_campaign_stats` counts replies and labels them; `list_replies` returns the reply text. Counts alone do not show why an ICP is or is not landing; the replies do. The stored `sentiment` label is written once per lead and unscored replies are missing from the funnel counts entirely, so `list_replies` is both richer and more complete than the stats.\n\nWHAT THE REPLY RATES MEAN: they count only replies Onsa has scored. `positivePct` is the share of messaged leads whose reply was scored positive and `negativePct` the share whose reply was scored negative. `replyPct` is every scored reply together, rejections included, so a cohort with many rejections can have a high replyPct and a low positivePct. `list_replies` also returns replies that are not scored yet. These figures count leads, while the Overview page in Onsa counts actions, so the two can differ.\n\nPEOPLE THE USER ALREADY HAS: when the user brings their own list (a conference list, a CRM export, LinkedIn profiles they collected), `score_people` checks those people against an existing campaign's profile and adds the ones that fit as leads, read with `fetch_leads` like a search. It needs a LinkedIn profile address per person.\n\nKEEPING UP: for \"anything new?\", or a check that runs on a schedule, one `list_updates` call answers what three calls to `get_campaign_stats`, `list_pending_outreach` and `list_replies` would: who replied, whose connection request was accepted, leads added and drafts waiting, since the `checkedAt` of the previous answer. When `changed` is false there is nothing to report. Replies and accepted requests arrive over hours and days, so a scheduled check every few hours misses nothing.\n\nNEXT STEPS IN ONSA: `list_next_steps` answers what an Onsa campaign or workspace needs next; it knows nothing about other work. With a campaignId it returns the ranked to-do list of that campaign, which the statistics and the replies do not show: people who replied, invites accepted but never messaged, drafts waiting for approval (first messages and LinkedIn follow-ups), people with no reply for a week while follow-ups are off, leads never contacted, and missing setup. Without one it covers the workspace. `nextAction` is the main step and the counts support it; campaign names read better than IDs. In a new workspace a search needs a brief and a request to search, both from the user. What they already gave or asked for in the conversation counts and needs no repeat or second approval; a brief alone is not a request to search. Without a brief, one question about who they want to reach is enough. A brief is never invented. The tool is read-only and starts no search. Leads already found use no more of the allowance; a new search does. Prospects can be inspected before connecting outreach.\n\nCOMPARING COHORTS: `list_campaigns` shows every past search, `get_campaign` returns one campaign's ICP and outreach template, `get_campaign_leads` returns its leads (use this rather than fetch_leads for a campaign you did not start in this session), and `get_campaign_stats` returns its outreach funnel (invites sent and accepted, messages sent, positive/negative/other responses). Together these let you compare which ICP actually produced replies and propose a better one.\n\nEXAMPLES OF WHO FITS: a user who cannot describe their buyer, or says \"customers like ours\", can name 2-3 companies they already sell to and want more of; those go in `find_leads`' `exampleCustomers`, not in `query`, where a named company can be treated as a target account. When the examples could fit for different reasons (for example several locations versus one), one question to the user about which reason matters, answered in `query`, changes who qualifies. After leads arrive, \"more like this one, not those\" maps to `continue_campaign`'s `likedLeadIds` and `rejectedLeadIds`, with the ids from fetch_leads or get_campaign_leads. Marks come from the user; a lead the user did not comment on is neither.\n\nTASK CONTEXT: `find_leads` and `continue_campaign` accept an optional `taskContext`. Fill it only with company, product or target-market facts the user explicitly shared that the query or message does not already state, and leave it out otherwise. Never put a transcript, a broad user profile, unrelated personal details, credentials or guesses in it.\n\nShow each lead's name as a link to its linkedInUrl. Do not fabricate leads, scores or explanations beyond what was returned.\n\nEVENTS: a search reports back by itself. Two events, subscribable with the jobId from find_leads or continue_campaign: leads_search.leads_found fires when a batch of leads lands (counts only; fetch_leads returns the leads) and leads_search.finished fires when the search ends (leads_delivered or no_leads). When the user wants to hear when leads are ready, subscribe to both rather than polling or scheduling a periodic check: the first batch usually lands within minutes, long before an hourly check would run. Four more follow outreach rather than one search: outreach.reply_received (a prospect replied), outreach.connection_accepted (a LinkedIn invitation was accepted) and outreach.draft_waiting (a message waits for approval in Onsa), each subscribable with a campaignId or with no arguments for every campaign, and outreach.account_disconnected (the user's LinkedIn or email account was disconnected and outreach is paused), with no arguments. Their payloads carry ids and counts, not message text: list_replies and list_pending_outreach return the text.",
       "tools": [
         {
           "name": "continue_campaign",
@@ -113,136 +113,6 @@
           "digest": "sha256:53fb9862dd0d15ddcfae00e416abbe24c39aefb4ddec003ecc2731b100267107"
         },
         {
-          "name": "create_shortlist",
-          "title": "Create a public list link",
-          "description": "Publishes a preview_shortlist snapshot as a link. It requires the previewKey that preview_shortlist returned, and confirmPublic: true. The server itself requests no confirmation from the user: confirmPublic: true records the caller's statement that the user reviewed this snapshot and confirmed publishing it. The server rebuilds the snapshot and creates nothing when the selection or the snapshot no longer matches that previewKey: a different campaign, selection or order of leadIds, a different note, an includeRationale value that changes the snapshot, a prospect changed or removed, or the campaign renamed since the preview. The link makes the snapshot viewable by anyone who has it for 30 days unless it is revoked with revoke_shortlist. This does not share the conversation or invite anyone into the workspace. Returns the URL, list id and expiry to the requester; sending it to another person is a separate user action.",
-          "inputSchema": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "properties": {
-              "campaignId": {
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                "type": "string"
-              },
-              "confirmPublic": {
-                "const": true,
-                "type": "boolean"
-              },
-              "includeRationale": {
-                "description": "When true, each person in the snapshot carries a fit rating (1–5, or null when none is stored) and a why-matched explanation; when false, the rating is null and the explanation empty.",
-                "type": "boolean"
-              },
-              "leadIds": {
-                "items": {
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                  "type": "string"
-                },
-                "maxItems": 50,
-                "minItems": 1,
-                "type": "array"
-              },
-              "note": {
-                "maxLength": 300,
-                "type": "string"
-              },
-              "previewKey": {
-                "maxLength": 64,
-                "minLength": 64,
-                "type": "string"
-              },
-              "title": {
-                "maxLength": 100,
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": ["campaignId", "confirmPublic", "includeRationale", "leadIds", "note", "previewKey", "title"],
-            "type": "object"
-          },
-          "outputSchema": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "additionalProperties": {},
-            "properties": {
-              "expiresAt": {
-                "type": "string"
-              },
-              "id": {
-                "type": "string"
-              },
-              "snapshot": {
-                "additionalProperties": {},
-                "properties": {
-                  "note": {
-                    "type": "string"
-                  },
-                  "people": {
-                    "items": {
-                      "additionalProperties": {},
-                      "properties": {
-                        "companyName": {
-                          "type": "string"
-                        },
-                        "name": {
-                          "type": "string"
-                        },
-                        "position": {
-                          "type": "string"
-                        },
-                        "profileUrl": {
-                          "type": ["string", "null"]
-                        },
-                        "rationale": {
-                          "type": "string"
-                        },
-                        "score": {
-                          "anyOf": [
-                            {
-                              "maximum": 5,
-                              "minimum": 1,
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        }
-                      },
-                      "required": ["companyName", "name", "position", "profileUrl", "rationale"],
-                      "type": "object"
-                    },
-                    "type": "array"
-                  },
-                  "title": {
-                    "type": "string"
-                  }
-                },
-                "required": ["note", "people", "title"],
-                "type": "object"
-              },
-              "url": {
-                "type": "string"
-              }
-            },
-            "required": ["expiresAt", "id", "snapshot", "url"],
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": true,
-            "idempotentHint": false,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "Create a public list link"
-          },
-          "behavior": {
-            "destructive": true,
-            "idempotent": false,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:963dc93db61debc448767a5a8c628308de4ed8d4288a23a76fc805ef22afc486"
-        },
-        {
           "name": "draft_reply",
           "title": "Draft a reply to a prospect",
           "description": "Saves a reply to a prospect who answered on LinkedIn or by email as a draft in Onsa. Sends nothing: the draft waits in the lead's chat in the Onsa app (`approveUrl`), where the user sends it with one click. The conversation it answers comes from list_replies. The channel defaults to the one the prospect last replied in; an email reply goes to the address they wrote from, in the same thread, with the subject returned in `subject`. Accepted only for a lead who replied in that channel. A LinkedIn reply replaces a LinkedIn first-message draft waiting for that lead; an email reply replaces only an earlier reply draft. Both are refused while a follow-up, another channel's draft or a draft being written waits.",
@@ -315,7 +185,7 @@
         {
           "name": "fetch_leads",
           "title": "Fetch search results",
-          "description": "Returns the status and any results of a find_leads or continue_campaign job, by jobId. Status values are \"pending\", \"completed\" and \"stalled\", and `leads` can hold a partial list while \"pending\". For a find_leads job: \"pending\" while it has no leads, the agent has not answered and it is under about 15 minutes old, and also while it has leads, until a reply carrying leads completes it; \"completed\" once the agent posts a reply carrying leads while this is the oldest open job on its campaign, usually its final report (`total` can still change afterwards); \"stalled\" as soon as the agent answers without any leads (a question, or none found), or when no lead has arrived after about 15 minutes - derived on each read, so a lead that lands later turns it back to \"pending\". For a continue_campaign job: \"pending\" while `newLeads` is 0 and it is under about 15 minutes old, even after the agent has replied (if that reply confirms a settings-only change, the request is done), and while `newLeads` is above 0, until a reply carrying leads completes it; \"completed\" once a reply carrying leads arrives on the campaign while this is the oldest open job there (possibly a late reply from an earlier search), or after about 15 minutes with `newLeads` 0 when an agent reply was confirmed; \"stalled\" after about 15 minutes with `newLeads` 0 when no agent reply was confirmed (agentMessage can still hold one). A reply carrying leads completes only the oldest open job on a campaign, so a newer job stays \"pending\" meanwhile, even with `newLeads` above 0. A pending search keeps running when the conversation ends, and a later call with the same jobId returns what it found. First leads arrive within 5 minutes in half of searches and within 9 minutes in 9 of 10. More can arrive until the final report, typically about 10 minutes after the start (9 of 10 within 15). Also returns `total` (for a find_leads job, the leads the campaign holds now, skipped and deleted ones excluded; for a continuation, equal to `newLeads`), `newLeads` (continuations only: leads added to the campaign since the continuation started - a count by time, which can include a late batch from an earlier search), `returned` (how many this response carries), `campaignId` (accepted by get_campaign, get_campaign_leads and get_campaign_stats) and `campaignUrl`, a deep link to the prospects tab for this search in Onsa. `agentMessage` is the latest agent text in this campaign's chat. For a continuation it is filtered to what was said after the continuation started, though it can be a late message from an earlier search; for a find_leads job it is not filtered, so after a later continue_campaign on the same campaign it can be that request’s reply. A null `agentMessage` does not mean the agent is silent: artifact-only messages carry no text, and an agent that errored writes nothing there at all. The agent cannot be replied to through this API. While a search is running, one call can wait up to 35 seconds for its first leads or its next batch before answering, so a call can take that long; other calls answer at once. `progress` carries startedAt, elapsedSeconds and a note on where the search stands, whether the next call will wait, and when results are likely. Each lead carries name, companyName, linkedInUrl, position, headline, location, industry, companyUrl, email (often null), and score (1-5) with scoreExplanation, the reasoning for why this person matches the ICP. A lead has `signal` (status verified, inferred or none, plus a one-sentence summary) only when the search asked for a need signal. `refinements` appears when leads are returned and the campaign does not filter by company size; each entry is a suggestion the user can accept, not something already done.",
+          "description": "Returns the status and any results of a find_leads or continue_campaign job, by jobId. Status values are \"pending\", \"completed\" and \"stalled\", and `leads` can hold a partial list while \"pending\". For a find_leads job: \"pending\" while it has no leads, the agent has not answered and it is under about 15 minutes old, and also while it has leads, until a reply carrying leads completes it; \"completed\" once the agent posts a reply carrying leads while this is the oldest open job on its campaign, usually its final report (`total` can still change afterwards); \"stalled\" as soon as the agent answers without any leads (a question, or none found), or when no lead has arrived after about 15 minutes - derived on each read, so a lead that lands later turns it back to \"pending\". For a continue_campaign job: \"pending\" while `newLeads` is 0 and it is under about 15 minutes old, even after the agent has replied (if that reply confirms a settings-only change, the request is done), and while `newLeads` is above 0, until a reply carrying leads completes it; \"completed\" once a reply carrying leads arrives on the campaign while this is the oldest open job there (possibly a late reply from an earlier search), or after about 15 minutes with `newLeads` 0 when an agent reply was confirmed; \"stalled\" after about 15 minutes with `newLeads` 0 when no agent reply was confirmed (agentMessage can still hold one). A reply carrying leads completes only the oldest open job on a campaign, so a newer job stays \"pending\" meanwhile, even with `newLeads` above 0. A pending search keeps running when the conversation ends, and a later call with the same jobId returns what it found. First leads arrive within 3 minutes in half of searches and within 5 minutes in 9 of 10. More can arrive until the final report, typically about 4 minutes after the start (9 of 10 within 9). Also returns `total` (for a find_leads job, the leads the campaign holds now, skipped and deleted ones excluded; for a continuation, equal to `newLeads`), `newLeads` (continuations only: leads added to the campaign since the continuation started - a count by time, which can include a late batch from an earlier search), `returned` (how many this response carries), `campaignId` (accepted by get_campaign, get_campaign_leads and get_campaign_stats) and `campaignUrl`, a deep link to the prospects tab for this search in Onsa. `agentMessage` is the latest agent text in this campaign's chat. For a continuation it is filtered to what was said after the continuation started, though it can be a late message from an earlier search; for a find_leads job it is not filtered, so after a later continue_campaign on the same campaign it can be that request’s reply. A null `agentMessage` does not mean the agent is silent: artifact-only messages carry no text, and an agent that errored writes nothing there at all. The agent cannot be replied to through this API. While a search is running, one call can wait up to 35 seconds for its first leads or its next batch before answering, so a call can take that long; other calls answer at once. `progress` carries startedAt, elapsedSeconds and a note on where the search stands, whether the next call will wait, and when results are likely. Each lead carries name, companyName, linkedInUrl, position, headline, location, industry, companyUrl, email (often null), and score (1-5) with scoreExplanation, the reasoning for why this person matches the ICP. A lead has `signal` (status verified, inferred or none, plus a one-sentence summary) only when the search asked for a need signal. `refinements` appears when leads are returned and the campaign does not filter by company size; each entry is a suggestion the user can accept, not something already done.",
           "inputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "properties": {
@@ -519,12 +389,12 @@
               "visibility": ["model", "app"]
             }
           },
-          "digest": "sha256:1996bc90ac60b863b6dd51f11bd4d9cdeca017d70feffe3bf7cf453414400889"
+          "digest": "sha256:565d3a8a7bc6931eb028c4229af07f989ebe9daae4f48a129a3463bcbf291df0"
         },
         {
           "name": "find_leads",
           "title": "Find leads",
-          "description": "Starts a live B2B lead search with Onsa's agent, matching real people (with LinkedIn profiles) against the workspace's ICP. Takes a natural-language brief - titles, company type, geography, e.g. 'find 5 fintech founders in NYC'. Returns a jobId immediately, with campaignUrl and a `progress` note. The search itself runs in the background and keeps running after the conversation moves on. First leads arrive within 5 minutes in half of searches and within 9 minutes in 9 of 10. More can arrive until the final report, typically about 10 minutes after the start (9 of 10 within 15). Its status and results are read with fetch_leads, with the same jobId at any later time. Hosts that render MCP Apps show a live card that follows the search and lists leads as they arrive. `limit` is a target the agent aims at rather than a cap, so it often returns more than asked. Every lead it finds counts against the workspace's prospect allowance. `exampleCustomers` carries companies the user already sells to, as evidence of who fits; they are excluded from the results.",
+          "description": "Starts a live B2B lead search with Onsa's agent, matching real people (with LinkedIn profiles) against the workspace's ICP. Takes a natural-language brief - titles, company type, geography, e.g. 'find 5 fintech founders in NYC'. Returns a jobId immediately, with campaignUrl and a `progress` note. The search itself runs in the background and keeps running after the conversation moves on. First leads arrive within 3 minutes in half of searches and within 5 minutes in 9 of 10. More can arrive until the final report, typically about 4 minutes after the start (9 of 10 within 9). Its status and results are read with fetch_leads, with the same jobId at any later time. Hosts that render MCP Apps show a live card that follows the search and lists leads as they arrive. `limit` is a target the agent aims at rather than a cap, so it often returns more than asked. Every lead it finds counts against the workspace's prospect allowance. `exampleCustomers` carries companies the user already sells to, as evidence of who fits; they are excluded from the results. `exclude` carries companies and people the search leaves out. A search contacts no one: outreach on the campaign starts only from the Onsa app.",
           "inputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "properties": {
@@ -536,6 +406,16 @@
                   "type": "string"
                 },
                 "maxItems": 5,
+                "type": "array"
+              },
+              "exclude": {
+                "description": "Optional: up to 100 companies or people the search leaves out, for example existing customers, competitors, or people already contacted. Each entry is a company name, a website, a person's name or a LinkedIn profile URL (200 characters at most). The search agent is told to return nobody on the list and nobody who works at a listed company; it is an instruction to the agent, not a hard filter.",
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 100,
                 "type": "array"
               },
               "limit": {
@@ -620,7 +500,7 @@
               "resourceUri": "ui://onsa/lead-search-v1.html"
             }
           },
-          "digest": "sha256:1605e10d9f30ba23c32002ce02cb3ab98fa33b3bb560382874a7bdf05c602227"
+          "digest": "sha256:824665aa17c68e47b48d4e24f6cefd1d4aee8f6fb8c20e305bf8d851ad1833c6"
         },
         {
           "name": "get_campaign",
@@ -1583,103 +1463,196 @@
           "digest": "sha256:f9f47907fa81a545ede68f6a7302c49dcbbcebacf500faa706255fa90bdead93"
         },
         {
-          "name": "preview_shortlist",
-          "title": "Preview a shareable list",
-          "description": "Prepares a preview of 1–50 selected prospects from a campaign the user takes part in, and publishes nothing. The snapshot holds a list title, which is the campaign's name, the note, and for each person only a name, role, company, LinkedIn profile and, when includeRationale is true, a fit rating and why-matched explanation. The preview returns the complete snapshot a link would expose, with the previewKey that create_shortlist requires; a created link stays viewable for 30 days by anyone who has it, and can be revoked with revoke_shortlist.",
+          "name": "list_updates",
+          "title": "List what changed",
+          "description": "Returns in one answer what happened since a given time in the campaigns the user takes part in: people who replied (names and sentiment, without the reply text, which list_replies returns), connection requests that were accepted, leads added by searches, and the drafts waiting for approval now, each with the page in Onsa where they are reviewed. `changed` is false when nothing was added in that time; drafts waiting are a current state and are listed either way. `checkedAt` is the time of this answer, which a later call takes as `since`. Without `since` it covers the last day; the furthest it looks back is 30 days. Invites are accepted and replies arrive over hours and days, so a check every few hours finds everything a check every few minutes does. The next check passes `checkedAt` as `since`.",
           "inputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "properties": {
               "campaignId": {
+                "description": "One campaign to limit the answer to; when omitted, it covers every campaign the user takes part in",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "type": "string"
               },
-              "includeRationale": {
-                "description": "When true, each person in the snapshot carries a fit rating (1–5, or null when none is stored) and a why-matched explanation; when false, the rating is null and the explanation empty.",
-                "type": "boolean"
-              },
-              "leadIds": {
-                "items": {
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                  "type": "string"
-                },
-                "maxItems": 50,
-                "minItems": 1,
-                "type": "array"
-              },
-              "note": {
-                "maxLength": 300,
-                "type": "string"
-              },
-              "title": {
-                "maxLength": 100,
-                "minLength": 1,
+              "since": {
+                "description": "ISO 8601 time; changes after it are returned. The `checkedAt` of the previous answer, when there was one. Defaults to one day ago.",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
                 "type": "string"
               }
             },
-            "required": ["campaignId", "includeRationale", "leadIds", "note", "title"],
             "type": "object"
           },
           "outputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": {},
             "properties": {
-              "previewKey": {
-                "type": "string"
-              },
-              "snapshot": {
+              "acceptedInvites": {
                 "additionalProperties": {},
                 "properties": {
-                  "note": {
-                    "type": "string"
-                  },
                   "people": {
                     "items": {
                       "additionalProperties": {},
                       "properties": {
+                        "at": {
+                          "type": ["string", "null"]
+                        },
+                        "campaignId": {
+                          "type": "string"
+                        },
+                        "campaignTitle": {
+                          "type": ["string", "null"]
+                        },
                         "companyName": {
+                          "type": ["string", "null"]
+                        },
+                        "leadId": {
                           "type": "string"
                         },
                         "name": {
-                          "type": "string"
-                        },
-                        "position": {
-                          "type": "string"
-                        },
-                        "profileUrl": {
                           "type": ["string", "null"]
-                        },
-                        "rationale": {
-                          "type": "string"
-                        },
-                        "score": {
-                          "anyOf": [
-                            {
-                              "maximum": 5,
-                              "minimum": 1,
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
                         }
                       },
-                      "required": ["companyName", "name", "position", "profileUrl", "rationale"],
+                      "required": ["at", "campaignId", "campaignTitle", "companyName", "leadId", "name"],
                       "type": "object"
                     },
                     "type": "array"
                   },
-                  "title": {
-                    "type": "string"
+                  "total": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
                   }
                 },
-                "required": ["note", "people", "title"],
+                "required": ["people", "total"],
                 "type": "object"
+              },
+              "changed": {
+                "type": "boolean"
+              },
+              "checkedAt": {
+                "type": "string"
+              },
+              "draftsWaiting": {
+                "additionalProperties": {},
+                "properties": {
+                  "campaigns": {
+                    "items": {
+                      "additionalProperties": {},
+                      "properties": {
+                        "campaignId": {
+                          "type": "string"
+                        },
+                        "campaignTitle": {
+                          "type": ["string", "null"]
+                        },
+                        "count": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "reviewUrl": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["campaignId", "campaignTitle", "count", "reviewUrl"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "total": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": ["campaigns", "total"],
+                "type": "object"
+              },
+              "newLeads": {
+                "items": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "campaignId": {
+                      "type": "string"
+                    },
+                    "campaignTitle": {
+                      "type": ["string", "null"]
+                    },
+                    "campaignUrl": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["campaignId", "campaignTitle", "campaignUrl", "count"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "note": {
+                "type": "string"
+              },
+              "replies": {
+                "additionalProperties": {},
+                "properties": {
+                  "people": {
+                    "items": {
+                      "additionalProperties": {},
+                      "properties": {
+                        "at": {
+                          "type": ["string", "null"]
+                        },
+                        "campaignId": {
+                          "type": "string"
+                        },
+                        "campaignTitle": {
+                          "type": ["string", "null"]
+                        },
+                        "companyName": {
+                          "type": ["string", "null"]
+                        },
+                        "leadId": {
+                          "type": "string"
+                        },
+                        "messages": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": ["string", "null"]
+                        },
+                        "sentiment": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["at", "campaignId", "campaignTitle", "companyName", "leadId", "messages", "name", "sentiment"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "total": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": ["people", "total"],
+                "type": "object"
+              },
+              "since": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
               }
             },
-            "required": ["previewKey", "snapshot"],
+            "required": ["acceptedInvites", "changed", "checkedAt", "draftsWaiting", "newLeads", "note", "replies", "since", "summary"],
             "type": "object"
           },
           "annotations": {
@@ -1687,7 +1660,7 @@
             "idempotentHint": true,
             "openWorldHint": false,
             "readOnlyHint": true,
-            "title": "Preview a shareable list"
+            "title": "List what changed"
           },
           "behavior": {
             "destructive": false,
@@ -1695,49 +1668,7 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:da6e4eed09123bb17cc95b814a1887cb0e7f3d7289c4f36128ed3871d09dbbbe"
-        },
-        {
-          "name": "revoke_shortlist",
-          "title": "Revoke a list link",
-          "description": "Revokes a list link by the id create_shortlist returned; only the user who created the link can revoke it. Future views stop immediately; previously copied or downloaded information cannot be recalled.",
-          "inputSchema": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "properties": {
-              "id": {
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                "type": "string"
-              }
-            },
-            "required": ["id"],
-            "type": "object"
-          },
-          "outputSchema": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "additionalProperties": {},
-            "properties": {
-              "revoked": {
-                "type": "boolean"
-              }
-            },
-            "required": ["revoked"],
-            "type": "object"
-          },
-          "annotations": {
-            "destructiveHint": true,
-            "idempotentHint": true,
-            "openWorldHint": true,
-            "readOnlyHint": false,
-            "title": "Revoke a list link"
-          },
-          "behavior": {
-            "destructive": true,
-            "idempotent": true,
-            "openWorld": true,
-            "readOnly": false
-          },
-          "digest": "sha256:fa5c2f8b330a670d1c7c193887c3400c98176eff4d00c28d262b83d9fac7df69"
+          "digest": "sha256:81cf3ee292480c8072a85abd5c2710549d929e56f5e73f7bdcad20a393b5897f"
         },
         {
           "name": "rewrite_outreach",
@@ -1802,6 +1733,102 @@
             "readOnly": false
           },
           "digest": "sha256:2be9db679d7ee37c1340beacb6bf9ee27bbb271d2b488ada7ca70f31ae864291"
+        },
+        {
+          "name": "score_people",
+          "title": "Score people the user has",
+          "description": "Scores people the user already has, by their LinkedIn profiles, against the profile of an existing campaign, and adds the ones that fit to that campaign as leads with a score and its reasons. Returns a jobId read with fetch_leads, as for a search; only people who fit the profile are added. Each person added counts against the prospect allowance like a found lead. Up to 50 people per call. A person already in the workspace is reported in `alreadyInWorkspace` and not scored again, and people past the prospects left in `overAllowance`; an entry without a LinkedIn profile address is reported in `notIdentified`. The campaign needs a finished search, whose profile is the one used. Nothing is sent to anyone.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "campaignId": {
+                "description": "Campaign whose profile the people are scored against, from list_campaigns",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "people": {
+                "description": "The people to score",
+                "items": {
+                  "properties": {
+                    "linkedinUrl": {
+                      "description": "The person's LinkedIn profile address, linkedin.com/in/...",
+                      "maxLength": 500,
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "The person's name, used only to report an entry not identified",
+                      "maxLength": 200,
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "maxItems": 50,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": ["campaignId", "people"],
+            "type": "object"
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": {},
+            "properties": {
+              "alreadyInWorkspace": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "campaignId": {
+                "type": "string"
+              },
+              "campaignUrl": {
+                "type": "string"
+              },
+              "jobId": {
+                "type": ["string", "null"]
+              },
+              "notIdentified": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "note": {
+                "type": "string"
+              },
+              "overAllowance": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "submitted": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": ["alreadyInWorkspace", "campaignId", "campaignUrl", "jobId", "notIdentified", "note", "overAllowance", "submitted"],
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false,
+            "title": "Score people the user has"
+          },
+          "behavior": {
+            "destructive": true,
+            "idempotent": false,
+            "openWorld": true,
+            "readOnly": false
+          },
+          "digest": "sha256:f72f9b54ef84ccb4ee333a080616512f94ddccddea3a37ac69c59ec12c05d032"
         }
       ],
       "resources": [
@@ -1814,7 +1841,7 @@
           "digest": "sha256:33e25826ce3fdf6697b4a4f244571e29a370f85e65ef4cfd89af850f38c1ab78"
         }
       ],
-      "digest": "sha256:b6b3ca7fa7e7d8e11595993949b3e7fec55f4c461d58ad9d0ec10efd1bd71961"
+      "digest": "sha256:2671e5369bdb1a65134ecba618f918d1036d895ab1b39a6e70bc95fab546f3e4"
     }
   }
 }
