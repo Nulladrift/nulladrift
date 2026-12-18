@@ -65,7 +65,7 @@ function options(): CommonOptions {
 async function configure(variant: string): Promise<void> {
   await writeFile(
     join(root, ".mcp.json"),
-    JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [SERVER], env: { NULLADRIFT_FIXTURE_VARIANT: variant } } } }),
+    JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [SERVER], env: { STANCHIT_FIXTURE_VARIANT: variant } } } }),
     "utf8",
   );
 }

@@ -19,7 +19,7 @@ import { catalogue, repository } from "./plugin-fixtures";
 
 /** Whether this filesystem can hold two names that differ only in case, as Linux's can and macOS's and Windows' by default cannot. */
 const caseSensitive = (() => {
-  const probe = mkdtempSync(join(tmpdir(), "nulladrift-case-probe-"));
+  const probe = mkdtempSync(join(tmpdir(), "stanchit-case-probe-"));
   try {
     writeFileSync(join(probe, "lower"), "");
     return !existsSync(join(probe, "LOWER"));
@@ -33,8 +33,8 @@ let root: string;
 const saved: Record<string, string | undefined> = {};
 
 beforeAll(() => {
-  for (const name of ["NULLADRIFT_TEST_LOCAL_SOURCES", "HOME"]) saved[name] = process.env[name];
-  process.env["NULLADRIFT_TEST_LOCAL_SOURCES"] = "1";
+  for (const name of ["STANCHIT_TEST_LOCAL_SOURCES", "HOME"]) saved[name] = process.env[name];
+  process.env["STANCHIT_TEST_LOCAL_SOURCES"] = "1";
 });
 
 afterAll(() => {
@@ -45,7 +45,7 @@ afterAll(() => {
 });
 
 beforeEach(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), "nulladrift-case-")));
+  base = await realpath(await mkdtemp(join(tmpdir(), "stanchit-case-")));
   root = join(base, "project");
   process.env["HOME"] = join(base, "home");
   await repository(root, { "README.md": "the project\n" });

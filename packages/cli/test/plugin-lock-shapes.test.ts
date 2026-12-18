@@ -41,7 +41,7 @@ beforeAll(async () => {
   for (const name of ["HOME", "GITHUB_TOKEN", "GH_TOKEN", "GIT_CONFIG_GLOBAL"]) saved[name] = process.env[name];
   delete process.env["GITHUB_TOKEN"];
   delete process.env["GH_TOKEN"];
-  base = await realpath(await mkdtemp(join(tmpdir(), "nulladrift-shapes-")));
+  base = await realpath(await mkdtemp(join(tmpdir(), "stanchit-shapes-")));
   root = join(base, "project");
   const github = join(base, "github");
   process.env["HOME"] = join(base, "home");
@@ -125,7 +125,7 @@ function lock(): Lockfile {
   const subjects = { ...captured.subjects, ...curated.subjects };
   const unaudited: Record<string, LockedUnaudited> = {};
   for (const failure of captured.failures) if (failure.whence) unaudited[failure.key] = { plugin: failure.whence };
-  return { lockfileVersion: 3, generatedBy: "nulladrift@test", subjects, unaudited };
+  return { lockfileVersion: 3, generatedBy: "stanchit@test", subjects, unaudited };
 }
 
 describe("the locks phase 2 writes", () => {
@@ -171,7 +171,7 @@ describe("the locks phase 2 writes", () => {
   });
 
   it("are refused by a build that reads version 2 only, with the message saying to upgrade", () => {
-    expect(() => parseLockfile(serializeLockfile(lock()), "mcp.lock", [2])).toThrow(/is lockfileVersion 3; this build understands 2\. Upgrade nulladrift/);
+    expect(() => parseLockfile(serializeLockfile(lock()), "mcp.lock", [2])).toThrow(/is lockfileVersion 3; this build understands 2\. Upgrade stanchit/);
   });
 });
 
@@ -194,8 +194,8 @@ describe("the release a lock needs", () => {
     const outside = without(LOCAL);
     expect(minimumReader(outside)).toBe("0.22.0");
     expect(minimumReader({ ...claude, ...outside })).toBe("0.22.0");
-    expect(newReaderNotice(undefined, outside)).toContain("needs nulladrift 0.22.0 or later");
-    expect(newReaderNotice("0.21.0", outside)).toContain("needs nulladrift 0.22.0 or later: 0.21.0 reads the lock but not those files, so its check reports them as removed");
+    expect(newReaderNotice(undefined, outside)).toContain("needs stanchit 0.22.0 or later");
+    expect(newReaderNotice("0.21.0", outside)).toContain("needs stanchit 0.22.0 or later: 0.21.0 reads the lock but not those files, so its check reports them as removed");
     expect(newReaderNotice("0.22.0", outside)).toBeUndefined();
   });
 
@@ -205,7 +205,7 @@ describe("the release a lock needs", () => {
     expect(minimumReader({ [LOCAL]: subjects[LOCAL] })).toBe("0.23.0");
     expect(minimumReader({ ...claude, ...subjects })).toBe("0.23.0");
     const notice =
-      "This lock pins a Codex plugin kept in the repository's own marketplace, and needs nulladrift 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins, so its check reports them as removed. Raise the version your CI runs as well.";
+      "This lock pins a Codex plugin kept in the repository's own marketplace, and needs stanchit 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins, so its check reports them as removed. Raise the version your CI runs as well.";
     for (const before of [undefined, "0.21.0", "0.22.0"] as const) expect(newReaderNotice(before, subjects)).toBe(notice);
     expect(newReaderNotice("0.23.0", subjects)).toBeUndefined();
     // A lock that needs less than it did says nothing.

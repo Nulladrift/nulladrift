@@ -134,7 +134,7 @@ describe("non-interactive runs", () => {
     // `check` runs in CI. Launching a browser there would hang the job.
     const provider = new FileTokenProvider("gated", "https://api.example.com/mcp", { interactive: false });
     await expect(provider.redirectToAuthorization(new URL("https://auth.example.com/authorize"))).rejects.toThrow(InteractiveAuthRequiredError);
-    await expect(provider.redirectToAuthorization(new URL("https://auth.example.com/authorize"))).rejects.toThrow(/nulladrift login gated/);
+    await expect(provider.redirectToAuthorization(new URL("https://auth.example.com/authorize"))).rejects.toThrow(/stanchit login gated/);
   });
 
   it("is classified as an authorization problem, not an outage", () => {
@@ -267,7 +267,7 @@ describe("a token from login, once its access token has expired", () => {
       expect(failure).toBeInstanceOf(UnreachableServerError);
       expect(isAuthFailure(failure)).toBe(true);
       expect(authFailureKind(failure)).toBe("auth");
-      expect((failure as Error).message).toContain("nulladrift login gated");
+      expect((failure as Error).message).toContain("stanchit login gated");
       // Nothing registered, nothing sent to the authorization page, no verifier written for one.
       expect(server.seen.some((line) => line.startsWith("POST /register") || line.startsWith("GET /authorize"))).toBe(false);
       expect((await stored(server.url)).codeVerifier).toBeUndefined();
@@ -332,7 +332,7 @@ describe("oauth in a client config", () => {
 
 /*
  * 401 and 403 reached this tool as the same thing, and the advice printed for both was "run
- * `nulladrift login`". Against Sentry's hosted server that was a loop: the login succeeded, the
+ * `stanchit login`". Against Sentry's hosted server that was a loop: the login succeeded, the
  * credential was accepted, and the 403 stood, because the URL named an organization the account
  * was not a member of. These cases exist so the two never collapse back into one again.
  */

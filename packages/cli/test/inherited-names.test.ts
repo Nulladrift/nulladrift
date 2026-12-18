@@ -31,7 +31,7 @@ afterEach(async () => {
 
 /** Written as text: `__proto__` in an object literal sets the prototype instead of adding a key. */
 async function workspace(servers: string): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "nulladrift-names-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-names-"));
   dirs.push(root);
   await configure(root, servers);
   return root;
@@ -41,7 +41,7 @@ async function configure(root: string, servers: string): Promise<void> {
   await writeFile(join(root, ".mcp.json"), `{ "mcpServers": { ${servers} } }`, "utf8");
 }
 
-const fixture = `"fixture": ${JSON.stringify({ command: process.execPath, args: [SERVER], env: { NULLADRIFT_FIXTURE_VARIANT: "base" } })}`;
+const fixture = `"fixture": ${JSON.stringify({ command: process.execPath, args: [SERVER], env: { STANCHIT_FIXTURE_VARIANT: "base" } })}`;
 /** A server that exits before it can be audited, which is all the attack needs. */
 const exitsAt = (name: string) => `${JSON.stringify(name)}: ${JSON.stringify({ command: process.execPath, args: ["-e", "process.exit(1)"] })}`;
 
@@ -138,12 +138,12 @@ describe("the crawl", () => {
   it(
     "baselines a server called constructor rather than calling it stable",
     async () => {
-      const state = await mkdtemp(join(tmpdir(), "nulladrift-names-crawl-"));
+      const state = await mkdtemp(join(tmpdir(), "stanchit-names-crawl-"));
       dirs.push(state);
       const target: ConfiguredServer = {
         name: "constructor",
         source: { client: "manual", file: "test" },
-        transport: { type: "stdio", command: process.execPath, args: [SERVER], env: { NULLADRIFT_FIXTURE_VARIANT: "base" } },
+        transport: { type: "stdio", command: process.execPath, args: [SERVER], env: { STANCHIT_FIXTURE_VARIANT: "base" } },
       };
       const first = await crawl({
         stateDir: state,

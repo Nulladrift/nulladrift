@@ -1,7 +1,7 @@
 /**
  * A plugin's MCP server is at an address a third party chose, so it is held to the rules a plugin's
  * own download is (`plugins/http.ts`): no loopback, link-local or cloud-metadata host, as written
- * or as the connection's own lookup resolves it. Loopback only under NULLADRIFT_TEST_LOCAL_SOURCES.
+ * or as the connection's own lookup resolves it. Loopback only under STANCHIT_TEST_LOCAL_SOURCES.
  *
  * The resolver is replaced for names under `.example`, so nothing here asks a real DNS server; a
  * stand-in on 127.0.0.1 counts the connections it is offered, which is how "no connection was
@@ -70,9 +70,9 @@ afterAll(() => new Promise<void>((resolve) => stub.close(() => resolve())));
 
 const saved: Record<string, string | undefined> = {};
 beforeEach(() => {
-  for (const name of ["NULLADRIFT_TEST_LOCAL_SOURCES", "HOME"]) saved[name] = process.env[name];
+  for (const name of ["STANCHIT_TEST_LOCAL_SOURCES", "HOME"]) saved[name] = process.env[name];
   // Off unless a test turns it on: loopback is refused like any forbidden address.
-  delete process.env["NULLADRIFT_TEST_LOCAL_SOURCES"];
+  delete process.env["STANCHIT_TEST_LOCAL_SOURCES"];
   answers.clear();
   asked.length = 0;
   connections = 0;
@@ -180,7 +180,7 @@ describe("a plugin's server at a forbidden address", () => {
   });
 
   it("is started at a loopback address only when tests allow local sources", async () => {
-    const plan = await planPluginServers({ "plugin:x@acme": files(urls) }, { projectRoot: "/work", env: { NULLADRIFT_TEST_LOCAL_SOURCES: "1" }, startUnapproved: true });
+    const plan = await planPluginServers({ "plugin:x@acme": files(urls) }, { projectRoot: "/work", env: { STANCHIT_TEST_LOCAL_SOURCES: "1" }, startUnapproved: true });
     expect(plan.start.map((server) => server.name)).toEqual(["plugin:x@acme › fine", "plugin:x@acme › loopback", "plugin:x@acme › named"]);
     expect(plan.held.map((held) => held.key)).toEqual(["plugin:x@acme › gcp", "plugin:x@acme › imds", "plugin:x@acme › mapped"]);
   });
@@ -189,7 +189,7 @@ describe("a plugin's server at a forbidden address", () => {
 describe("through init's capture", () => {
   let base: string;
   beforeEach(async () => {
-    base = await realpath(await mkdtemp(join(tmpdir(), "nulladrift-plugin-addresses-")));
+    base = await realpath(await mkdtemp(join(tmpdir(), "stanchit-plugin-addresses-")));
     process.env["HOME"] = join(base, "home");
   });
   afterEach(async () => {
@@ -256,7 +256,7 @@ describe("through init's capture", () => {
   it(
     "connects to the stand-in at a loopback address when tests allow local sources",
     async () => {
-      process.env["NULLADRIFT_TEST_LOCAL_SOURCES"] = "1";
+      process.env["STANCHIT_TEST_LOCAL_SOURCES"] = "1";
       const root = await project({ local: `http://stub.example:${port}/mcp`, imds: "http://169.254.169.254/latest/meta-data/" });
       const result = await capture(root);
       expect(result.lock.subjects["plugin:x@acme › local"]).toMatchObject({ kind: "mcp-server", tools: [{ name: "ping" }] });

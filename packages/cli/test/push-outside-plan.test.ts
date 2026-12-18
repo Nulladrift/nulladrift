@@ -69,7 +69,7 @@ afterEach(async () => {
 
 /** A project with one real stdio server, and GitHub Actions' environment, for the length of `run`. */
 async function inActions<T>(env: Record<string, string | undefined>, run: (root: string) => Promise<T>): Promise<T> {
-  const root = await mkdtemp(join(tmpdir(), "nulladrift-push-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-push-"));
   dirs.push(root);
   await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { wire: { command: process.execPath, args: [SERVER] } } }), "utf8");
 
@@ -92,14 +92,14 @@ async function inActions<T>(env: Record<string, string | undefined>, run: (root:
 }
 
 const push = (root: string) =>
-  runPush({ projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 20_000, allowUnreachable: false, format: "human", apiUrl: origin, token: "ndft_test", project: "web", provenance: false });
+  runPush({ projectRoot: root, lockPath: join(root, "mcp.lock"), configFiles: [], timeoutMs: 20_000, allowUnreachable: false, format: "human", apiUrl: origin, token: "stch_test", project: "web", provenance: false });
 
 /** What push wrote to stdout, colour removed, and its exit code. */
 async function printed(): Promise<{ text: string; code: number }> {
   const chunks: string[] = [];
   const write = vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => (chunks.push(String(chunk)), true));
   try {
-    const code = await inActions({ GITHUB_ACTIONS: undefined, NULLADRIFT_ID_TOKEN: undefined }, push);
+    const code = await inActions({ GITHUB_ACTIONS: undefined, STANCHIT_ID_TOKEN: undefined }, push);
     // eslint-disable-next-line no-control-regex -- colour codes start with ESC, which is what is being removed
     return { text: chunks.join("").replace(/\x1b\[[0-9;]*m/g, ""), code };
   } finally {

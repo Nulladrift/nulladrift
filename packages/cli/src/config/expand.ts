@@ -148,12 +148,12 @@ const PLACEHOLDER = /\$\{([^}]+)\}/g;
  *
  * The config is the thing under review, and in a pull request it is the author's. Expanding
  * `${ACTIONS_ID_TOKEN_REQUEST_TOKEN}` into a URL, a header or a server's environment handed the
- * job's identity to a host the author named, and `${NULLADRIFT_TOKEN}` handed over the collector
+ * job's identity to a host the author named, and `${STANCHIT_TOKEN}` handed over the collector
  * token. No MCP server needs either, so they are refused rather than filled, and the server is
  * reported as an audit that could not complete.
  *
  * What is refused is what nobody put there for a server: the credentials a CI provider injects
- * into every job, and every `NULLADRIFT_` variable. `${GITHUB_TOKEN}` and `${API_KEY}` are filled.
+ * into every job, and every `STANCHIT_` variable. `${GITHUB_TOKEN}` and `${API_KEY}` are filled.
  * A workflow sets those on purpose, the GitHub MCP server is audited with the first, and keeping
  * them from a pull request's author is the workflow's job: run `check` on `pull_request`, which
  * gives a fork no secrets, and never on `pull_request_target`.
@@ -161,7 +161,7 @@ const PLACEHOLDER = /\$\{([^}]+)\}/g;
 const RUN_CREDENTIALS = new Set([
   "CI_JOB_TOKEN", "CI_REGISTRY_PASSWORD", "CI_DEPLOY_PASSWORD", "CI_DEPENDENCY_PROXY_PASSWORD", "CI_REPOSITORY_URL",
   "BUILDKITE_AGENT_ACCESS_TOKEN", "BITBUCKET_STEP_OIDC_TOKEN", "SYSTEM_ACCESSTOKEN",
-  // The GitHub Action's input for the collector token, which it copies into NULLADRIFT_TOKEN and which stays set beside it.
+  // The GitHub Action's input for the collector token, which it copies into STANCHIT_TOKEN and which stays set beside it.
   "INPUT_TOKEN",
 ]);
 
@@ -171,7 +171,7 @@ const RUN_CREDENTIALS = new Set([
  * files' tickets as SECUREFILE_TICKET_*. The task library deletes them on load; a task without it
  * passes them on, and a config naming one would hand it to a server.
  */
-const RUN_CREDENTIAL_PREFIXES = ["NULLADRIFT_", "ACTIONS_", "CI_JOB_JWT", "CIRCLE_OIDC_TOKEN", "SECRET_", "ENDPOINT_AUTH_", "SECUREFILE_TICKET_", "VSTS_TASKVARIABLE_"];
+const RUN_CREDENTIAL_PREFIXES = ["STANCHIT_", "ACTIONS_", "CI_JOB_JWT", "CIRCLE_OIDC_TOKEN", "SECRET_", "ENDPOINT_AUTH_", "SECUREFILE_TICKET_", "VSTS_TASKVARIABLE_"];
 
 export function isRunCredential(name: string): boolean {
   const upper = name.toUpperCase();

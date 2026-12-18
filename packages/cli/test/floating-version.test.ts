@@ -171,7 +171,7 @@ describe("in each report format", () => {
   });
 
   it("survives comment --report, which reads the JSON back, and is refused when malformed", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "nulladrift-floating-report-"));
+    const dir = await mkdtemp(join(tmpdir(), "stanchit-floating-report-"));
     try {
       const path = join(dir, "report.json");
       const image: FloatingServer = { server: "everything", ecosystem: "oci", name: "mcp/everything", asked: "mcp/everything" };
@@ -280,7 +280,7 @@ describe("init, check and push", () => {
   }
 
   async function project(): Promise<string> {
-    const root = await mkdtemp(join(tmpdir(), "nulladrift-floating-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchit-floating-"));
     dirs.push(root);
     await mkdir(join(root, "bin"));
     const launcher = async (name: string) => {
@@ -310,10 +310,10 @@ describe("init, check and push", () => {
 
   /** Everything written to stdout and stderr while `body` runs, with no home directory to read config from. */
   async function captured<T>(root: string, body: () => Promise<T>): Promise<{ result: T; output: string }> {
-    const saved = { HOME: process.env["HOME"], GITHUB_ACTIONS: process.env["GITHUB_ACTIONS"], NULLADRIFT_ID_TOKEN: process.env["NULLADRIFT_ID_TOKEN"] };
+    const saved = { HOME: process.env["HOME"], GITHUB_ACTIONS: process.env["GITHUB_ACTIONS"], STANCHIT_ID_TOKEN: process.env["STANCHIT_ID_TOKEN"] };
     process.env["HOME"] = join(root, "home");
     delete process.env["GITHUB_ACTIONS"];
-    delete process.env["NULLADRIFT_ID_TOKEN"];
+    delete process.env["STANCHIT_ID_TOKEN"];
     const writes = [process.stdout.write.bind(process.stdout), process.stderr.write.bind(process.stderr)] as const;
     let output = "";
     const capture = ((chunk: string | Uint8Array) => {
@@ -382,7 +382,7 @@ describe("init, check and push", () => {
       expect(offline.result).toBe(EXIT_CLEAN);
       expect(offline.output).toContain(`Write it with an exact version, as ${MEMORY}@<version>.`);
 
-      const push = await captured(root, () => runPush({ ...options(root), apiUrl, token: "ndft_test", project: "web" }));
+      const push = await captured(root, () => runPush({ ...options(root), apiUrl, token: "stch_test", project: "web" }));
       expect(push.result).toBe(EXIT_CLEAN);
       expect(said(push.output)).toBe(3);
       expect(push.output).toContain(`memory: ${MEMORY} runs whatever version was published last`);

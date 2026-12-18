@@ -19,7 +19,7 @@
  * so much of one plugin's code in all, so many passages kept from one file, and so many files
  * followed from one entry file, one level deep. A bound that stops a read is said with the file.
  */
-import { steeringSignals, type SteeringSignal } from "@nulladrift/core";
+import { steeringSignals, type SteeringSignal } from "@stanchit/core";
 import { posix } from "node:path";
 import { hashContent } from "../lock/files";
 import { own, setOwn } from "../lib/own";

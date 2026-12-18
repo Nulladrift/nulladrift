@@ -22,7 +22,7 @@ pnpm audit:check          # runs the collector against whatever MCP config you h
 To work against the fixtures rather than your own servers:
 
 ```sh
-pnpm --filter nulladrift test
+pnpm --filter stanchit test
 ```
 
 ## Tests
@@ -45,10 +45,10 @@ pnpm example:emit
 
 | Package | What it is |
 | --- | --- |
-| `packages/cli` | the `nulladrift` binary. Bundles the engine and every runtime dependency with tsup, so it ships with no workspace references and declares no dependencies. |
-| `packages/core` | the lockfile model, canonicalization and the diff engine. Published as `@nulladrift/core`. |
+| `packages/cli` | the `stanchit` binary. Bundles the engine and every runtime dependency with tsup, so it ships with no workspace references and declares no dependencies. |
+| `packages/core` | the lockfile model, canonicalization and the diff engine. Published as `@stanchit/core`. |
 
-**`@nulladrift/core` is a devDependency of the CLI on purpose.** tsup bundles it; a regular
+**`@stanchit/core` is a devDependency of the CLI on purpose.** tsup bundles it; a regular
 dependency would put a `workspace:*` reference in the published tarball that npm cannot resolve.
 
 **The CLI's runtime dependencies are devDependencies too, and tsup bundles them as well,** so an install of a release runs the tree `pnpm-lock.yaml` pinned and CI tested,
@@ -56,7 +56,7 @@ not whatever their ranges match on the day someone installs it. Their licences g
 in `dist/THIRD-PARTY-LICENSES`. CI fails a packed CLI that declares a dependency or imports
 anything but Node's own modules.
 
-**`@nulladrift/core`'s `exports` point at source and `publishConfig.exports` points at `dist`.** The workspace
+**`@stanchit/core`'s `exports` point at source and `publishConfig.exports` points at `dist`.** The workspace
 resolves TypeScript directly, so nothing has to be built before anything else can typecheck, while
 the published artifact is compiled JavaScript with types. The control plane consumes that
 published artifact rather than a copy of this source, because both sides have to reach the same

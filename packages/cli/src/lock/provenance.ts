@@ -492,7 +492,7 @@ export function pypiFloatingDependencies(requiresDist: unknown): number {
 export function resolverRegistry(ecosystem: "npm" | "pypi", options: Pick<ResolveOptions, "npmRegistry" | "pypiIndex"> = {}): string {
   return ecosystem === "npm"
     ? (options.npmRegistry ?? resolverNpmRegistry()).replace(/\/+$/, "")
-    : (options.pypiIndex ?? process.env["NULLADRIFT_PYPI_URL"] ?? PYPI_JSON_API).replace(/\/+$/, "");
+    : (options.pypiIndex ?? process.env["STANCHIT_PYPI_URL"] ?? PYPI_JSON_API).replace(/\/+$/, "");
 }
 
 export interface ResolveOptions {

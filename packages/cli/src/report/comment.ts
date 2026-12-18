@@ -12,16 +12,16 @@
  * the host: CircleCI, Buildkite and Jenkins build pull requests that live on GitHub, GitLab or
  * Bitbucket, and say which one in the environment, so the comment goes to that host.
  *
- * A token for GitLab, Bitbucket or a non-Actions GitHub is read only from a `NULLADRIFT_*`
+ * A token for GitLab, Bitbucket or a non-Actions GitHub is read only from a `STANCHIT_*`
  * variable. Those names are refused to every MCP server config (see `isRunCredential`), so a pull
- * request cannot write `${NULLADRIFT_GITLAB_TOKEN}` into a server's header and have the audit hand
+ * request cannot write `${STANCHIT_GITLAB_TOKEN}` into a server's header and have the audit hand
  * an API token to a server it chose.
  *
  * One comment, updated in place, rather than one per push. A reviewer watching a branch should
  * see the current state of the surface, not a transcript of every time it was checked, and a
  * thread of eleven bot comments is a thread nobody reads.
  */
-const MARKER = "<!-- nulladrift:surface -->";
+const MARKER = "<!-- stanchit:surface -->";
 
 /**
  * Comments are read a page at a time, and only so many pages: a thousand comments. Reading only
@@ -100,9 +100,9 @@ export function targetLabel(target: CommentTarget): string {
 export function forbiddenHint(target: CommentTarget): string {
   switch (target.host) {
     case "gitlab":
-      return "NULLADRIFT_GITLAB_TOKEN cannot write merge request notes; it needs the api scope and at least the Reporter role.";
+      return "STANCHIT_GITLAB_TOKEN cannot write merge request notes; it needs the api scope and at least the Reporter role.";
     case "bitbucket":
-      return "NULLADRIFT_BITBUCKET_TOKEN cannot write pull request comments; it needs the pullrequest:write scope.";
+      return "STANCHIT_BITBUCKET_TOKEN cannot write pull request comments; it needs the pullrequest:write scope.";
     case "azure":
       return "the build service cannot comment; give it Contribute to pull requests on the repository, and map SYSTEM_ACCESSTOKEN into the step's env.";
     default:
@@ -131,25 +131,25 @@ function fromRepository(env: NodeJS.ProcessEnv, repository: string, number: numb
   const where = repositoryOnHost(repository);
   if (!where || !Number.isSafeInteger(number) || number <= 0) return null;
   const { host, path } = where;
-  if (host === "github.com" || env["NULLADRIFT_GITHUB_API_URL"]) {
-    const token = env["NULLADRIFT_GITHUB_TOKEN"];
+  if (host === "github.com" || env["STANCHIT_GITHUB_API_URL"]) {
+    const token = env["STANCHIT_GITHUB_TOKEN"];
     if (!token || !/^[^/]+\/[^/]+$/.test(path)) return null;
-    return { api: trimmed(env["NULLADRIFT_GITHUB_API_URL"] ?? "https://api.github.com"), repo: path, issue: number, token };
+    return { api: trimmed(env["STANCHIT_GITHUB_API_URL"] ?? "https://api.github.com"), repo: path, issue: number, token };
   }
   if (host === "bitbucket.org") {
-    const token = env["NULLADRIFT_BITBUCKET_TOKEN"];
+    const token = env["STANCHIT_BITBUCKET_TOKEN"];
     const [workspace, repo, ...rest] = path.split("/");
     if (!token || !workspace || !repo || rest.length > 0) return null;
     return { host: "bitbucket", api: "https://api.bitbucket.org/2.0", workspace, repo, pr: number, token };
   }
   /*
-   * GitLab: gitlab.com, or a self-managed instance the job names in NULLADRIFT_GITLAB_API_URL. Never
+   * GitLab: gitlab.com, or a self-managed instance the job names in STANCHIT_GITLAB_API_URL. Never
    * an address made from the repository URL's host, which sent a GitLab token to whatever served a
    * Bitbucket Data Center or any other remote.
    */
-  const token = env["NULLADRIFT_GITLAB_TOKEN"];
+  const token = env["STANCHIT_GITLAB_TOKEN"];
   if (!token) return null;
-  const named = env["NULLADRIFT_GITLAB_API_URL"];
+  const named = env["STANCHIT_GITLAB_API_URL"];
   if (!named && host !== "gitlab.com") return null;
   const api = trimmed(named ?? "https://gitlab.com/api/v4");
   return { host: "gitlab", api, project: encodeURIComponent(path), mr: number, token };
@@ -185,7 +185,7 @@ function targetFrom(env: NodeJS.ProcessEnv): CommentTarget | null {
   if (env["GITLAB_CI"] === "true") {
     const mr = positive(env["CI_MERGE_REQUEST_IID"]);
     const project = env["CI_MERGE_REQUEST_PROJECT_ID"] ?? env["CI_PROJECT_ID"];
-    const token = env["NULLADRIFT_GITLAB_TOKEN"];
+    const token = env["STANCHIT_GITLAB_TOKEN"];
     if (!token || !project || !Number.isSafeInteger(mr)) return null;
     return { host: "gitlab", api: trimmed(env["CI_API_V4_URL"] ?? "https://gitlab.com/api/v4"), project, mr, token };
   }
@@ -195,7 +195,7 @@ function targetFrom(env: NodeJS.ProcessEnv): CommentTarget | null {
     const pr = positive(env["BITBUCKET_PR_ID"]);
     const workspace = env["BITBUCKET_WORKSPACE"];
     const repo = env["BITBUCKET_REPO_SLUG"];
-    const token = env["NULLADRIFT_BITBUCKET_TOKEN"];
+    const token = env["STANCHIT_BITBUCKET_TOKEN"];
     if (!token || !workspace || !repo || !Number.isSafeInteger(pr)) return null;
     return { host: "bitbucket", api: "https://api.bitbucket.org/2.0", workspace, repo, pr, token };
   }

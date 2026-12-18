@@ -31,7 +31,7 @@ afterEach(async () => {
 });
 
 async function workspace(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "nulladrift-file-pin-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-file-pin-"));
   dirs.push(root);
   return root;
 }

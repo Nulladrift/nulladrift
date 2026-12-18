@@ -17,7 +17,7 @@ import { configured } from "./helpers";
 const SERVER = fileURLToPath(new URL("./fixtures/servers/wire-server.mjs", import.meta.url));
 
 const fixture = (variant: string) =>
-  configured("hostile", { type: "stdio", command: process.execPath, args: [SERVER], env: { NULLADRIFT_FIXTURE_VARIANT: variant } });
+  configured("hostile", { type: "stdio", command: process.execPath, args: [SERVER], env: { STANCHIT_FIXTURE_VARIANT: variant } });
 
 async function refusal(run: Promise<unknown>): Promise<string> {
   const error = await run.then(

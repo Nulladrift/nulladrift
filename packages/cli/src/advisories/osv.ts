@@ -9,7 +9,7 @@
  * with the reason, so the caller can say "advisories not checked" rather than "none known". Nothing
  * partial is passed on, since a list missing the one critical record reads as a list without it.
  */
-import { isAdvisoryId, mergeAdvisories, OSV_API, osvQuery, readOsvRecord, type Advisory, type PinnedRelease } from "@nulladrift/core";
+import { isAdvisoryId, mergeAdvisories, OSV_API, osvQuery, readOsvRecord, type Advisory, type PinnedRelease } from "@stanchit/core";
 import { USER_AGENT } from "../lib/version";
 
 export interface LookupOptions {

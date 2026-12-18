@@ -21,7 +21,7 @@ export const LOCKFILE_VERSION = 2;
  * Written only when there is a plugin in it. A CLI up to 0.20.1 refuses any subject kind it does
  * not know, with zod's "Invalid discriminator value", which tells nobody what to do. Writing 3
  * for a lock that pins a plugin turns that into the message those builds already print for a
- * version they do not understand: "Upgrade nulladrift rather than letting it guess". Both refuse;
+ * version they do not understand: "Upgrade stanchit rather than letting it guess". Both refuse;
  * only one says why, and neither passes a lock while ignoring what it pins.
  *
  * A lock without plugins stays at 2, so every project that never enables a plugin keeps working
@@ -36,7 +36,7 @@ export const LOCKFILE_VERSION_WITH_PLUGINS = 3;
  * Written only then. CLIs 0.21.0 to 0.23.0 read such a server as one a config defines, find no
  * config that does, report it as `server.removed`, delete it on `review --accept-all`, and put it in
  * `policy export`'s allowlists. Writing 4 makes them refuse the lock instead, with the message they
- * already print for a version they do not read: "Upgrade nulladrift rather than letting it guess".
+ * already print for a version they do not read: "Upgrade stanchit rather than letting it guess".
  * A lock without plugin servers stays at 3 or 2, byte for byte as before.
  */
 export const LOCKFILE_VERSION_WITH_PLUGIN_SERVERS = 4;
@@ -99,7 +99,7 @@ export interface Lockfile {
    *
    * Under `--allow-unreachable`, a configured server that could not be audited passes only if it
    * is listed here with the same transport. Without the list, a pull request that added a server
-   * which refused the auditor -- one that exits when the client says it is nulladrift -- passed
+   * which refused the auditor -- one that exits when the client says it is stanchit -- passed
    * with it in the configuration and nothing in the report. Outside the digest and the diff: it
    * pins nothing, it only records what was agreed to go unpinned.
    */

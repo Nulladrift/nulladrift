@@ -21,7 +21,7 @@ let root: string;
 let outside: string;
 
 beforeEach(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), "nulladrift-config-reads-")));
+  base = await realpath(await mkdtemp(join(tmpdir(), "stanchit-config-reads-")));
   root = join(base, "project");
   outside = join(base, "outside");
   await mkdir(root, { recursive: true });

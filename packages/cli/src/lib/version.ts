@@ -1,5 +1,5 @@
 /** Kept in step with package.json by a test, so the bundler never has to inline JSON. */
-export const VERSION = "0.30.0";
+export const VERSION = "0.31.0";
 
 /**
  * Sent on every outbound HTTP request: the registry walk and each remote server connection.
@@ -9,4 +9,4 @@ export const VERSION = "0.30.0";
  * way to find out who to ask for it to stop. The URL is the project, deliberately not a personal
  * address.
  */
-export const USER_AGENT = `nulladrift/${VERSION} (+https://github.com/Nulladrift/nulladrift)`;
+export const USER_AGENT = `stanchit/${VERSION} (+https://github.com/Stanchit/stanchit)`;

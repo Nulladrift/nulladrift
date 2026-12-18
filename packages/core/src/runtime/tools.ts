@@ -1,7 +1,7 @@
 /**
  * A live tool listing against `mcp.lock`, inside an agent.
  *
- * `nulladrift check` compares a server's tools with the lock when a build runs. An agent that
+ * `stanchit check` compares a server's tools with the lock when a build runs. An agent that
  * connects to the same server later is handed whatever the server lists at that moment, and
  * nothing compares it. This does, with the same engine: the tools are locked by the builder the
  * collector uses (`lock/members`) and diffed by `diffLockfiles`, so a change found here has the
@@ -150,9 +150,9 @@ export function printable(text: string): string {
 /** One line per finding, for a log. Empty when the listing matches the lock. */
 export function describeToolCheck(check: ToolCheck): string[] {
   const server = printable(check.server);
-  if (!check.pinned) return [`nulladrift: ${server} is not in mcp.lock; none of its ${check.added.length} tool(s) is approved`];
+  if (!check.pinned) return [`stanchit: ${server} is not in mcp.lock; none of its ${check.added.length} tool(s) is approved`];
   return [
-    ...check.changes.map((change) => `nulladrift: ${server}: ${change.severity} ${change.kind}${change.member ? ` ${printable(change.member)}` : ""}: ${printable(change.summary)}`),
-    ...(check.unreadable ?? []).map((entry) => `nulladrift: ${server}: tool ${printable(entry.tool)} could not be read, so it is not approved: ${printable(entry.reason)}`),
+    ...check.changes.map((change) => `stanchit: ${server}: ${change.severity} ${change.kind}${change.member ? ` ${printable(change.member)}` : ""}: ${printable(change.summary)}`),
+    ...(check.unreadable ?? []).map((entry) => `stanchit: ${server}: tool ${printable(entry.tool)} could not be read, so it is not approved: ${printable(entry.reason)}`),
   ];
 }

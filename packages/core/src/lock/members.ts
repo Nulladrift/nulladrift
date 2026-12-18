@@ -3,7 +3,7 @@
  * goes in `mcp.lock`, with its digest.
  *
  * Moved here from the collector so that anything holding a server's live listing can compare it
- * with the lock and reach the answer `nulladrift check` would: the collector itself, and an agent
+ * with the lock and reach the answer `stanchit check` would: the collector itself, and an agent
  * that checks the tools its MCP client was handed (see `runtime/tools`). One builder, so a digest
  * computed in an agent is the digest in the lock.
  *

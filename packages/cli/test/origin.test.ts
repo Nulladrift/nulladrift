@@ -22,7 +22,7 @@ afterEach(async () => {
 
 /** A repository on disk, as `git init` and one commit leave it, without running git. */
 async function repository(options: { remote?: string; head?: string; loose?: boolean } = {}): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "nulladrift-origin-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-origin-"));
   dirs.push(root);
   const git = join(root, ".git");
   await mkdir(join(git, "refs", "heads"), { recursive: true });
@@ -88,14 +88,14 @@ describe("reading the repository without running git", () => {
     await writeFile(join(worktreeGit, "HEAD"), "ref: refs/heads/feature\n");
     await writeFile(join(worktreeGit, "commondir"), "../..\n");
     await writeFile(join(main, ".git", "refs", "heads", "feature"), `${OTHER}\n`);
-    const worktree = await mkdtemp(join(tmpdir(), "nulladrift-worktree-"));
+    const worktree = await mkdtemp(join(tmpdir(), "stanchit-worktree-"));
     dirs.push(worktree);
     await writeFile(join(worktree, ".git"), `gitdir: ${worktreeGit}\n`);
     expect(repositoryFacts(worktree)).toEqual({ project: "ridgeline/support-bot", ref: "feature", commit: OTHER });
   });
 
   it("says nothing outside a repository", async () => {
-    const root = await mkdtemp(join(tmpdir(), "nulladrift-plain-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchit-plain-"));
     dirs.push(root);
     expect(repositoryFacts(root)).toEqual({});
   });
@@ -132,7 +132,7 @@ describe("where a reading says it came from", () => {
     ["CircleCI", { CIRCLE_PROJECT_USERNAME: "ridgeline", CIRCLE_PROJECT_REPONAME: "support-bot", CIRCLE_BRANCH: "main", CIRCLE_SHA1: SHA }, "ridgeline/support-bot"],
     ["Buildkite", { BUILDKITE_REPO: "git@github.com:ridgeline/support-bot.git", BUILDKITE_BRANCH: "main", BUILDKITE_COMMIT: SHA }, "ridgeline/support-bot"],
   ])("reads %s's own variables for the project, branch and commit", async (_provider, env, project) => {
-    const root = await mkdtemp(join(tmpdir(), "nulladrift-ci-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchit-ci-"));
     dirs.push(root);
     expect(readingOrigin(root, {}, env)).toEqual({ project, projectFrom: "ci", ref: "main", commit: SHA });
   });

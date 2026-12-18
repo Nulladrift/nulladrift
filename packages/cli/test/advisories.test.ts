@@ -202,15 +202,15 @@ describe("the lookup", () => {
   it("is turned off by the flag, the variable or the policy, and then asks nothing", async () => {
     const osv = fakeOsv([await osvRecord("GHSA-hc55-p739-j48w")]);
     expect(await adviseOn(pinned("0.6.2"), { fetch: osv.fetch, off: true })).toMatchObject({ status: "off", reason: "turned off by --no-advisories" });
-    expect(await adviseOn(pinned("0.6.2"), { fetch: osv.fetch, env: { NULLADRIFT_ADVISORIES: "off" } })).toMatchObject({ status: "off", reason: "turned off by NULLADRIFT_ADVISORIES" });
-    expect(await adviseOn(pinned("0.6.2"), { fetch: osv.fetch, env: { NULLADRIFT_ADVISORIES: "0" } })).toMatchObject({ status: "off" });
+    expect(await adviseOn(pinned("0.6.2"), { fetch: osv.fetch, env: { STANCHIT_ADVISORIES: "off" } })).toMatchObject({ status: "off", reason: "turned off by STANCHIT_ADVISORIES" });
+    expect(await adviseOn(pinned("0.6.2"), { fetch: osv.fetch, env: { STANCHIT_ADVISORIES: "0" } })).toMatchObject({ status: "off" });
     expect(await adviseOn(pinned("0.6.2"), { fetch: osv.fetch, policy: { lookup: false, failOn: "high" } })).toMatchObject({
       status: "off",
       reason: "turned off by policy.advisories.lookup in mcp.lock",
     });
     expect(osv.queries).toEqual([]);
     // Any other value leaves it on.
-    expect(await adviseOn(pinned("0.6.2"), { fetch: osv.fetch, env: { NULLADRIFT_ADVISORIES: "on" } })).toMatchObject({ status: "checked" });
+    expect(await adviseOn(pinned("0.6.2"), { fetch: osv.fetch, env: { STANCHIT_ADVISORIES: "on" } })).toMatchObject({ status: "checked" });
   });
 
   it("asks nothing when there is nothing to look up", async () => {
@@ -231,7 +231,7 @@ describe("check and review", () => {
   });
 
   async function project(): Promise<string> {
-    const root = await mkdtemp(join(tmpdir(), "nulladrift-advisories-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchit-advisories-"));
     dirs.push(root);
     await mkdir(join(root, "bin"));
     // Stand-ins for the launchers: each ignores what it is asked to run and starts the fixture server.
@@ -413,16 +413,16 @@ describe("check and review", () => {
   );
 
   it(
-    "is turned off by --no-advisories, NULLADRIFT_ADVISORIES and the lock's policy",
+    "is turned off by --no-advisories, STANCHIT_ADVISORIES and the lock's policy",
     async () => {
       const root = await pinned();
       const osv = fakeOsv(records());
       const flag = await run(root, () => runCheck(options(root, { advisories: false, advisoryFetch: osv.fetch })));
       expect(flag.stdout).toContain("Advisories were not looked up: turned off by --no-advisories.");
-      vi.stubEnv("NULLADRIFT_ADVISORIES", "off");
+      vi.stubEnv("STANCHIT_ADVISORIES", "off");
       const env = await run(root, () => runCheck(options(root, { format: "json", advisoryFetch: osv.fetch })));
       vi.unstubAllEnvs();
-      expect((JSON.parse(env.stdout) as { advisories: unknown }).advisories).toMatchObject({ status: "off", reason: "turned off by NULLADRIFT_ADVISORIES" });
+      expect((JSON.parse(env.stdout) as { advisories: unknown }).advisories).toMatchObject({ status: "off", reason: "turned off by STANCHIT_ADVISORIES" });
       const lock = await readLockfile(join(root, "mcp.lock"));
       await writeLockfile(join(root, "mcp.lock"), { ...lock, policy: { advisories: { lookup: false, failOn: "low" } } });
       const policy = await run(root, () => runCheck(options(root, { advisoryFetch: osv.fetch })));

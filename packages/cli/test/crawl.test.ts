@@ -37,7 +37,7 @@ function target(name: string, variant: string): ConfiguredServer {
   return {
     name,
     source: { client: "manual", file: "test" },
-    transport: { type: "stdio", command: process.execPath, args: [SERVER], env: { NULLADRIFT_FIXTURE_VARIANT: variant } },
+    transport: { type: "stdio", command: process.execPath, args: [SERVER], env: { STANCHIT_FIXTURE_VARIANT: variant } },
   };
 }
 
@@ -139,7 +139,7 @@ describe("a crawl over time", () => {
       // The shape of a registry entry that lists a dead SSE endpoint ahead of a working one.
       const withFallback: CrawlTarget = {
         ...broken("alpha"),
-        alternates: [{ type: "stdio", command: process.execPath, args: [SERVER], env: { NULLADRIFT_FIXTURE_VARIANT: "base" } }],
+        alternates: [{ type: "stdio", command: process.execPath, args: [SERVER], env: { STANCHIT_FIXTURE_VARIANT: "base" } }],
       };
 
       const result = await crawl({ stateDir: state, corpus: corpusOf([withFallback]), now: new Date(T0), timeoutMs: 20_000 });

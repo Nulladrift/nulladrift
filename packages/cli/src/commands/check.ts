@@ -1,7 +1,7 @@
-/** `nulladrift check` -- re-capture, diff against the lock, fail on drift. */
+/** `stanchit check` -- re-capture, diff against the lock, fail on drift. */
 import { lockLinesOf, renderCodeQualityReport } from "../report/code-quality";
 import { renderJunitReport } from "../report/junit";
-import { capabilityViolations, newSteering } from "@nulladrift/core";
+import { capabilityViolations, newSteering } from "@stanchit/core";
 import { dim, visibleControls, yellow } from "../lib/ui";
 import { agreedFailure, captureAll, compareWithLock, pluginSteering, unrecordedLaunch } from "../audit";
 import { scanInstructionFiles } from "../instructions/scan";
@@ -145,7 +145,7 @@ export function unrecordedLine(names: string[]): string {
   const listed = `${names.slice(0, 5).map((name) => visibleControls(name)).join(", ")}${names.length > 5 ? ` +${names.length - 5}` : ""}`;
   return (
     `mcp.lock predates pinning how ${names.length} server(s) start (${listed}): the environment that decides what code loads, ` +
-    `the launcher's config in the project and preloaded files are not compared for them yet. Run \`nulladrift review\` to record them.`
+    `the launcher's config in the project and preloaded files are not compared for them yet. Run \`stanchit review\` to record them.`
   );
 }
 

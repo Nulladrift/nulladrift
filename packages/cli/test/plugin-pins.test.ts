@@ -28,8 +28,8 @@ let base: string;
 const saved: Record<string, string | undefined> = {};
 
 beforeAll(() => {
-  for (const name of ["NULLADRIFT_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN"]) saved[name] = process.env[name];
-  process.env["NULLADRIFT_TEST_LOCAL_SOURCES"] = "1";
+  for (const name of ["STANCHIT_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN"]) saved[name] = process.env[name];
+  process.env["STANCHIT_TEST_LOCAL_SOURCES"] = "1";
   delete process.env["GITHUB_TOKEN"];
   delete process.env["GH_TOKEN"];
 });
@@ -42,7 +42,7 @@ afterAll(() => {
 });
 
 beforeEach(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), "nulladrift-plugins-")));
+  base = await realpath(await mkdtemp(join(tmpdir(), "stanchit-plugins-")));
   root = join(base, "project");
   market = join(base, "market");
   process.env["HOME"] = join(base, "home");
@@ -104,7 +104,7 @@ describe("a plugin from a git marketplace", () => {
       const init = await captured(() => runInit(options()));
       expect(init.result).toBe(EXIT_CLEAN);
       expect(init.output).toContain("Pinned 0 server(s)".replace("0 server(s)", "1 plugin(s)"));
-      expect(init.output).toContain("This lock pins plugins and needs nulladrift 0.21.0 or later. Raise the version your CI runs as well.");
+      expect(init.output).toContain("This lock pins plugins and needs stanchit 0.21.0 or later. Raise the version your CI runs as well.");
       const written = JSON.parse(await readFile(join(root, "mcp.lock"), "utf8")) as { lockfileVersion: number };
       expect(written.lockfileVersion).toBe(3);
       const pin = await pinnedPlugin();
@@ -332,7 +332,7 @@ describe("upgrading a repository that already enables plugins", () => {
 
       const review = await captured(() => runReview({ ...options(), acceptAll: true }));
       expect(review.result).toBe(EXIT_CLEAN);
-      expect(review.output).toContain("This lock pins plugins and needs nulladrift 0.21.0 or later.");
+      expect(review.output).toContain("This lock pins plugins and needs stanchit 0.21.0 or later.");
       expect((JSON.parse(await readFile(join(root, "mcp.lock"), "utf8")) as { lockfileVersion: number }).lockfileVersion).toBe(3);
       expect((await captured(() => runCheck(options()))).result).toBe(EXIT_CLEAN);
     },

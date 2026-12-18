@@ -7,7 +7,7 @@
  * closed (a hang, not a clean result) but it stalls CI, and anything that walks a schema could do
  * the same, so the whole path is timed: lock builder, diff, capability scan.
  */
-import { surfaceCapabilities } from "@nulladrift/core";
+import { surfaceCapabilities } from "@stanchit/core";
 import { describe, expect, it } from "vitest";
 import { diffLockfiles } from "../src/diff";
 import { lockOfTools, makeTool } from "./helpers";

@@ -16,7 +16,7 @@
  *
  * Two hosts, GitHub and GitLab, from their own CI or from CircleCI, Buildkite, Jenkins or Azure
  * Pipelines building a repository on either. A token from outside GitHub Actions is read only from
- * a `NULLADRIFT_*` variable, as for comments: those names are refused to every MCP server config.
+ * a `STANCHIT_*` variable, as for comments: those names are refused to every MCP server config.
  *
  * Which issue is this one's is decided by a marker naming the branch and the lockfile, on an issue
  * this token opened. The branch, because a clean run on a feature branch must not close the issue
@@ -92,10 +92,10 @@ function targetFrom(env: NodeJS.ProcessEnv): { target: IssueTarget } | { problem
     return { target: { host: "github", api: trimmed(env["GITHUB_API_URL"] ?? "https://api.github.com"), repo, token } };
   }
   if (env["GITLAB_CI"] === "true") {
-    const token = env["NULLADRIFT_GITLAB_TOKEN"];
+    const token = env["STANCHIT_GITLAB_TOKEN"];
     const project = env["CI_PROJECT_ID"];
     // GitLab's own CI_JOB_TOKEN cannot write issues.
-    if (!token) return { problem: "no NULLADRIFT_GITLAB_TOKEN: a token with the api scope, Reporter or above." };
+    if (!token) return { problem: "no STANCHIT_GITLAB_TOKEN: a token with the api scope, Reporter or above." };
     if (!project) return { problem: "CI_PROJECT_ID is not set." };
     return { target: { host: "gitlab", api: trimmed(env["CI_API_V4_URL"] ?? "https://gitlab.com/api/v4"), project: encodeURIComponent(project), token } };
   }
@@ -112,18 +112,18 @@ function targetFrom(env: NodeJS.ProcessEnv): { target: IssueTarget } | { problem
 
   const where = repository ? repositoryOnHost(repository) : null;
   if (!where) return { problem: "the CI did not name the repository it is building." };
-  if (where.host === "github.com" || env["NULLADRIFT_GITHUB_API_URL"]) {
-    const token = env["NULLADRIFT_GITHUB_TOKEN"];
-    if (!token) return { problem: "no NULLADRIFT_GITHUB_TOKEN: a GitHub token that can write issues on the repository." };
+  if (where.host === "github.com" || env["STANCHIT_GITHUB_API_URL"]) {
+    const token = env["STANCHIT_GITHUB_TOKEN"];
+    if (!token) return { problem: "no STANCHIT_GITHUB_TOKEN: a GitHub token that can write issues on the repository." };
     if (!/^[\w.-]+\/[\w.-]+$/.test(where.path)) return { problem: "the repository address does not name a GitHub repository." };
-    return { target: { host: "github", api: trimmed(env["NULLADRIFT_GITHUB_API_URL"] ?? "https://api.github.com"), repo: where.path, token } };
+    return { target: { host: "github", api: trimmed(env["STANCHIT_GITHUB_API_URL"] ?? "https://api.github.com"), repo: where.path, token } };
   }
   if (where.host === "bitbucket.org") return { problem: "Bitbucket is not supported yet." };
   // Never an API address made from the repository's host, which would send a GitLab token wherever the remote points.
-  const named = env["NULLADRIFT_GITLAB_API_URL"];
-  if (!named && where.host !== "gitlab.com") return { problem: "the repository is not on github.com or gitlab.com. Name a self-managed instance's API in NULLADRIFT_GITHUB_API_URL or NULLADRIFT_GITLAB_API_URL." };
-  const token = env["NULLADRIFT_GITLAB_TOKEN"];
-  if (!token) return { problem: "no NULLADRIFT_GITLAB_TOKEN: a token with the api scope, Reporter or above." };
+  const named = env["STANCHIT_GITLAB_API_URL"];
+  if (!named && where.host !== "gitlab.com") return { problem: "the repository is not on github.com or gitlab.com. Name a self-managed instance's API in STANCHIT_GITHUB_API_URL or STANCHIT_GITLAB_API_URL." };
+  const token = env["STANCHIT_GITLAB_TOKEN"];
+  if (!token) return { problem: "no STANCHIT_GITLAB_TOKEN: a token with the api scope, Reporter or above." };
   return { target: { host: "gitlab", api: trimmed(named ?? "https://gitlab.com/api/v4"), project: encodeURIComponent(where.path), token } };
 }
 
@@ -234,7 +234,7 @@ function gitlab(target: GitlabIssueTarget): Adapter {
 
 /** The line that makes an issue this branch's and this lockfile's. Both encoded: a branch may contain `-->`. */
 export function issueMarker(ref: string, lock: string): string {
-  return `<!-- nulladrift:drift ref=${encodeURIComponent(ref)} lock=${encodeURIComponent(lock)} -->`;
+  return `<!-- stanchit:drift ref=${encodeURIComponent(ref)} lock=${encodeURIComponent(lock)} -->`;
 }
 
 /**
@@ -254,7 +254,7 @@ export function findingsDigest(report: AuditReport): string {
   return createHash("sha256").update(JSON.stringify(facts)).digest("hex").slice(0, 16);
 }
 
-const DIGEST_LINE = /^<!-- nulladrift:findings ([0-9a-f]{16}) -->$/m;
+const DIGEST_LINE = /^<!-- stanchit:findings ([0-9a-f]{16}) -->$/m;
 
 export type IssueOutcome =
   | { action: "opened" | "updated" | "refreshed" | "unchanged" | "closed"; label: string; url?: string }
@@ -311,7 +311,7 @@ export async function syncIssue(target: IssueTarget, input: IssueInput): Promise
 
   const digest = findingsDigest(input.report);
   const report = renderMarkdownReport(input.report) ?? `### The audit did not pass\n\n\`check\` exited ${input.exitCode}. The job log has the details.`;
-  const body = fitted(`${marker}\n<!-- nulladrift:findings ${digest} -->\n${report}`, adapter.max);
+  const body = fitted(`${marker}\n<!-- stanchit:findings ${digest} -->\n${report}`, adapter.max);
 
   if (mine) {
     const same = (text: string) => text.replace(/\r\n/g, "\n").trimEnd();

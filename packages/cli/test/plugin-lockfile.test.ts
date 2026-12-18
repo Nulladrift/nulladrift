@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020";
 import addFormats from "ajv-formats";
-import { reseal } from "@nulladrift/core";
+import { reseal } from "@stanchit/core";
 import { beforeAll, describe, expect, it } from "vitest";
 import { LockfileError, parseLockfile, readLockfile, serializeLockfile } from "../src/lock/io";
 import type { LockedPlugin, Lockfile } from "../src/lock/types";
@@ -57,7 +57,7 @@ describe("lockfileVersion", () => {
   it("is refused by a build that understands 2, with the message saying to upgrade", () => {
     const text = serializeLockfile(withPlugin());
     expect(() => parseLockfile(text, "mcp.lock", [2])).toThrow(
-      new LockfileError("mcp.lock is lockfileVersion 3; this build understands 2. Upgrade nulladrift rather than letting it guess."),
+      new LockfileError("mcp.lock is lockfileVersion 3; this build understands 2. Upgrade stanchit rather than letting it guess."),
     );
   });
 
@@ -66,7 +66,7 @@ describe("lockfileVersion", () => {
     expect(parseLockfile(text, "mcp.lock").subjects["plugin:formatter@acme-tools"]).toEqual(plugin);
     expect(parseLockfile(serializeLockfile(lockOfTools([])), "mcp.lock").lockfileVersion).toBe(2);
     // Version 4 is a lock holding a plugin's server (plugin-server-lock.test.ts), 5 one measured in a sandbox (plugin-sandbox-lock.test.ts); 6 is nothing this build knows.
-    expect(() => parseLockfile(text.replace('"lockfileVersion": 3', '"lockfileVersion": 6'), "mcp.lock")).toThrow(/understands 2, 3, 4 and 5\. Upgrade nulladrift/);
+    expect(() => parseLockfile(text.replace('"lockfileVersion": 3', '"lockfileVersion": 6'), "mcp.lock")).toThrow(/understands 2, 3, 4 and 5\. Upgrade stanchit/);
   });
 });
 
@@ -90,7 +90,7 @@ describe("a plugin in the lock", () => {
 
   it("is refused when a file's hash was edited and the digest left alone", async () => {
     const text = serializeLockfile(withPlugin()).replace(`"sha256:${"3".repeat(64)}"`, `"sha256:${"5".repeat(64)}"`);
-    const dir = await mkdtemp(join(tmpdir(), "nulladrift-plugin-lock-"));
+    const dir = await mkdtemp(join(tmpdir(), "stanchit-plugin-lock-"));
     try {
       await writeFile(join(dir, "mcp.lock"), text, "utf8");
       await expect(readLockfile(join(dir, "mcp.lock"))).rejects.toThrow(/the digest stored for "plugin:formatter@acme-tools" does not match/);

@@ -85,17 +85,17 @@ describe("a comment on Bitbucket", () => {
   });
 });
 
-describe("nulladrift comment --report", () => {
+describe("stanchit comment --report", () => {
   let dir: string;
   const write = async (report: unknown) => {
     const path = join(dir, "report.json");
     await writeFile(path, typeof report === "string" ? report : JSON.stringify(report));
     return path;
   };
-  const REPORT = { schema: 1, tool: { name: "nulladrift", version: "x" }, lockfile: "mcp.lock", serversChecked: 1, exitCode: 1, summary: {}, changes: [{ kind: "tool.added", severity: "low", server: "s", member: "t", summary: "new tool t" }], unreachable: [], steering: [], violations: [], unverified: [], unverifiedReasons: {}, partial: [], undeclared: [] };
+  const REPORT = { schema: 1, tool: { name: "stanchit", version: "x" }, lockfile: "mcp.lock", serversChecked: 1, exitCode: 1, summary: {}, changes: [{ kind: "tool.added", severity: "low", server: "s", member: "t", summary: "new tool t" }], unreachable: [], steering: [], violations: [], unverified: [], unverifiedReasons: {}, partial: [], undeclared: [] };
   let stderr = "";
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "nulladrift-comment-"));
+    dir = await mkdtemp(join(tmpdir(), "stanchit-comment-"));
     stderr = "";
     vi.spyOn(process.stderr, "write").mockImplementation(((chunk: string) => ((stderr += chunk), true)) as typeof process.stderr.write);
   });
@@ -128,7 +128,7 @@ describe("nulladrift comment --report", () => {
 });
 
 describe("released fixes: credentials in the lock and the environment", () => {
-  it("refuses INPUT_TOKEN, where the GitHub Action keeps the collector token beside NULLADRIFT_TOKEN", () => {
+  it("refuses INPUT_TOKEN, where the GitHub Action keeps the collector token beside STANCHIT_TOKEN", () => {
     expect(isRunCredential("INPUT_TOKEN")).toBe(true);
     expect(isRunCredential("input_token")).toBe(true);
   });

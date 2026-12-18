@@ -42,7 +42,7 @@ beforeAll(async () => {
         return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ value: `minted-for:${url.searchParams.get("audience")}` }));
       }
       received.push({ body, headers: request.headers });
-      const reading = request.headers["nulladrift-reading-token"];
+      const reading = request.headers["stanchit-reading-token"];
       response.writeHead(201, { "content-type": "application/json" }).end(
         JSON.stringify({
           readingId: "0123456789abcdef",
@@ -69,7 +69,7 @@ afterEach(async () => {
 
 /** A project with one real stdio server, and GitHub Actions' environment, for the length of `run`. */
 async function inActions<T>(env: Record<string, string | undefined>, run: (root: string) => Promise<T>): Promise<T> {
-  const root = await mkdtemp(join(tmpdir(), "nulladrift-push-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-push-"));
   dirs.push(root);
   await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { wire: { command: process.execPath, args: [SERVER] } } }), "utf8");
 
@@ -95,8 +95,8 @@ const ACTIONS = () => ({
   GITHUB_ACTIONS: "true",
   ACTIONS_ID_TOKEN_REQUEST_URL: `${origin}/token?api-version=2.0`,
   ACTIONS_ID_TOKEN_REQUEST_TOKEN: "runner-request-token",
-  NULLADRIFT_ID_TOKEN: undefined,
-  NULLADRIFT_BUILD_AUDIENCE: undefined,
+  STANCHIT_ID_TOKEN: undefined,
+  STANCHIT_BUILD_AUDIENCE: undefined,
 });
 
 const pushOptions = (root: string) => ({
@@ -107,7 +107,7 @@ const pushOptions = (root: string) => ({
   allowUnreachable: false,
   format: "human" as const,
   apiUrl: origin,
-  token: "ndft_test",
+  token: "stch_test",
   project: "web",
   provenance: false,
 });
@@ -121,7 +121,7 @@ const push = (root: string) =>
     allowUnreachable: false,
     format: "human",
     apiUrl: origin,
-    token: "ndft_test",
+    token: "stch_test",
     project: "web",
     provenance: false,
   });
@@ -133,25 +133,25 @@ describe("push on GitHub Actions", () => {
 
     const [request] = received;
     const digest = createHash("sha256").update(request!.body).digest("hex");
-    expect(request!.headers["nulladrift-reading-token"]).toBe(`minted-for:${origin}#sha256:${digest}`);
+    expect(request!.headers["stanchit-reading-token"]).toBe(`minted-for:${origin}#sha256:${digest}`);
     // The build token, for the control plane pushed to: the audience it expects since 0.14.1.
-    expect(request!.headers["nulladrift-build-token"]).toBe(`minted-for:${origin}`);
+    expect(request!.headers["stanchit-build-token"]).toBe(`minted-for:${origin}`);
     expect(JSON.parse(request!.body)).toMatchObject({ project: "web", servers: [{ name: "wire" }] });
   });
 
   it("names a configured audience instead of the origin, for both tokens", async () => {
-    await inActions({ ...ACTIONS(), NULLADRIFT_BUILD_AUDIENCE: "nulladrift-acme" }, push);
+    await inActions({ ...ACTIONS(), STANCHIT_BUILD_AUDIENCE: "stanchit-acme" }, push);
     const [request] = received;
     const digest = createHash("sha256").update(request!.body).digest("hex");
-    expect(request!.headers["nulladrift-reading-token"]).toBe(`minted-for:nulladrift-acme#sha256:${digest}`);
-    expect(request!.headers["nulladrift-build-token"]).toBe("minted-for:nulladrift-acme");
+    expect(request!.headers["stanchit-reading-token"]).toBe(`minted-for:stanchit-acme#sha256:${digest}`);
+    expect(request!.headers["stanchit-build-token"]).toBe("minted-for:stanchit-acme");
   });
 
   it("sends only the token it was given outside GitHub Actions", async () => {
-    await inActions({ GITHUB_ACTIONS: undefined, ACTIONS_ID_TOKEN_REQUEST_URL: undefined, ACTIONS_ID_TOKEN_REQUEST_TOKEN: undefined, NULLADRIFT_ID_TOKEN: "from-gitlab" }, push);
+    await inActions({ GITHUB_ACTIONS: undefined, ACTIONS_ID_TOKEN_REQUEST_URL: undefined, ACTIONS_ID_TOKEN_REQUEST_TOKEN: undefined, STANCHIT_ID_TOKEN: "from-gitlab" }, push);
     const [request] = received;
-    expect(request!.headers["nulladrift-build-token"]).toBe("from-gitlab");
-    expect(request!.headers["nulladrift-reading-token"]).toBeUndefined();
+    expect(request!.headers["stanchit-build-token"]).toBe("from-gitlab");
+    expect(request!.headers["stanchit-reading-token"]).toBeUndefined();
   });
 });
 
@@ -175,26 +175,26 @@ describe("a token with a line break in it", () => {
 
   it("is refused by name, and the collector token is never printed", async () => {
     const { result, text } = await stderrOf(() =>
-      inActions({ GITHUB_ACTIONS: undefined }, (root) => runPush({ ...pushOptions(root), token: "ndft_SECRET\nrest" })),
+      inActions({ GITHUB_ACTIONS: undefined }, (root) => runPush({ ...pushOptions(root), token: "stch_SECRET\nrest" })),
     );
     expect(result).toBe(EXIT_INCOMPLETE);
     expect(text).toContain("--token");
-    expect(text).not.toContain("ndft_SECRET");
+    expect(text).not.toContain("stch_SECRET");
     expect(received).toHaveLength(0);
   });
 
   it("leaves out an identity token it cannot send, and still pushes", async () => {
     const { result, text } = await stderrOf(() =>
-      inActions({ GITHUB_ACTIONS: undefined, ACTIONS_ID_TOKEN_REQUEST_URL: undefined, ACTIONS_ID_TOKEN_REQUEST_TOKEN: undefined, NULLADRIFT_ID_TOKEN: "id-SECRET\nx" }, push),
+      inActions({ GITHUB_ACTIONS: undefined, ACTIONS_ID_TOKEN_REQUEST_URL: undefined, ACTIONS_ID_TOKEN_REQUEST_TOKEN: undefined, STANCHIT_ID_TOKEN: "id-SECRET\nx" }, push),
     );
     expect(result).toBe(EXIT_CLEAN);
-    expect(text).toContain("NULLADRIFT_ID_TOKEN");
+    expect(text).toContain("STANCHIT_ID_TOKEN");
     expect(text).not.toContain("id-SECRET");
-    expect(received[0]!.headers["nulladrift-build-token"]).toBeUndefined();
+    expect(received[0]!.headers["stanchit-build-token"]).toBeUndefined();
   });
 
   it("says that --token is visible to other processes", async () => {
     const { text } = await stderrOf(() => inActions({ GITHUB_ACTIONS: undefined }, push));
-    expect(text).toContain("prefer NULLADRIFT_TOKEN");
+    expect(text).toContain("prefer STANCHIT_TOKEN");
   });
 });

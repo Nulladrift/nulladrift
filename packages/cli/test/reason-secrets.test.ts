@@ -28,7 +28,7 @@ afterEach(async () => {
 });
 
 async function workspace(servers: Record<string, unknown>): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "nulladrift-secrets-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-secrets-"));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: servers }), "utf8");
   return root;

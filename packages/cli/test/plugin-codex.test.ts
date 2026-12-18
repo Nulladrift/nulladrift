@@ -28,8 +28,8 @@ let close: () => Promise<void>;
 const saved: Record<string, string | undefined> = {};
 
 beforeAll(async () => {
-  for (const name of ["NULLADRIFT_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN"]) saved[name] = process.env[name];
-  process.env["NULLADRIFT_TEST_LOCAL_SOURCES"] = "1";
+  for (const name of ["STANCHIT_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN"]) saved[name] = process.env[name];
+  process.env["STANCHIT_TEST_LOCAL_SOURCES"] = "1";
   delete process.env["GITHUB_TOKEN"];
   delete process.env["GH_TOKEN"];
   ({ origin, close } = await serve(routes));
@@ -44,7 +44,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), "nulladrift-codex-")));
+  base = await realpath(await mkdtemp(join(tmpdir(), "stanchit-codex-")));
   root = join(base, "project");
   process.env["HOME"] = join(base, "home");
   routes.clear();
@@ -342,7 +342,7 @@ describe("a plugin in the repository's marketplace", () => {
       const init = await captured(() => runInit(options()));
       expect(init.result).toBe(EXIT_CLEAN);
       expect(init.output).toContain("Pinned 1 plugin(s)");
-      expect(init.output).toContain("needs nulladrift 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins");
+      expect(init.output).toContain("needs stanchit 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins");
 
       // Read back through the lock parser, whose schema is the one 0.22.0 shipped: nothing in the pin is new to it.
       const lock = await readLockfile(join(root, "mcp.lock"));
@@ -394,7 +394,7 @@ describe("a plugin in the repository's marketplace", () => {
       const written = JSON.parse(await readFile(join(root, "mcp.lock"), "utf8")) as { generatedBy: string; subjects: Record<string, unknown> };
       expect(Object.keys(written.subjects)).toEqual(["plugin:lint@codex:team-tools", KEY]);
       delete written.subjects[KEY];
-      written.generatedBy = "nulladrift@0.22.0";
+      written.generatedBy = "stanchit@0.22.0";
       await writeFile(join(root, "mcp.lock"), `${JSON.stringify(written, null, 2)}\n`, "utf8");
 
       const check = await captured(() => runCheck(options("json")));
@@ -404,7 +404,7 @@ describe("a plugin in the repository's marketplace", () => {
       const review = await captured(() => runReview({ ...options(), acceptAll: true }));
       expect(review.result).toBe(EXIT_CLEAN);
       // The lock needed 0.22.0 and now needs 0.23.0, which CI has to run.
-      expect(review.output).toContain("needs nulladrift 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins");
+      expect(review.output).toContain("needs stanchit 0.23.0 or later: 0.22.0 reads the lock but does not pin those plugins");
       expect((await readLockfile(join(root, "mcp.lock"))).subjects[KEY]).toMatchObject({ kind: "plugin", origin: { type: "relative", path: "plugins/review" } });
       expect((await captured(() => runCheck(options()))).result).toBe(EXIT_CLEAN);
     },
@@ -424,7 +424,7 @@ describe("a Codex plugin end to end", () => {
       expect(init.result).toBe(EXIT_CLEAN);
       expect(init.output).toContain("Pinned 1 plugin(s)");
       expect(init.output).toContain("note: plugin:gh@codex:team-tools is enabled in .codex/config.toml");
-      expect(init.output).toContain("needs nulladrift 0.22.0 or later");
+      expect(init.output).toContain("needs stanchit 0.22.0 or later");
       expect((JSON.parse(await readFile(join(root, "mcp.lock"), "utf8")) as { lockfileVersion: number }).lockfileVersion).toBe(3);
       const clean = await captured(() => runCheck(options()));
       expect(clean.result).toBe(EXIT_CLEAN);

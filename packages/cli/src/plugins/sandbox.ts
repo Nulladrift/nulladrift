@@ -29,7 +29,7 @@
  * written are the ones fetched; and a server that picks a binary per platform is measured as Linux
  * on this machine's CPU.
  *
- * Every container and volume carries the label `nulladrift.sandbox`, with the run, the process, the
+ * Every container and volume carries the label `stanchit.sandbox`, with the run, the process, the
  * host and the owner that made it: a random id kept in this user's config folder, so two people on
  * one daemon, or two machines that share a hostname, never take each other's for their own. The
  * run removes its own when it ends; the next run removes any a killed process of the same owner
@@ -40,7 +40,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join, posix } from "node:path";
-import { MARKETPLACE_ENTRY_FILE } from "@nulladrift/core";
+import { MARKETPLACE_ENTRY_FILE } from "@stanchit/core";
 import type { ConfiguredStdio } from "../config/types";
 import { configHome } from "../lib/config-home";
 import { hashContent, sha256 } from "../lock/files";
@@ -64,7 +64,7 @@ export const SANDBOX_IMAGES = {
 export type SandboxImage = keyof typeof SANDBOX_IMAGES;
 
 /** On every container and volume a sandbox makes, valued with the run. Nothing without it is ever removed. */
-export const SANDBOX_LABEL = "nulladrift.sandbox";
+export const SANDBOX_LABEL = "stanchit.sandbox";
 const PID_LABEL = `${SANDBOX_LABEL}.pid`;
 const HOST_LABEL = `${SANDBOX_LABEL}.host`;
 const OWNER_LABEL = `${SANDBOX_LABEL}.owner`;
@@ -543,7 +543,7 @@ const OWNER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
  * the hostname or the user name, which two machines or two people on one daemon can share. When it
  * can be neither read nor kept, an id for this run alone, so this run removes nothing but its own.
  */
-export async function sandboxOwner(folder = join(configHome(), "nulladrift")): Promise<string> {
+export async function sandboxOwner(folder = join(configHome(), "stanchit")): Promise<string> {
   const file = join(folder, "sandbox-owner");
   const read = async () => (await readFile(file, "utf8").catch(() => "")).trim();
   const held = await read();
@@ -697,7 +697,7 @@ export class DockerSandbox implements Sandbox {
   }
 
   async materialize(tar: Buffer, image: SandboxImage): Promise<{ ok: true; handle: string } | { ok: false; reason: string }> {
-    const volume = `nulladrift-sandbox-${randomUUID()}`;
+    const volume = `stanchit-sandbox-${randomUUID()}`;
     const created = await this.docker(["volume", "create", ...labelArgs(this.labels), volume], { timeoutMs: 30_000 });
     if (created.code !== 0) return { ok: false, reason: `could not create a Docker volume: ${created.error ?? lastLine(created.stderr)}` };
     this.volumes.push(volume);

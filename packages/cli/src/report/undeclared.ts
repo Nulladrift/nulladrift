@@ -1,4 +1,4 @@
-import { servedUndeclared, type UndeclaredList } from "@nulladrift/core";
+import { servedUndeclared, type UndeclaredList } from "@stanchit/core";
 import type { Lockfile } from "../lock/types";
 import { mcpServers } from "../lock/types";
 
