@@ -1,6 +1,6 @@
 /**
  * Plugin sources for tests, none of them on the network: git repositories in a temporary folder,
- * read over `file://` (which the collector allows only with NULLADRIFT_TEST_LOCAL_SOURCES), and
+ * read over `file://` (which the collector allows only with STANCHIT_TEST_LOCAL_SOURCES), and
  * tarballs and zips built here and served from 127.0.0.1.
  */
 import { execFileSync } from "node:child_process";

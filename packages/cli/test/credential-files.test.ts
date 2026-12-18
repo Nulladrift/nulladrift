@@ -18,7 +18,7 @@ const mode = async (path: string) => (await stat(path)).mode & 0o777;
 
 describe.runIf(posix)("writing a token", () => {
   it("is owner-only on a fresh install", async () => {
-    const root = await mkdtemp(join(tmpdir(), "nulladrift-creds-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchit-creds-"));
     const path = join(root, "auth", "token.json");
     await writeOwnerOnly(path, "{}");
     expect(await mode(join(root, "auth"))).toBe(0o700);
@@ -26,7 +26,7 @@ describe.runIf(posix)("writing a token", () => {
   });
 
   it("tightens a directory and a file that were already wider", async () => {
-    const root = await mkdtemp(join(tmpdir(), "nulladrift-creds-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchit-creds-"));
     const directory = join(root, "auth");
     await mkdir(directory, { mode: 0o755 });
     const path = join(directory, "token.json");
@@ -39,7 +39,7 @@ describe.runIf(posix)("writing a token", () => {
   });
 
   it("replaces a symlink at the token's path instead of writing through it", async () => {
-    const root = await mkdtemp(join(tmpdir(), "nulladrift-creds-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchit-creds-"));
     const directory = join(root, "auth");
     await mkdir(directory, { mode: 0o700 });
     const elsewhere = join(root, "readable-by-others.json");
@@ -54,7 +54,7 @@ describe.runIf(posix)("writing a token", () => {
   });
 
   it("refuses a token directory that is a link to somewhere else", async () => {
-    const root = await mkdtemp(join(tmpdir(), "nulladrift-creds-"));
+    const root = await mkdtemp(join(tmpdir(), "stanchit-creds-"));
     const real = join(root, "shared");
     await mkdir(real, { mode: 0o777 });
     await symlink(real, join(root, "auth"));
@@ -76,18 +76,18 @@ describe("where tokens are kept", () => {
     else process.env["XDG_CONFIG_HOME"] = previous;
   });
 
-  it.each(["", "relcfg", "./cfg", "nulladrift-config"])("ignores XDG_CONFIG_HOME=%j, which is not absolute", (value) => {
+  it.each(["", "relcfg", "./cfg", "stanchit-config"])("ignores XDG_CONFIG_HOME=%j, which is not absolute", (value) => {
     process.env["XDG_CONFIG_HOME"] = value;
-    const fallback = join(homedir(), ".config", "nulladrift");
+    const fallback = join(homedir(), ".config", "stanchit");
     expect(authDir()).toBe(join(fallback, "auth"));
     expect(isAbsolute(credentialPath("https://mcp.example.com/mcp"))).toBe(true);
     expect(configPath()).toBe(join(fallback, "config.json"));
   });
 
   it("uses an absolute XDG_CONFIG_HOME", async () => {
-    const home = await mkdtemp(join(tmpdir(), "nulladrift-xdg-"));
+    const home = await mkdtemp(join(tmpdir(), "stanchit-xdg-"));
     process.env["XDG_CONFIG_HOME"] = home;
-    expect(authDir()).toBe(join(home, "nulladrift", "auth"));
-    expect(configPath()).toBe(join(home, "nulladrift", "config.json"));
+    expect(authDir()).toBe(join(home, "stanchit", "auth"));
+    expect(configPath()).toBe(join(home, "stanchit", "config.json"));
   });
 });

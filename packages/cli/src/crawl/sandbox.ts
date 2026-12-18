@@ -100,7 +100,7 @@ export function sandboxedStdio(pkg: RegistryPackage, options: SandboxOptions = {
   }
 
   const image = options.image ?? DEFAULT_SANDBOX_IMAGE;
-  const volume = `nulladrift-crawl-${randomUUID()}`;
+  const volume = `stanchit-crawl-${randomUUID()}`;
   // What both containers take away: privileges, the host filesystem, and resources.
   const confined = [
     "run",

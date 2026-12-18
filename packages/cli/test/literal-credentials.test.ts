@@ -15,7 +15,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { reseal } from "@nulladrift/core";
+import { reseal } from "@stanchit/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { captureAll, compareWithLock, withoutSecrets, type CaptureResult } from "../src/audit";
 import { runCheck } from "../src/commands/check";
@@ -37,7 +37,7 @@ const saved: Record<string, string | undefined> = {};
 const cleanups: Array<() => Promise<void>> = [];
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "nulladrift-literal-"));
+  root = await mkdtemp(join(tmpdir(), "stanchit-literal-"));
   for (const key of ["HOME", "XDG_CONFIG_HOME"]) saved[key] = process.env[key];
   process.env["HOME"] = join(root, "no-home");
   process.env["XDG_CONFIG_HOME"] = join(root, "config");
@@ -80,12 +80,12 @@ async function captured<T>(run: () => Promise<T>): Promise<{ result: T; stdout: 
 describe("a command written as a whole command line", () => {
   it("has its credential left out of the lock and out of the spawn error", async () => {
     const secret = "S3cretPassw0rd99";
-    await configure({ literal: { command: `nulladrift-no-such-command -y srv --api-key ${secret}` } });
+    await configure({ literal: { command: `stanchit-no-such-command -y srv --api-key ${secret}` } });
     const result = await captureAll({ projectRoot: root, timeoutMs: TIMEOUT_MS });
 
     expect(result.unreachable[0]?.reason).toMatch(/ENOENT|not found/i);
     expect(result.unreachable[0]?.reason).not.toContain(secret);
-    expect((result.unaudited["literal"]?.transport as LockedStdioTransport).command).toBe("nulladrift-no-such-command -y srv --api-key REDACTED");
+    expect((result.unaudited["literal"]?.transport as LockedStdioTransport).command).toBe("stanchit-no-such-command -y srv --api-key REDACTED");
   });
 });
 

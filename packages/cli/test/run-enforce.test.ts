@@ -1,5 +1,5 @@
 /**
- * `nulladrift run --enforce`, and that `run` without it is still byte-for-byte out of the way.
+ * `stanchit run --enforce`, and that `run` without it is still byte-for-byte out of the way.
  *
  * The relay is tested line by line in-process, against a lock built from the fixture's own
  * definitions. The launch, the streams, exit codes and signals are tested as real processes, against
@@ -29,7 +29,7 @@ const DRIFTED = SURFACE.drifted;
 
 let root: string;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "nulladrift-enforce-"));
+  root = await mkdtemp(join(tmpdir(), "stanchit-enforce-"));
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
@@ -127,7 +127,7 @@ describe("the relay", () => {
     expect(client(request(1, "tools/call", { name: "read_graph", arguments: {} })).toServer).toHaveLength(1);
     const unpinned = client(request(2, "tools/call", { name: "exec", arguments: { cmd: "id" } }));
     expect(unpinned.toServer).toEqual([]);
-    expect(unpinned.toClient[0]).toMatchObject({ id: 2, error: { code: REFUSED_CODE, data: { nulladrift: { reason: "unpinned", kind: "tool", name: "exec" } } } });
+    expect(unpinned.toClient[0]).toMatchObject({ id: 2, error: { code: REFUSED_CODE, data: { stanchit: { reason: "unpinned", kind: "tool", name: "exec" } } } });
     client(request(3, "tools/list"));
     server(answer(3, { tools: DRIFTED.tools }));
     const refused = client(request(4, "tools/call", { name: "read_graph", arguments: {} }));
@@ -135,7 +135,7 @@ describe("the relay", () => {
     expect(refused.toClient[0]).toEqual({
       jsonrpc: "2.0",
       id: 4,
-      error: { code: REFUSED_CODE, message: 'nulladrift run withheld tool "read_graph" of memory: it differs from mcp.lock', data: { nulladrift: { reason: "withheld", kind: "tool", name: "read_graph" } } },
+      error: { code: REFUSED_CODE, message: 'stanchit run withheld tool "read_graph" of memory: it differs from mcp.lock', data: { stanchit: { reason: "withheld", kind: "tool", name: "read_graph" } } },
     });
     expect(events.filter((event) => event.event === "refused").map((event) => event.event === "refused" && [event.item, event.reason])).toEqual([
       ["exec", "unpinned"],
@@ -209,7 +209,7 @@ describe("the relay", () => {
       {
         jsonrpc: "2.0",
         id: 1,
-        error: { code: UNREADABLE_CODE, message: expect.stringMatching(/^nulladrift run could not read memory's answer to tools\/list, so it was not passed on: .*"id" twice/), data: { nulladrift: { reason: "unreadable", method: "tools/list" } } },
+        error: { code: UNREADABLE_CODE, message: expect.stringMatching(/^stanchit run could not read memory's answer to tools\/list, so it was not passed on: .*"id" twice/), data: { stanchit: { reason: "unreadable", method: "tools/list" } } },
       },
     ]);
   });
@@ -338,10 +338,10 @@ describe("what refuses a launch", () => {
     const offline = (async () => {
       throw new TypeError("fetch failed");
     }) as unknown as typeof fetch;
-    const report = await inspectLaunch({ server: "memory", command: ["npx", "-y", "example-server@1.0.0"], lockPath: "/etc/nulladrift/mcp.lock", cwd: root, env: {}, provenance: true, timeoutMs: 1_000, fetch: offline, home: root, lock });
+    const report = await inspectLaunch({ server: "memory", command: ["npx", "-y", "example-server@1.0.0"], lockPath: "/etc/stanchit/mcp.lock", cwd: root, env: {}, provenance: true, timeoutMs: 1_000, fetch: offline, home: root, lock });
     // Observe only, this starts the server with a note.
     expect(report.status).toBe("approved");
-    expect(refusalOf(report, "/etc/nulladrift/mcp.lock")).toEqual({
+    expect(refusalOf(report, "/etc/stanchit/mcp.lock")).toEqual({
       code: 2,
       headline: "could not be checked against mcp.lock",
       fixes: ["--enforce starts nothing it cannot check: make the check above possible (the package registry in reach, nothing pointing the launcher elsewhere) and start it again"],
@@ -450,9 +450,9 @@ describe("run --enforce, at launch", () => {
     expect(code).toBe(1);
     expect(stdout.length).toBe(0);
     await expect(stat(join(root, "STARTED"))).rejects.toThrow();
-    expect(stderr).toContain("nulladrift run: memory was not started: it differs from mcp.lock (--enforce)");
+    expect(stderr).toContain("stanchit run: memory was not started: it differs from mcp.lock (--enforce)");
     expect(stderr).toMatch(/high server\.command\.changed: started as "node other\.mjs", and the lock pins "node enforce-server\.mjs"/);
-    expect(stderr).toMatch(/fix: if the change is approved, accept it with `nulladrift review` where mcp\.lock is kept and update the lock on this machine/);
+    expect(stderr).toMatch(/fix: if the change is approved, accept it with `stanchit review` where mcp\.lock is kept and update the lock on this machine/);
     expect(JSON.parse(await readFile(join(root, "run.log"), "utf8"))).toMatchObject({ server: "memory", status: "differs", enforce: true, started: false });
   }, 30_000);
 
@@ -468,7 +468,7 @@ describe("run --enforce, at launch", () => {
 
   it("refuses a code-loading variable the lock does not record", async () => {
     await pinnedFixture();
-    // One that loads code into Python, not into the Node process running nulladrift itself.
+    // One that loads code into Python, not into the Node process running stanchit itself.
     const run = cli(enforced(), { PYTHONPATH: "/tmp/hooks" });
     run.child.stdin.end();
     const { code, stderr } = await run.done;
@@ -483,7 +483,7 @@ describe("run --enforce, at launch", () => {
     const { code, stderr } = await run.done;
     expect(code).toBe(1);
     expect(stderr).toContain("shadow was not started: it is not approved by mcp.lock (--enforce)");
-    expect(stderr).toMatch(/fix: approve it with `nulladrift init` or `nulladrift review`/);
+    expect(stderr).toMatch(/fix: approve it with `stanchit init` or `stanchit review`/);
   }, 30_000);
 
   it("refuses everything, with exit 2, when the lock cannot be read", async () => {
@@ -506,7 +506,7 @@ describe("run --enforce, at launch", () => {
     const { code, stderr } = await run.done;
     expect(code).toBe(2);
     expect(stderr).toMatch(/high server\.unaudited: the lock agrees to leave "memory" unaudited, so it pins nothing the server lists/);
-    expect(stderr).toMatch(/fix: audit it with `nulladrift review` where it can be reached/);
+    expect(stderr).toMatch(/fix: audit it with `stanchit review` where it can be reached/);
   }, 30_000);
 });
 

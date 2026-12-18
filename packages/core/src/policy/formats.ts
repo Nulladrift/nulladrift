@@ -76,7 +76,7 @@ const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 function claudeCode(input: PolicyInput, notes: PolicyNote[]): PolicyFile {
   return {
     client: "claude-code",
-    path: "claude-code/managed-settings.d/50-nulladrift.json",
+    path: "claude-code/managed-settings.d/50-stanchit.json",
     content: json({
       allowManagedMcpServersOnly: true,
       allowedMcpServers: settingsMatchers(entriesFor(input.allow, "claude"), "claude-code", notes),
@@ -198,7 +198,7 @@ function codexMarketplaceRule(entry: MarketplaceEntry): Array<[string, string]> 
 }
 
 /** A server that matches nothing: Codex's allowlist when no configured server is approved but a plugin's is, which an empty table would disable too. */
-export const CODEX_REFUSE_UNLISTED = { name: "nulladrift-refuses-unlisted-servers", url: "https://refuses-unlisted-servers.nulladrift.invalid/" } as const;
+export const CODEX_REFUSE_UNLISTED = { name: "stanchit-refuses-unlisted-servers", url: "https://refuses-unlisted-servers.stanchit.invalid/" } as const;
 
 /**
  * A plugin no marketplace lists, given an empty `mcp_servers` table when no approved plugin has a
@@ -206,7 +206,7 @@ export const CODEX_REFUSE_UNLISTED = { name: "nulladrift-refuses-unlisted-server
  * `mcp_servers`; without one, every plugin that loads (a bundled one, or one installed from the
  * workspace, which the marketplace rules do not cover) starts every server it brings.
  */
-export const CODEX_REFUSE_UNLISTED_PLUGIN = "nulladrift-refuses-unlisted-plugin-servers@nulladrift";
+export const CODEX_REFUSE_UNLISTED_PLUGIN = "stanchit-refuses-unlisted-plugin-servers@stanchit";
 
 /**
  * Codex: a fragment for `requirements.toml`.
@@ -233,7 +233,7 @@ export const CODEX_REFUSE_UNLISTED_PLUGIN = "nulladrift-refuses-unlisted-plugin-
  * written. Read at Codex `rust-v0.175.0` (`e238de1b`) on 9 December 2026.
  */
 function codex(input: PolicyInput, notes: PolicyNote[]): PolicyFile {
-  const header = ["# MCP servers and plugin marketplaces approved in Nulladrift. Merge into requirements.toml; anything not listed here is disabled.", ""];
+  const header = ["# MCP servers and plugin marketplaces approved in Stanchit. Merge into requirements.toml; anything not listed here is disabled.", ""];
   const tables: string[] = [];
   /*
    * One identity per name: a second table with the same key is not valid TOML, and Codex matches
@@ -291,7 +291,7 @@ function codex(input: PolicyInput, notes: PolicyNote[]): PolicyFile {
       notes.push({ subject: plugin.key, kind: "plugin", client: "codex", reason: rule });
       continue;
     }
-    rules.set(`nd-${digest(toJson(Object.fromEntries(rule))).slice("sha256:".length, "sha256:".length + 12)}`, rule);
+    rules.set(`st-${digest(toJson(Object.fromEntries(rule))).slice("sha256:".length, "sha256:".length + 12)}`, rule);
   }
   for (const [name, rule] of [...rules.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
     marketplaceTables.push(`[marketplaces.allowed_sources.${tomlString(name)}]`, ...rule.map(([key, value]) => `${key} = ${tomlString(value)}`), "");

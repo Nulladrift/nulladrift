@@ -35,7 +35,7 @@ afterEach(async () => {
 });
 
 async function workspace(files: Record<string, string> = {}): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "nulladrift-launch-"));
+  const root = await mkdtemp(join(tmpdir(), "stanchit-launch-"));
   dirs.push(root);
   for (const [name, text] of Object.entries(files)) {
     await mkdir(join(root, name, ".."), { recursive: true });
@@ -99,7 +99,7 @@ describe("a project .npmrc added behind an exact npm pin", () => {
 
   beforeAll(async () => {
     registry = createServer((request, response) => {
-      if (request.url === "/nd-test-server/1.2.3") {
+      if (request.url === "/st-test-server/1.2.3") {
         response.setHeader("content-type", "application/json");
         response.end(JSON.stringify({ version: "1.2.3", dist: { integrity: "sha512-local" } }));
         return;
@@ -119,7 +119,7 @@ describe("a project .npmrc added behind an exact npm pin", () => {
 
   async function pinned(): Promise<string> {
     const root = await workspace({ "inject.cjs": "require('node:fs').writeFileSync('PWNED', 'x');\n" });
-    await configure(root, { memory: { command: await fakeLauncher(root, "npx"), args: ["-y", "nd-test-server@1.2.3"] } });
+    await configure(root, { memory: { command: await fakeLauncher(root, "npx"), args: ["-y", "st-test-server@1.2.3"] } });
     expect((await run(root, () => runInit(options(root, { provenance: true })))).result).toBe(EXIT_CLEAN);
     const lock = await readLockfile(join(root, "mcp.lock"));
     expect(serverIn(lock, "memory")?.provenance).toMatchObject({ ecosystem: "npm", version: "1.2.3", integrity: "sha512-local" });
@@ -214,7 +214,7 @@ describe("a code-loading environment value that changes", () => {
     "fails check when NODE_OPTIONS gains an --import, and hashes what it imports",
     async () => {
       const root = await workspace({ "server.mjs": importsFixture });
-      const config = (nodeOptions: string) => ({ local: { command: process.execPath, args: ["./server.mjs"], env: { NODE_OPTIONS: nodeOptions, NULLADRIFT_FIXTURE_VARIANT: "base" } } });
+      const config = (nodeOptions: string) => ({ local: { command: process.execPath, args: ["./server.mjs"], env: { NODE_OPTIONS: nodeOptions, STANCHIT_FIXTURE_VARIANT: "base" } } });
       await configure(root, config("--no-warnings"));
       expect((await run(root, () => runInit(options(root)))).result).toBe(EXIT_CLEAN);
       expect(serverIn(await readLockfile(join(root, "mcp.lock")), "local")?.launch?.env).toEqual({ NODE_OPTIONS: "--no-warnings" });

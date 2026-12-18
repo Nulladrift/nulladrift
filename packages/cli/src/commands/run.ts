@@ -1,5 +1,5 @@
 /**
- * `nulladrift run --server <name> -- <command...>`: start an MCP server, and compare what started
+ * `stanchit run --server <name> -- <command...>`: start an MCP server, and compare what started
  * with what `mcp.lock` pins while it runs.
  *
  * The client starts this in place of the server. The server is started at once, with the client's
@@ -41,7 +41,7 @@ import { open } from "node:fs/promises";
 import { constants } from "node:os";
 import { delimiter, isAbsolute } from "node:path";
 import type { Readable, Writable } from "node:stream";
-import { diffLockfiles, LOCKFILE_VERSION, redactArgs, redactCommand } from "@nulladrift/core";
+import { diffLockfiles, LOCKFILE_VERSION, redactArgs, redactCommand } from "@stanchit/core";
 import crossSpawn from "cross-spawn";
 import { expand } from "../config/expand";
 import type { ConfiguredStdio } from "../config/types";
@@ -301,9 +301,9 @@ function emit(report: RunReport, suffix = ""): void {
   const name = bold(visibleControls(report.server));
   if (report.status === "approved") {
     const artifact = report.artifact === "matches" ? ", and its artifact matches the pin" : report.artifact === "unverified" ? `; ${yellow("its artifact could not be checked from here")}` : "";
-    process.stderr.write(`nulladrift run: ${name} ${green("matches mcp.lock")}${artifact}${suffix === "" ? "" : dim(suffix)}\n`);
+    process.stderr.write(`stanchit run: ${name} ${green("matches mcp.lock")}${artifact}${suffix === "" ? "" : dim(suffix)}\n`);
   } else {
-    process.stderr.write(`nulladrift run: ${name} ${red(report.status === "unapproved" ? "is not approved by mcp.lock" : "differs from mcp.lock")} ${dim("(observe only: it was started anyway)")}\n`);
+    process.stderr.write(`stanchit run: ${name} ${red(report.status === "unapproved" ? "is not approved by mcp.lock" : "differs from mcp.lock")} ${dim("(observe only: it was started anyway)")}\n`);
   }
   for (const finding of report.findings) {
     if (report.status === "approved" && finding.severity === "note" && finding.kind === "server.artifact.unverified") continue;
@@ -386,7 +386,7 @@ export async function runRun(options: RunOptions): Promise<number> {
   }
   const [command, ...args] = options.command;
   if (command === undefined) {
-    process.stderr.write(`${red("run needs the server's command after --: nulladrift run --server <name> -- <command> [args...]")}\n`);
+    process.stderr.write(`${red("run needs the server's command after --: stanchit run --server <name> -- <command> [args...]")}\n`);
     return EXIT_INCOMPLETE;
   }
   // A relative log lands in the project, which a pull request controls, link and all.
@@ -410,7 +410,7 @@ export async function runRun(options: RunOptions): Promise<number> {
   const child = startServer(command, args, { stdio: "inherit", cwd: options.cwd, env, windowsHide: true });
   const exited = new Promise<number>((resolve) => {
     child.once("error", (error) => {
-      process.stderr.write(`nulladrift run: could not start ${visibleControls(redactCommand(command))}: ${(error as NodeJS.ErrnoException).code ?? visibleControls(error.message)}\n`);
+      process.stderr.write(`stanchit run: could not start ${visibleControls(redactCommand(command))}: ${(error as NodeJS.ErrnoException).code ?? visibleControls(error.message)}\n`);
       resolve(127);
     });
     child.once("exit", (code, signal) => resolve(code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 1)));
@@ -425,11 +425,11 @@ export async function runRun(options: RunOptions): Promise<number> {
       // The command with literal credentials left out, as the lock would hold it.
       if (options.log) {
         await appendLog(options.log, `${JSON.stringify({ ...report, command: [redactCommand(command), ...redactArgs(args)] })}\n`).catch((error: unknown) =>
-          process.stderr.write(`nulladrift run: could not write the log: ${visibleControls((error as Error).message ?? String(error))}\n`),
+          process.stderr.write(`stanchit run: could not write the log: ${visibleControls((error as Error).message ?? String(error))}\n`),
         );
       }
     })
-    .catch((error: unknown) => process.stderr.write(`nulladrift run: the comparison failed: ${visibleControls((error as Error).message ?? String(error))}\n`));
+    .catch((error: unknown) => process.stderr.write(`stanchit run: the comparison failed: ${visibleControls((error as Error).message ?? String(error))}\n`));
 
   const code = await exited;
   for (const signal of FORWARDED) process.off(signal, forward);
@@ -464,18 +464,18 @@ export function refusalOf(report: RunReport, lockPath: string): Refusal | undefi
   const fixes = new Set<string>();
   for (const kind of kinds) {
     if (kind === "lock.unreadable") fixes.add(`put the approved mcp.lock at ${lockPath}: --enforce starts nothing while the lock cannot be read`);
-    else if (kind === "server.unapproved") fixes.add(`approve it with \`nulladrift init\` or \`nulladrift review\` where mcp.lock is kept, and update ${here}`);
-    else if (kind === "server.unaudited") fixes.add(`audit it with \`nulladrift review\` where it can be reached, so mcp.lock pins what it lists, and update ${here}; or start it without --enforce`);
+    else if (kind === "server.unapproved") fixes.add(`approve it with \`stanchit init\` or \`stanchit review\` where mcp.lock is kept, and update ${here}`);
+    else if (kind === "server.unaudited") fixes.add(`audit it with \`stanchit review\` where it can be reached, so mcp.lock pins what it lists, and update ${here}; or start it without --enforce`);
     else if (kind === "server.artifact.unverified") fixes.add("--enforce starts nothing it cannot check: make the check above possible (the package registry in reach, nothing pointing the launcher elsewhere) and start it again");
-    else if (kind === "server.artifact.unpinned") fixes.add(`pin its package with \`nulladrift review\`, with the registry in reach, where mcp.lock is kept, and update ${here}`);
-    else fixes.add(`if the change is approved, accept it with \`nulladrift review\` where mcp.lock is kept and update ${here}; otherwise start the server as the lock pins it`);
+    else if (kind === "server.artifact.unpinned") fixes.add(`pin its package with \`stanchit review\`, with the registry in reach, where mcp.lock is kept, and update ${here}`);
+    else fixes.add(`if the change is approved, accept it with \`stanchit review\` where mcp.lock is kept and update ${here}; otherwise start the server as the lock pins it`);
   }
   const headline = !differs ? "could not be checked against mcp.lock" : report.status === "unapproved" ? "is not approved by mcp.lock" : "differs from mcp.lock";
   return { code: unchecked ? EXIT_INCOMPLETE : EXIT_DRIFT, headline, fixes: [...fixes] };
 }
 
 function emitRefusal(report: RunReport, refusal: Refusal): void {
-  process.stderr.write(`nulladrift run: ${bold(visibleControls(report.server))} ${red(`was not started: it ${refusal.headline}`)} ${dim("(--enforce)")}\n`);
+  process.stderr.write(`stanchit run: ${bold(visibleControls(report.server))} ${red(`was not started: it ${refusal.headline}`)} ${dim("(--enforce)")}\n`);
   for (const finding of report.findings) process.stderr.write(`  ${finding.severity} ${finding.kind}: ${visibleControls(finding.summary)}\n`);
   for (const fix of refusal.fixes) process.stderr.write(`  fix: ${visibleControls(fix)}\n`);
 }
@@ -487,7 +487,7 @@ function emitRelay(server: string, event: RelayEvent): void {
     case "withheld": {
       const what = event.noun === "instructions" ? "the server's instructions" : `${event.items.length} of ${event.listed} ${event.noun}${event.listed === 1 ? "" : "s"}`;
       const items = event.noun === "instructions" ? "" : `: ${event.items.map((entry) => `${shownItem(entry.item)} (${entry.why === "added" ? "new" : entry.why})`).join(", ")}`;
-      process.stderr.write(`nulladrift run: ${name}: ${yellow(`withheld ${what} from ${event.method}`)}, as mcp.lock does not approve ${event.items.length === 1 && event.noun !== "instructions" ? "it" : "them"}${items}\n`);
+      process.stderr.write(`stanchit run: ${name}: ${yellow(`withheld ${what} from ${event.method}`)}, as mcp.lock does not approve ${event.items.length === 1 && event.noun !== "instructions" ? "it" : "them"}${items}\n`);
       for (const finding of event.findings) process.stderr.write(`  ${finding.severity} ${finding.kind}${finding.member === undefined ? "" : ` ${visibleControls(finding.member)}`}: ${visibleControls(finding.summary)}\n`);
       for (const entry of event.items) {
         if (entry.why === "unreadable") process.stderr.write(`  ${event.noun} ${shownItem(entry.item)} could not be read, so it is not approved: ${visibleControls(entry.reason ?? "")}\n`);
@@ -496,15 +496,15 @@ function emitRelay(server: string, event: RelayEvent): void {
     }
     case "refused":
       process.stderr.write(
-        `nulladrift run: ${name}: ${red(`refused ${event.method} ${shownItem(event.item)}`)}: ${event.reason === "withheld" ? `the ${event.noun} was withheld, as it differs from mcp.lock` : `mcp.lock does not pin that ${event.noun}`}\n`,
+        `stanchit run: ${name}: ${red(`refused ${event.method} ${shownItem(event.item)}`)}: ${event.reason === "withheld" ? `the ${event.noun} was withheld, as it differs from mcp.lock` : `mcp.lock does not pin that ${event.noun}`}\n`,
       );
       return;
     case "unreadable":
-      process.stderr.write(`nulladrift run: ${name}: ${red(`could not read the answer to ${event.method}`)}, so the client was sent an error: ${visibleControls(event.reason)}\n`);
+      process.stderr.write(`stanchit run: ${name}: ${red(`could not read the answer to ${event.method}`)}, so the client was sent an error: ${visibleControls(event.reason)}\n`);
       return;
     case "dropped":
       process.stderr.write(
-        `nulladrift run: ${name}: ${yellow(visibleControls(event.reason))}; not passed on${event.failed.length > 0 ? `, and the client was sent an error for ${event.failed.join(", ")}` : ""}\n`,
+        `stanchit run: ${name}: ${yellow(visibleControls(event.reason))}; not passed on${event.failed.length > 0 ? `, and the client was sent an error for ${event.failed.join(", ")}` : ""}\n`,
       );
       return;
   }
@@ -539,7 +539,7 @@ async function runEnforced(options: RunOptions, command: string, args: string[])
     const path = options.log;
     const text = `${JSON.stringify({ time: new Date().toISOString(), server, lock: options.lockPath, ...entry })}\n`;
     logging = logging.then(() =>
-      appendLog(path, text).catch((error: unknown) => process.stderr.write(`nulladrift run: could not write the log: ${visibleControls((error as Error).message ?? String(error))}\n`)),
+      appendLog(path, text).catch((error: unknown) => process.stderr.write(`stanchit run: could not write the log: ${visibleControls((error as Error).message ?? String(error))}\n`)),
     );
     return logging;
   };
@@ -557,7 +557,7 @@ async function runEnforced(options: RunOptions, command: string, args: string[])
   try {
     report = await inspectLaunch({ server, command: options.command, lockPath: options.lockPath, cwd: options.cwd, env, provenance: options.provenance, timeoutMs: options.timeoutMs, lock });
   } catch (error) {
-    process.stderr.write(`nulladrift run: ${bold(visibleControls(server))} ${red("was not started: the comparison failed")} ${dim("(--enforce)")}: ${visibleControls((error as Error).message ?? String(error))}\n`);
+    process.stderr.write(`stanchit run: ${bold(visibleControls(server))} ${red("was not started: the comparison failed")} ${dim("(--enforce)")}: ${visibleControls((error as Error).message ?? String(error))}\n`);
     return EXIT_INCOMPLETE;
   }
   /*
@@ -585,7 +585,7 @@ async function runEnforced(options: RunOptions, command: string, args: string[])
   const child = startServer(command, args, { stdio: ["pipe", "pipe", "inherit"], cwd: options.cwd, env, windowsHide: true });
   const exited = new Promise<number>((resolve) => {
     child.once("error", (error) => {
-      process.stderr.write(`nulladrift run: could not start ${visibleControls(redactCommand(command))}: ${(error as NodeJS.ErrnoException).code ?? visibleControls(error.message)}\n`);
+      process.stderr.write(`stanchit run: could not start ${visibleControls(redactCommand(command))}: ${(error as NodeJS.ErrnoException).code ?? visibleControls(error.message)}\n`);
       resolve(127);
     });
     child.once("exit", (code, signal) => resolve(code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 1)));

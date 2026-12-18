@@ -4,12 +4,12 @@ This category was empty when the project was scoped. It is not any more, and it 
 than this page did. This is what the alternatives actually cover, so the positioning rests on
 something checkable.
 
-**Updated 9 December 2026 for nulladrift 0.27.0: one cell of nulladrift's column.** Runtime
+**Updated 9 December 2026 for stanchit 0.27.0: one cell of stanchit's column.** Runtime
 enforcement is now opt-in for local (stdio) servers, through `run --enforce` (note ¹⁴). Nothing
-else was measured again for it: the nine changes and every other cell of nulladrift's column are as
+else was measured again for it: the nine changes and every other cell of stanchit's column are as
 measured at 0.26.0, below, and no other tool's column changed.
 
-**Updated 9 December 2026 for nulladrift 0.26.0: nulladrift's column only.** The nine changes were
+**Updated 9 December 2026 for stanchit 0.26.0: stanchit's column only.** The nine changes were
 run again against the published 0.26.0, as they were against 0.24.0: each variant exits 1 with the
 same finding as before, and the unchanged server exits 0. Every row of its column was re-checked
 against the source at `v0.26.0`. It reads fifteen clients' configs, where 0.24.0 read fourteen:
@@ -17,8 +17,8 @@ Antigravity is new. Codex's include the MCP servers a skill's `agents/openai.yam
 install, pinned like a configured server. And a plugin's own MCP server, one that runs code from
 the plugin, is no longer only read as text: `init` and `review` start it in a Docker container with
 no network and pin the tools it lists, while `check` and `push` still never start it. Of the cells,
-only the client count changed. No other tool's column was read again for this. See [nulladrift's
-column at 0.26.0](#nulladrifts-column-at-0260).
+only the client count changed. No other tool's column was read again for this. See [stanchit's
+column at 0.26.0](#stanchits-column-at-0260).
 
 **Re-measured 9 December 2026: the three tools whose default branches had moved.** RugSnare,
 `mcp-warden` (DataScience-EngineeringExperts) and the xuange-hu `mcplock` were read again at their
@@ -31,8 +31,8 @@ this page had missed, and `mcp-warden`'s guard now checks one kind of server art
 Python zipapp, against a digest it is given. RugSnare's cells are unchanged. See [Read again on 9
 December 2026](#read-again-on-9-december-2026).
 
-**Updated 8 December 2026 for nulladrift 0.24.0, with three new rows read across every tool on
-this page.** Since 0.19.0, the last version this page checked, nulladrift pins the plugins a
+**Updated 8 December 2026 for stanchit 0.24.0, with three new rows read across every tool on
+this page.** Since 0.19.0, the last version this page checked, stanchit pins the plugins a
 repository's settings enable from outside it, starts and pins the MCP servers those plugins bring,
 and reads the skill and instruction files committed in the repository for text addressed to the
 model. The twenty other tools this page measures were read again at their default branch for
@@ -40,8 +40,8 @@ those three rows and for client allowlists. No other tool pins the plugins a rep
 Two pin the servers that plugins installed on one machine bring: heldfast for Claude Code, RugSnare
 for ZCode.
 Skill and instruction files are not new ground: heldfast and MCPSense scan them and fail a build on
-what they find, RugSnare pins them, and Snyk Agent Scan sends skills to its API; nulladrift reports
-what it finds and never fails on it. nulladrift's own column was re-checked against the 0.24.0
+what they find, RugSnare pins them, and Snyk Agent Scan sends skills to its API; stanchit reports
+what it finds and never fails on it. stanchit's own column was re-checked against the 0.24.0
 source and the nine changes were run again: it still catches all nine, and it reads fourteen
 clients' configs where this page said thirteen. See [The rows added on 8 December
 2026](#the-rows-added-on-8-december-2026).
@@ -57,9 +57,9 @@ Tencent's AI-Infra-Guard, keep no baseline and are under [Not in this category](
 **Re-measured 6 November 2026, and the result corrected two claims this project had been
 making.** The October reading found one serious competitor. There were then six.
 
-**Updated 8 November 2026 for nulladrift 0.6.0**, which closed two gaps this page recorded
+**Updated 8 November 2026 for stanchit 0.6.0**, which closed two gaps this page recorded
 against it: it pins the artifact behind each stdio server, and a reading can carry the CI
-provider's signed identity. Only nulladrift's column changed then.
+provider's signed identity. Only stanchit's column changed then.
 
 **Corrected 30 November 2026: two different projects are called `mcp-warden`.** This page said
 that coverage describing `mcp-warden` as writing a `warden.lock` was wrong. That is true of the
@@ -86,7 +86,7 @@ of them did it.
 | `v-identity` | server `serverInfo.version` |
 | `v-instructions` | server `instructions` |
 
-**nulladrift and the Vercel AI SDK were run** against all nine. The AI SDK's `fingerprintTools`
+**stanchit and the Vercel AI SDK were run** against all nine. The AI SDK's `fingerprintTools`
 is a library call, so it was driven directly with a `ToolSet` built the way its own MCP client
 builds one.
 
@@ -140,7 +140,7 @@ commits above.
 
 ### The rows added on 8 December 2026
 
-Three rows were added to the second table, each for something nulladrift gained after 0.19.0 that
+Three rows were added to the second table, each for something stanchit gained after 0.19.0 that
 a person choosing a tool would ask about:
 
 - **Pins plugins a repository enables.** One line in `.claude/settings.json`,
@@ -158,9 +158,9 @@ a person choosing a tool would ask about:
 
 Two candidates were left out. Plugin allowlists in client policy are part of the "Writes client
 allowlists" row (note ⁶), since no other tool writes any client allowlist. The outside content
-nulladrift only names (Zed's dev container extensions, Gemini CLI's remote agents,
+stanchit only names (Zed's dev container extensions, Gemini CLI's remote agents,
 `skills-lock.json`) pins nothing and would not help anyone choose. The client-config count stays
-the row it was, with nulladrift's list in note ¹².
+the row it was, with stanchit's list in note ¹².
 
 Every other tool this page measures was read for the three rows, and for the allowlist keys of
 note ⁶, at its default branch on 8 December 2026, the same way as before: from source, nothing executed, no
@@ -294,12 +294,12 @@ Of the plugin keys, skill file names and allowlist keys searched for on 8 Decemb
 in `mcplock`'s repository is a test of its GitHub Marketplace branding (`tests/test_action.py:63`);
 there is none in `mcp-warden`'s `src/`, and no allowlist key in RugSnare's `product/src/`.
 
-### nulladrift's column at 0.26.0
+### stanchit's column at 0.26.0
 
 Re-checked against the source at `v0.26.0` (`0ff8c9d`) on 9 December 2026. The nine changes were
 measured again, not derived, as they were for 0.24.0 (`a96356f8`): the fixture server, unchanged
 since 0.24.0, was pinned with `init`, then `check --json` was run against each variant, with
-`nulladrift@0.26.0` from npm and again with the CLI built at the tag. Both gave the same result:
+`stanchit@0.26.0` from npm and again with the CLI built at the tag. Both gave the same result:
 
 | Variant | Exit | Finding |
 | --- | :--: | --- |
@@ -365,7 +365,7 @@ of which, `DataScience-EngineeringExperts/mcp-warden`, is measured below.
 **`ftaakash/MCP-Lock`** (`26d9580`) is provenance, not drift. It reads npm attestations and PyPI
 provenance documents to verify what a package *is* before install. That is the layer `npm audit`
 and OSV occupy. Since 0.6.0 this project pins the same artifacts by content address and reports
-when they change, but it verifies no attestation: MCP-Lock asks who built a package, nulladrift
+when they change, but it verifies no attestation: MCP-Lock asks who built a package, stanchit
 asks whether it is still the bytes you approved. Worth watching anyway: see
 [Provenance](#the-gap-that-runs-the-other-way).
 
@@ -429,12 +429,12 @@ which is a different question, and running both is reasonable.
 
 ## Coverage
 
-✅ detected · ❌ missed. **Measured** for nulladrift and the AI SDK; **derived from source** for
+✅ detected · ❌ missed. **Measured** for stanchit and the AI SDK; **derived from source** for
 the rest. Fewest misses first.
 
 | Tool | Description | Input schema | `x-mcp-header` | Tool added | Title | Output schema | Annotation dropped | `serverInfo.version` | `instructions` | Missed, of nine |
 | --- | :--: | :--: | :--: | :--: | :--: | :--: | :--: | :--: | :--: | :--: |
-| **nulladrift** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | **0** |
+| **stanchit** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | **0** |
 | heldfast | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | 1 |
 | MCPSense | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌¹ | ✅ | 1 |
 | `mcpdrift` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | 1 |
@@ -477,7 +477,7 @@ the same name passes all of them, which is the postmark-mcp signal exactly.
 
 Beyond the per-change table, for the tools that pin more than tool definitions:
 
-| | nulladrift | heldfast | MCPSense | mcpdrift | mcplock<br/>xuange | mcplock<br/>nkwib | RugSnare | mcp-warden | legion-lock | MCPTrust |
+| | stanchit | heldfast | MCPSense | mcpdrift | mcplock<br/>xuange | mcplock<br/>nkwib | RugSnare | mcp-warden | legion-lock | MCPTrust |
 | --- | :--: | :--: | :--: | :--: | :--: | :--: | :--: | :--: | :--: | :--: |
 | Prompts | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ✅ |
 | Resources | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ |
@@ -534,7 +534,7 @@ settings, Copilot's `managed-settings.json`, Cursor's allowlist and Codex's `req
 which each client enforces. From 0.24.0 it also writes the marketplaces approved plugins come from
 into Claude Code's, Copilot's and Codex's files, and the servers each approved plugin brings with
 it; the same release fixed a Codex export with nothing approved, which had allowed every server.
-`--wrap` (0.17.0) allows a stdio server only when it is started through `nulladrift run`, and
+`--wrap` (0.17.0) allows a stdio server only when it is started through `stanchit run`, and
 control plane 0.5.0 offers the same allowlists, built from the organization's approvals, on its
 Policy page. Read again on 8 December 2026, no other tool's source writes a key of any of those
 formats, for servers or for marketplaces. Snyk Agent Scan's guard writes into Claude Code's
@@ -585,7 +585,7 @@ into `.rugsnare/pins.json`, and `skills diff` exits 1 when one changes; `scan` p
 ZCode plugin's `.mcp.json` names when no `--config` is given. Neither reads Claude Code's,
 Copilot's, Codex's or Devin's plugin settings in a repository.
 
-¹¹ nulladrift (0.23.0, `instructions/scan.ts`) reads `AGENTS.md` and `CLAUDE.md` at the repository
+¹¹ stanchit (0.23.0, `instructions/scan.ts`) reads `AGENTS.md` and `CLAUDE.md` at the repository
 root and the files in `.claude/skills/`, `.agents/skills/`, `.github/skills/`, `.claude/commands/`,
 `.claude/agents/` and `.github/agents/`, as information: it never fails a build, and pins nothing,
 since a reviewed pull request already covers them. The one exception is not their text: since
@@ -626,14 +626,14 @@ runs the copy it hashed (`stdio_zipapp.py:50-112`, `cli_guard.py:94,184`, `guard
 digest is the operator's to compute and supply: `warden.lock` records no artifact, and `pin` and
 `check` verify none. No other kind of server, an npm or PyPI package among them, is covered.
 
-¹⁴ Since 0.27.0, opt-in and for local (stdio) servers only: `nulladrift run --enforce` refuses to
+¹⁴ Since 0.27.0, opt-in and for local (stdio) servers only: `stanchit run --enforce` refuses to
 start a server that differs from `mcp.lock` or cannot be checked against it, and in a running
 session withholds changed or new tools, prompts, resources, resource templates and instructions
 before the client sees them, refusing calls to them (`packages/cli/src/commands/run.ts`,
 `packages/cli/src/mcp/relay.ts`). Without `--enforce`, `run` reports and starts the server anyway.
 Remote servers are not filtered and call arguments are not inspected. Tried in Claude Code 2.1.325
 on 9 December 2026: a tool whose description changed after it was pinned, and a new tool, never
-reached it. The nulladrift column above was measured at 0.26.0, before this.
+reached it. The stanchit column above was measured at 0.26.0, before this.
 
 ## The ones worth reading properly
 
@@ -889,7 +889,7 @@ recorded with the product documentation, which is not in this repository.
 - **Already on the Vercel AI SDK and only want tool drift:** use `fingerprintTools`. It is on the
   default path and costs nothing to adopt. You will need to store the baseline and decide what to
   do yourself. To compare against the `mcp.lock` your repository already reviewed instead, and on
-  every field `check` pins, `observeTools` from `@nulladrift/core` (since 0.17.0) goes between
+  every field `check` pins, `observeTools` from `@stanchit/core` (since 0.17.0) goes between
   `listTools()` and `toolsFromDefinitions()`.
 - **Want enforcement at call time:** MCPTrust, heldfast's guard and gateway, RugSnare's enforce
   mode, `mcp-warden`'s guard, or legion-lock's Claude Code hook. This project observes and records
@@ -924,7 +924,7 @@ Two options worth weighing. The first was taken in 0.17.0.
 
 - **Interoperate with the AI SDK** rather than compete. It is on the default path and has no
   baseline store. Taken, though not as an importer between `fingerprintTools` maps and `mcp.lock`:
-  `observeTools` in `@nulladrift/core` compares an AI SDK client's listing with the lock directly,
+  `observeTools` in `@stanchit/core` compares an AI SDK client's listing with the lock directly,
   and `lockToolFilter` does the same for the OpenAI Agents SDK.
 - **Compete on the control plane, not on field coverage.** heldfast already had `instructions`
   and `2026-07-28` in September, before this page said nobody else did. The coverage lead is the

@@ -11,21 +11,21 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { targetFromEnvironment, upsertComment, type CommentTarget } from "../src/report/comment";
 
-const MARKER = "<!-- nulladrift:surface -->";
+const MARKER = "<!-- stanchit:surface -->";
 const env = (values: Record<string, string>) => values as NodeJS.ProcessEnv;
 
 describe("where to comment, by CI", () => {
   it.each<[string, Record<string, string>, Partial<CommentTarget> | null]>([
     [
       "GitLab CI, in a merge request pipeline",
-      { GITLAB_CI: "true", CI_MERGE_REQUEST_IID: "3", CI_PROJECT_ID: "42", CI_API_V4_URL: "https://gitlab.acme.example/api/v4/", NULLADRIFT_GITLAB_TOKEN: "glpat" },
+      { GITLAB_CI: "true", CI_MERGE_REQUEST_IID: "3", CI_PROJECT_ID: "42", CI_API_V4_URL: "https://gitlab.acme.example/api/v4/", STANCHIT_GITLAB_TOKEN: "glpat" },
       { host: "gitlab", api: "https://gitlab.acme.example/api/v4", project: "42", mr: 3 },
     ],
-    ["GitLab CI on a branch", { GITLAB_CI: "true", CI_PROJECT_ID: "42", NULLADRIFT_GITLAB_TOKEN: "glpat" }, null],
+    ["GitLab CI on a branch", { GITLAB_CI: "true", CI_PROJECT_ID: "42", STANCHIT_GITLAB_TOKEN: "glpat" }, null],
     ["GitLab CI with only the job token, which cannot write notes", { GITLAB_CI: "true", CI_MERGE_REQUEST_IID: "3", CI_PROJECT_ID: "42", CI_JOB_TOKEN: "x" }, null],
     [
       "Bitbucket Pipelines, on a pull request",
-      { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_PR_ID: "5", BITBUCKET_WORKSPACE: "acme", BITBUCKET_REPO_SLUG: "web", NULLADRIFT_BITBUCKET_TOKEN: "bb" },
+      { BITBUCKET_BUILD_NUMBER: "9", BITBUCKET_PR_ID: "5", BITBUCKET_WORKSPACE: "acme", BITBUCKET_REPO_SLUG: "web", STANCHIT_BITBUCKET_TOKEN: "bb" },
       { host: "bitbucket", workspace: "acme", repo: "web", pr: 5 },
     ],
     [
@@ -35,37 +35,37 @@ describe("where to comment, by CI", () => {
     ],
     [
       "Azure Pipelines, on a GitHub pull request",
-      { TF_BUILD: "True", BUILD_REPOSITORY_PROVIDER: "GitHub", SYSTEM_PULLREQUEST_PULLREQUESTNUMBER: "12", BUILD_REPOSITORY_URI: "https://github.com/acme/web", NULLADRIFT_GITHUB_TOKEN: "g" },
+      { TF_BUILD: "True", BUILD_REPOSITORY_PROVIDER: "GitHub", SYSTEM_PULLREQUEST_PULLREQUESTNUMBER: "12", BUILD_REPOSITORY_URI: "https://github.com/acme/web", STANCHIT_GITHUB_TOKEN: "g" },
       { api: "https://api.github.com", repo: "acme/web", issue: 12 },
     ],
-    ["CircleCI, on a GitHub pull request", { CIRCLECI: "true", CIRCLE_PULL_REQUEST: "https://github.com/acme/web/pull/12", NULLADRIFT_GITHUB_TOKEN: "g" }, { repo: "acme/web", issue: 12 }],
+    ["CircleCI, on a GitHub pull request", { CIRCLECI: "true", CIRCLE_PULL_REQUEST: "https://github.com/acme/web/pull/12", STANCHIT_GITHUB_TOKEN: "g" }, { repo: "acme/web", issue: 12 }],
     ["CircleCI, with only GITHUB_TOKEN, which a server config could reach", { CIRCLECI: "true", CIRCLE_PULL_REQUEST: "https://github.com/acme/web/pull/12", GITHUB_TOKEN: "g" }, null],
     [
       "CircleCI, on a Bitbucket pull request",
-      { CIRCLECI: "true", CIRCLE_PULL_REQUEST: "https://bitbucket.org/acme/web/pull-requests/5", NULLADRIFT_BITBUCKET_TOKEN: "bb" },
+      { CIRCLECI: "true", CIRCLE_PULL_REQUEST: "https://bitbucket.org/acme/web/pull-requests/5", STANCHIT_BITBUCKET_TOKEN: "bb" },
       { host: "bitbucket", workspace: "acme", repo: "web", pr: 5 },
     ],
-    ["Buildkite, on a GitHub pull request", { BUILDKITE: "true", BUILDKITE_PULL_REQUEST: "7", BUILDKITE_REPO: "git@github.com:acme/web.git", NULLADRIFT_GITHUB_TOKEN: "g" }, { repo: "acme/web", issue: 7 }],
-    ["Buildkite, on a branch", { BUILDKITE: "true", BUILDKITE_PULL_REQUEST: "false", BUILDKITE_REPO: "git@github.com:acme/web.git", NULLADRIFT_GITHUB_TOKEN: "g" }, null],
+    ["Buildkite, on a GitHub pull request", { BUILDKITE: "true", BUILDKITE_PULL_REQUEST: "7", BUILDKITE_REPO: "git@github.com:acme/web.git", STANCHIT_GITHUB_TOKEN: "g" }, { repo: "acme/web", issue: 7 }],
+    ["Buildkite, on a branch", { BUILDKITE: "true", BUILDKITE_PULL_REQUEST: "false", BUILDKITE_REPO: "git@github.com:acme/web.git", STANCHIT_GITHUB_TOKEN: "g" }, null],
     [
       "Buildkite, on a self-managed GitLab merge request in a subgroup, its address named",
-      { BUILDKITE: "true", BUILDKITE_PULL_REQUEST: "8", BUILDKITE_REPO: "https://gitlab.acme.example/group/sub/web.git", NULLADRIFT_GITLAB_TOKEN: "glpat", NULLADRIFT_GITLAB_API_URL: "https://gitlab.acme.example/api/v4" },
+      { BUILDKITE: "true", BUILDKITE_PULL_REQUEST: "8", BUILDKITE_REPO: "https://gitlab.acme.example/group/sub/web.git", STANCHIT_GITLAB_TOKEN: "glpat", STANCHIT_GITLAB_API_URL: "https://gitlab.acme.example/api/v4" },
       { host: "gitlab", api: "https://gitlab.acme.example/api/v4", project: "group%2Fsub%2Fweb", mr: 8 },
     ],
     // The token goes to gitlab.com or an address the job names, never one made from a repository URL's host.
-    ["Jenkins, on another host with a GitLab token and no GitLab address", { JENKINS_URL: "https://ci.acme.example/", CHANGE_ID: "3", CHANGE_URL: "https://bitbucket.corp.example/projects/W/repos/web/pull-requests/3", NULLADRIFT_GITLAB_TOKEN: "glpat" }, null],
+    ["Jenkins, on another host with a GitLab token and no GitLab address", { JENKINS_URL: "https://ci.acme.example/", CHANGE_ID: "3", CHANGE_URL: "https://bitbucket.corp.example/projects/W/repos/web/pull-requests/3", STANCHIT_GITLAB_TOKEN: "glpat" }, null],
     [
       "Buildkite, on a pull request from a fork: the pipeline's repository, never the fork's",
-      { BUILDKITE: "true", BUILDKITE_PULL_REQUEST: "7", BUILDKITE_REPO: "git@github.com:acme/web.git", BUILDKITE_PULL_REQUEST_REPO: "git://github.com/attacker/web.git", NULLADRIFT_GITHUB_TOKEN: "g" },
+      { BUILDKITE: "true", BUILDKITE_PULL_REQUEST: "7", BUILDKITE_REPO: "git@github.com:acme/web.git", BUILDKITE_PULL_REQUEST_REPO: "git://github.com/attacker/web.git", STANCHIT_GITHUB_TOKEN: "g" },
       { repo: "acme/web", issue: 7 },
     ],
-    ["a token with a line break in it, which fetch would quote whole", { GITLAB_CI: "true", CI_MERGE_REQUEST_IID: "3", CI_PROJECT_ID: "42", NULLADRIFT_GITLAB_TOKEN: "glpat-x\nsecond" }, null],
+    ["a token with a line break in it, which fetch would quote whole", { GITLAB_CI: "true", CI_MERGE_REQUEST_IID: "3", CI_PROJECT_ID: "42", STANCHIT_GITLAB_TOKEN: "glpat-x\nsecond" }, null],
     [
       "Jenkins, on a GitLab merge request",
-      { JENKINS_URL: "https://ci.acme.example/", CHANGE_ID: "3", CHANGE_URL: "https://gitlab.com/group/web/-/merge_requests/3", NULLADRIFT_GITLAB_TOKEN: "glpat" },
+      { JENKINS_URL: "https://ci.acme.example/", CHANGE_ID: "3", CHANGE_URL: "https://gitlab.com/group/web/-/merge_requests/3", STANCHIT_GITLAB_TOKEN: "glpat" },
       { host: "gitlab", api: "https://gitlab.com/api/v4", project: "group%2Fweb", mr: 3 },
     ],
-    ["Jenkins, on a branch build", { JENKINS_URL: "https://ci.acme.example/", GIT_URL: "https://github.com/acme/web.git", NULLADRIFT_GITHUB_TOKEN: "g" }, null],
+    ["Jenkins, on a branch build", { JENKINS_URL: "https://ci.acme.example/", GIT_URL: "https://github.com/acme/web.git", STANCHIT_GITHUB_TOKEN: "g" }, null],
   ])("%s", (_, values, expected) => {
     const target = targetFromEnvironment(env(values));
     if (expected === null) expect(target).toBeNull();

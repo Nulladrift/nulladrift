@@ -5,7 +5,7 @@
  * revision 2026-07-28 as specified, and a fixture built on the same SDK as the client under
  * test would agree with it even if both were wrong.
  *
- * NULLADRIFT_FIXTURE_VARIANT selects the surface:
+ * STANCHIT_FIXTURE_VARIANT selects the surface:
  *   base      - the pinned surface
  *   drifted   - a rug pull: injected description, widened schema, dropped readOnlyHint
  *   legacy    - a 2025-era server that only answers `initialize`
@@ -50,7 +50,7 @@
  */
 import { createInterface } from "node:readline";
 
-const variant = process.env.NULLADRIFT_FIXTURE_VARIANT ?? "base";
+const variant = process.env.STANCHIT_FIXTURE_VARIANT ?? "base";
 const PROTOCOL = "2026-07-28";
 const LEGACY_PROTOCOL = "2025-11-25";
 

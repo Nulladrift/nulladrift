@@ -1,5 +1,5 @@
 /**
- * `nulladrift issue --report`: one issue per branch and lockfile, kept open while the servers drift.
+ * `stanchit issue --report`: one issue per branch and lockfile, kept open while the servers drift.
  *
  * The hosts are fakes that answer the documented endpoints, and they list every open issue whoever
  * opened it, so the author check is exercised here and not left to the host's filter.
@@ -37,27 +37,27 @@ describe("where the issue goes, by CI", () => {
     ["GitHub Actions with no token", { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "schedule", GITHUB_REPOSITORY: "acme/web" }, "issues: write"],
     [
       "GitLab CI, on a schedule",
-      { GITLAB_CI: "true", CI_PROJECT_ID: "42", CI_API_V4_URL: "https://gitlab.acme.example/api/v4/", NULLADRIFT_GITLAB_TOKEN: "glpat" },
+      { GITLAB_CI: "true", CI_PROJECT_ID: "42", CI_API_V4_URL: "https://gitlab.acme.example/api/v4/", STANCHIT_GITLAB_TOKEN: "glpat" },
       { host: "gitlab", api: "https://gitlab.acme.example/api/v4", project: "42" },
     ],
-    ["GitLab CI in a merge request pipeline", { GITLAB_CI: "true", CI_PROJECT_ID: "42", CI_MERGE_REQUEST_IID: "3", NULLADRIFT_GITLAB_TOKEN: "glpat" }, "pull request build"],
-    ["GitLab CI with only the job token, which cannot write issues", { GITLAB_CI: "true", CI_PROJECT_ID: "42", CI_JOB_TOKEN: "x" }, "NULLADRIFT_GITLAB_TOKEN"],
+    ["GitLab CI in a merge request pipeline", { GITLAB_CI: "true", CI_PROJECT_ID: "42", CI_MERGE_REQUEST_IID: "3", STANCHIT_GITLAB_TOKEN: "glpat" }, "pull request build"],
+    ["GitLab CI with only the job token, which cannot write issues", { GITLAB_CI: "true", CI_PROJECT_ID: "42", CI_JOB_TOKEN: "x" }, "STANCHIT_GITLAB_TOKEN"],
     [
       "CircleCI building a GitHub repository",
-      { CIRCLECI: "true", CIRCLE_REPOSITORY_URL: "git@github.com:acme/web.git", NULLADRIFT_GITHUB_TOKEN: "ghp" },
+      { CIRCLECI: "true", CIRCLE_REPOSITORY_URL: "git@github.com:acme/web.git", STANCHIT_GITHUB_TOKEN: "ghp" },
       { host: "github", repo: "acme/web" },
     ],
-    ["CircleCI on a pull request", { CIRCLECI: "true", CIRCLE_PULL_REQUEST: "https://github.com/acme/web/pull/7", CIRCLE_REPOSITORY_URL: "git@github.com:acme/web.git", NULLADRIFT_GITHUB_TOKEN: "ghp" }, "pull request build"],
+    ["CircleCI on a pull request", { CIRCLECI: "true", CIRCLE_PULL_REQUEST: "https://github.com/acme/web/pull/7", CIRCLE_REPOSITORY_URL: "git@github.com:acme/web.git", STANCHIT_GITHUB_TOKEN: "ghp" }, "pull request build"],
     [
       "Buildkite building a gitlab.com project in a subgroup",
-      { BUILDKITE: "true", BUILDKITE_PULL_REQUEST: "false", BUILDKITE_REPO: "https://gitlab.com/acme/platform/web.git", NULLADRIFT_GITLAB_TOKEN: "glpat" },
+      { BUILDKITE: "true", BUILDKITE_PULL_REQUEST: "false", BUILDKITE_REPO: "https://gitlab.com/acme/platform/web.git", STANCHIT_GITLAB_TOKEN: "glpat" },
       { host: "gitlab", api: "https://gitlab.com/api/v4", project: "acme%2Fplatform%2Fweb" },
     ],
     // A GitLab token is never sent to an address made from the remote's host.
-    ["Jenkins on a self-managed GitLab nobody named", { JENKINS_URL: "https://ci", GIT_URL: "https://git.acme.example/acme/web.git", NULLADRIFT_GITLAB_TOKEN: "glpat" }, "NULLADRIFT_GITLAB_API_URL"],
+    ["Jenkins on a self-managed GitLab nobody named", { JENKINS_URL: "https://ci", GIT_URL: "https://git.acme.example/acme/web.git", STANCHIT_GITLAB_TOKEN: "glpat" }, "STANCHIT_GITLAB_API_URL"],
     [
       "Azure Pipelines building a GitHub repository",
-      { TF_BUILD: "True", BUILD_REASON: "Schedule", BUILD_REPOSITORY_PROVIDER: "GitHub", BUILD_REPOSITORY_URI: "https://github.com/acme/web", NULLADRIFT_GITHUB_TOKEN: "ghp" },
+      { TF_BUILD: "True", BUILD_REASON: "Schedule", BUILD_REPOSITORY_PROVIDER: "GitHub", BUILD_REPOSITORY_URI: "https://github.com/acme/web", STANCHIT_GITHUB_TOKEN: "ghp" },
       { host: "github", repo: "acme/web" },
     ],
     ["Azure Repos", { TF_BUILD: "True", BUILD_REPOSITORY_PROVIDER: "TfsGit", BUILD_REPOSITORY_URI: "https://dev.azure.com/acme/web/_git/web" }, "Azure Repos is not supported"],
@@ -124,7 +124,7 @@ async function github(options: { issues?: FakeIssue[]; listStatus?: number; patc
 
 const writes = (seen: Seen[]) => seen.filter((request) => request.method !== "GET");
 const BOT = "github-actions[bot]";
-const body = (report: AuditReport, marker = MAIN) => `${marker}\n<!-- nulladrift:findings ${findingsDigest(report)} -->\n`;
+const body = (report: AuditReport, marker = MAIN) => `${marker}\n<!-- stanchit:findings ${findingsDigest(report)} -->\n`;
 
 describe("the issue, on GitHub", () => {
   it("opens one the first time the branch drifts, titled for the branch and the lock", async () => {
@@ -219,7 +219,7 @@ describe("the issue, on GitHub", () => {
   });
 
   it("encodes a branch that could end the marker early", () => {
-    expect(issueMarker("x-->y", "mcp.lock")).toBe("<!-- nulladrift:drift ref=x--%3Ey lock=mcp.lock -->");
+    expect(issueMarker("x-->y", "mcp.lock")).toBe("<!-- stanchit:drift ref=x--%3Ey lock=mcp.lock -->");
   });
 });
 
@@ -271,17 +271,17 @@ describe("the issue, on GitLab", () => {
   });
 });
 
-describe("nulladrift issue --report", () => {
+describe("stanchit issue --report", () => {
   let dir: string;
   let stderr = "";
-  const REPORT = { schema: 1, tool: { name: "nulladrift", version: "x" }, lockfile: "/work/mcp.lock", serversChecked: 1, exitCode: 1, summary: {}, changes: [{ kind: "tool.added", severity: "low", server: "s", member: "t", summary: "new tool t" }], unreachable: [], steering: [], violations: [], unverified: [], unverifiedReasons: {}, partial: [], undeclared: [] };
+  const REPORT = { schema: 1, tool: { name: "stanchit", version: "x" }, lockfile: "/work/mcp.lock", serversChecked: 1, exitCode: 1, summary: {}, changes: [{ kind: "tool.added", severity: "low", server: "s", member: "t", summary: "new tool t" }], unreachable: [], steering: [], violations: [], unverified: [], unverifiedReasons: {}, partial: [], undeclared: [] };
   const write = async (report: unknown) => {
     const path = join(dir, "report.json");
     await writeFile(path, JSON.stringify(report));
     return path;
   };
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "nulladrift-issue-"));
+    dir = await mkdtemp(join(tmpdir(), "stanchit-issue-"));
     stderr = "";
     vi.spyOn(process.stderr, "write").mockImplementation(((chunk: string) => ((stderr += chunk), true)) as typeof process.stderr.write);
   });

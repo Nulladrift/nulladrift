@@ -1,4 +1,4 @@
-/** `nulladrift telemetry <on|off|status>`, and the one-time offer shown after `init`. */
+/** `stanchit telemetry <on|off|status>`, and the one-time offer shown after `init`. */
 import { createInterface } from "node:readline/promises";
 import { EXIT_CLEAN, type ExitCode } from "../lib/exit";
 import { bold, dim, green, yellow } from "../lib/ui";
@@ -31,7 +31,7 @@ function privacyNotes(): string[] {
     dim(`The install id is random, generated on this machine, derived from nothing about you, and`),
     dim(`rotates every ${ROTATION_DAYS} days. It exists so reports can be grouped -- without it the numbers are`),
     dim("dominated by whoever runs CI most often. A report is sent only when the picture changes,"),
-    dim("not on every run. `nulladrift telemetry off` deletes the id along with the preference."),
+    dim("not on every run. `stanchit telemetry off` deletes the id along with the preference."),
   ];
 }
 
@@ -52,7 +52,7 @@ export async function maybeOfferTelemetry(): Promise<void> {
       "Nobody knows how often MCP tool definitions actually drift. If the answer is",
       '"almost never", this tool should not exist, and we would like to find that out.',
       "",
-      dim("nulladrift can send anonymous counts after a check. In full, this is everything it would send:"),
+      dim("stanchit can send anonymous counts after a check. In full, this is everything it would send:"),
       "",
       dim(await samplePayload()),
       "",

@@ -1,5 +1,5 @@
-/** `nulladrift init` -- discover servers, capture their surface, write the lock. */
-import { describeMarketplace, describeOrigin, originWhere, servedUndeclared, steeringSignals, surfaceCapabilities, surfaceText, type SteeringSignal } from "@nulladrift/core";
+/** `stanchit init` -- discover servers, capture their surface, write the lock. */
+import { describeMarketplace, describeOrigin, originWhere, servedUndeclared, steeringSignals, surfaceCapabilities, surfaceText, type SteeringSignal } from "@stanchit/core";
 import { describeSearch } from "../config/discover";
 import { lstat } from "node:fs/promises";
 import { captureAll, LaunchesNotStarted, unauditedToRecord, type CaptureResult } from "../audit";
@@ -78,9 +78,9 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
         red(`${options.lockPath} already exists.`),
         dim("init would replace the reviewed baseline with whatever the servers answer right now."),
         "",
-        `  nulladrift check          ${dim("see what moved")}`,
-        `  nulladrift review         ${dim("read each change and accept it")}`,
-        `  nulladrift init --force   ${dim("discard the existing lock and pin again from scratch")}`,
+        `  stanchit check          ${dim("see what moved")}`,
+        `  stanchit review         ${dim("read each change and accept it")}`,
+        `  stanchit init --force   ${dim("discard the existing lock and pin again from scratch")}`,
         "",
       ].join("\n"),
     );
@@ -133,7 +133,7 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
         dim("Looked in:"),
         dim(describeSearch(result.discovery.searched, result.discovery.filesRead)),
         ...PLUGIN_FILES.map((file) => dim(`  ${(pluginFiles.has(file) ? "read" : "absent").padEnd(6)}  ${file} (plugins)`)),
-        dim("Nothing was written. `nulladrift check` needs a lockfile, so it will fail until a"),
+        dim("Nothing was written. `stanchit check` needs a lockfile, so it will fail until a"),
         dim("config declaring at least one server exists."),
         "",
         ...renderOutsideSources(await outside),
@@ -319,8 +319,8 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
   lines.push(
     "",
     pinnedSomething
-      ? dim("Commit mcp.lock. `nulladrift check` in CI will fail if any of this changes.")
-      : dim("No lockfile was written. Fix the server(s) above and run `nulladrift init` again."),
+      ? dim("Commit mcp.lock. `stanchit check` in CI will fail if any of this changes.")
+      : dim("No lockfile was written. Fix the server(s) above and run `stanchit init` again."),
     "",
   );
   process.stdout.write(lines.join("\n"));

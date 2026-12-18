@@ -149,7 +149,7 @@ export interface Scratch {
 }
 
 export async function scratchRepository(options: GitOptions): Promise<Scratch> {
-  const dir = await mkdtemp(join(tmpdir(), "nulladrift-plugin-"));
+  const dir = await mkdtemp(join(tmpdir(), "stanchit-plugin-"));
   try {
     await runGit(["init", "--bare", "--quiet", dir], options);
   } catch (error) {
@@ -176,11 +176,11 @@ export async function fetchCommit(repo: string, url: string, want: { sha?: strin
   if (want.sha !== undefined) {
     if (!FULL_SHA.test(want.sha)) throw new GitError(`sha ${JSON.stringify(want.sha)} is not a full 40-character commit id`);
     try {
-      await runGit([...base, "--depth=1", "--", url, `${want.sha}:refs/nulladrift/want`], { ...options, cwd: repo });
-      return await commitOf(repo, "refs/nulladrift/want", options);
+      await runGit([...base, "--depth=1", "--", url, `${want.sha}:refs/stanchit/want`], { ...options, cwd: repo });
+      return await commitOf(repo, "refs/stanchit/want", options);
     } catch (error) {
       if (want.ref === undefined) throw error;
-      await runGit([...base, "--", url, `${refspecSource(want.ref)}:refs/nulladrift/ref`], { ...options, cwd: repo });
+      await runGit([...base, "--", url, `${refspecSource(want.ref)}:refs/stanchit/ref`], { ...options, cwd: repo });
       await runGit(["cat-file", "-e", `${want.sha}^{commit}`], { ...options, cwd: repo }).catch(() => {
         throw new GitError(`commit ${want.sha} is not reachable from ${want.ref}`);
       });
@@ -188,8 +188,8 @@ export async function fetchCommit(repo: string, url: string, want: { sha?: strin
     }
   }
   const source = want.ref === undefined ? "HEAD" : refspecSource(want.ref);
-  await runGit([...base, "--depth=1", "--", url, `${source}:refs/nulladrift/want`], { ...options, cwd: repo });
-  return commitOf(repo, "refs/nulladrift/want", options);
+  await runGit([...base, "--depth=1", "--", url, `${source}:refs/stanchit/want`], { ...options, cwd: repo });
+  return commitOf(repo, "refs/stanchit/want", options);
 }
 
 /** A ref as the source side of a refspec. A ref cannot start with `-` or hold a `:`, which would make it something else. */

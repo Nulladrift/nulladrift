@@ -1,4 +1,4 @@
-import type { AdvisoryFailLevel, CapabilityViolation, JudgedAdvisory, ServerSteering } from "@nulladrift/core";
+import type { AdvisoryFailLevel, CapabilityViolation, JudgedAdvisory, ServerSteering } from "@stanchit/core";
 import type { Change } from "../diff/types";
 import type { InstructionScan } from "../instructions/scan";
 import type { OutsideSources } from "../outside/scan";

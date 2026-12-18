@@ -8,7 +8,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { vi } from "vitest";
-import { compareVersions, type PinnedRelease } from "@nulladrift/core";
+import { compareVersions, type PinnedRelease } from "@stanchit/core";
 
 export const osvRecord = async (id: string): Promise<Record<string, unknown>> =>
   JSON.parse(await readFile(new URL(`../../core/test/fixtures/osv/${id}.json`, import.meta.url), "utf8")) as Record<string, unknown>;

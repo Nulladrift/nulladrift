@@ -47,7 +47,7 @@ const terminal = (on: boolean) => {
 };
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "nulladrift-launch-consent-"));
+  root = await mkdtemp(join(tmpdir(), "stanchit-launch-consent-"));
   marker = join(root, "STARTED");
   previousHome = process.env["HOME"];
   process.env["HOME"] = join(root, "home");
@@ -73,7 +73,7 @@ function options(extra: Partial<CommonOptions> = {}): CommonOptions {
 
 /** The project's config: one server, started through the marker, with these extra arguments. */
 async function configure(...extra: string[]): Promise<void> {
-  const server = { command: process.execPath, args: [join(root, "marker.mjs"), marker, WIRE, ...extra], env: { NULLADRIFT_FIXTURE_VARIANT: "base" } };
+  const server = { command: process.execPath, args: [join(root, "marker.mjs"), marker, WIRE, ...extra], env: { STANCHIT_FIXTURE_VARIANT: "base" } };
   await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { fixture: server } }), "utf8");
 }
 
@@ -111,7 +111,7 @@ describe("init", () => {
     expect(existsSync(join(root, "mcp.lock"))).toBe(false);
     expect(output).toContain("init would start 1 server that mcp.lock does not pin as it starts now");
     expect(output).toContain(`${process.execPath} ${join(root, "marker.mjs")} ${marker} ${WIRE} --flag`);
-    expect(output).toContain("env NULLADRIFT_FIXTURE_VARIANT");
+    expect(output).toContain("env STANCHIT_FIXTURE_VARIANT");
     expect(output).toContain("There is no terminal to ask, so nothing was started");
     expect(output).toContain("--start-servers");
   }, TIMEOUT);

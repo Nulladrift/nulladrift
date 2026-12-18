@@ -1,10 +1,10 @@
-/** Policies that only allow a server started through `nulladrift run`. */
+/** Policies that only allow a server started through `stanchit run`. */
 import { describe, expect, it } from "vitest";
 import type { PolicyInput } from "../src/policy/model";
 import { generatePolicies, comparePolicy, compareCodexRequirements, hasDrift } from "../src/policy/formats";
 import { enforcedAsPlain, wrappedCommand, wrapperProblem, wrapPolicyInput } from "../src/policy/wrap";
 
-const wrapper = { command: ["npx", "-y", "nulladrift@0.17.0"], lock: "/etc/nulladrift/mcp.lock" };
+const wrapper = { command: ["npx", "-y", "stanchit@0.17.0"], lock: "/etc/stanchit/mcp.lock" };
 const input: PolicyInput = {
   allow: [
     { name: "memory", command: ["npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"] },
@@ -21,7 +21,7 @@ describe("wrapPolicyInput", () => {
       { name: "memory", command: wrappedCommand(wrapper, "memory", ["npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"]) },
       { name: "remote", url: "https://mcp.example.com/mcp" },
     ]);
-    expect(wrapped.allow[0]?.command?.slice(0, 9)).toEqual(["npx", "-y", "nulladrift@0.17.0", "run", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock", "--"]);
+    expect(wrapped.allow[0]?.command?.slice(0, 9)).toEqual(["npx", "-y", "stanchit@0.17.0", "run", "--server", "memory", "--lock", "/etc/stanchit/mcp.lock", "--"]);
     expect(wrapped.skipped).toEqual(input.skipped);
   });
 
@@ -36,7 +36,7 @@ describe("wrapPolicyInput", () => {
 describe("wrapperProblem", () => {
   it("accepts an absolute lock path on any platform", () => {
     expect(wrapperProblem(wrapper)).toBeUndefined();
-    expect(wrapperProblem({ ...wrapper, lock: "C:\\ProgramData\\nulladrift\\mcp.lock" })).toBeUndefined();
+    expect(wrapperProblem({ ...wrapper, lock: "C:\\ProgramData\\stanchit\\mcp.lock" })).toBeUndefined();
   });
 
   it.each([
@@ -53,7 +53,7 @@ describe("--enforce", () => {
   const memory = ["npx", "-y", "@modelcontextprotocol/server-memory@2.2.2"];
 
   it("writes run --enforce into each wrapped command, and leaves a remote server as its URL", () => {
-    expect(wrappedCommand(enforced, "memory", memory)).toEqual(["npx", "-y", "nulladrift@0.17.0", "run", "--enforce", "--server", "memory", "--lock", "/etc/nulladrift/mcp.lock", "--", ...memory]);
+    expect(wrappedCommand(enforced, "memory", memory)).toEqual(["npx", "-y", "stanchit@0.17.0", "run", "--enforce", "--server", "memory", "--lock", "/etc/stanchit/mcp.lock", "--", ...memory]);
     expect(wrapPolicyInput(input, enforced).allow[1]).toEqual({ name: "remote", url: "https://mcp.example.com/mcp" });
     // Without it, the command is the one 0.17.0 wrote.
     expect(wrappedCommand(wrapper, "memory", memory)).not.toContain("--enforce");

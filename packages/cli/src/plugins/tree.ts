@@ -10,8 +10,8 @@
  * link is pinned. A git submodule is pinned by the commit it points at, and is a gap too, since its
  * files are not fetched.
  */
-import { steeringSignals, type SteeringSignal } from "@nulladrift/core";
-import { pluginFileRole } from "@nulladrift/core";
+import { steeringSignals, type SteeringSignal } from "@stanchit/core";
+import { pluginFileRole } from "@stanchit/core";
 import { posix } from "node:path";
 import { hashContent, sha256 } from "../lock/files";
 import { setOwn } from "../lib/own";

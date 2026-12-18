@@ -126,7 +126,7 @@ export async function measureInPlugin(
       continue;
     }
     if (runner === undefined) {
-      notMeasured(candidate, off ?? "check never starts a plugin's code, and its plugin's files changed since its tools were measured; `nulladrift review` measures it again");
+      notMeasured(candidate, off ?? "check never starts a plugin's code, and its plugin's files changed since its tools were measured; `stanchit review` measures it again");
       continue;
     }
     if (pin === undefined) {

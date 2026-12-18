@@ -1,5 +1,5 @@
 /** Terminal output helpers. Colour is a courtesy, never a carrier of meaning. */
-import { INVISIBLE_CHARACTERS } from "@nulladrift/core";
+import { INVISIBLE_CHARACTERS } from "@stanchit/core";
 
 const enabled =
   process.stdout.isTTY === true && process.env["NO_COLOR"] === undefined && process.env["TERM"] !== "dumb";

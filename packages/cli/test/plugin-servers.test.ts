@@ -48,11 +48,11 @@ let marker: string;
 let markerServer: string;
 let refuser: string;
 const saved: Record<string, string | undefined> = {};
-const ENV = ["NULLADRIFT_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN", "GITHUB_ACTIONS", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "LINEAR_SECRET", "TEAM_SECRET", "TEAM_NAME", "LINEAR_TOKEN", "LINEAR_ADMIN_TOKEN"];
+const ENV = ["STANCHIT_TEST_LOCAL_SOURCES", "HOME", "GITHUB_TOKEN", "GH_TOKEN", "GITHUB_ACTIONS", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "LINEAR_SECRET", "TEAM_SECRET", "TEAM_NAME", "LINEAR_TOKEN", "LINEAR_ADMIN_TOKEN"];
 
 beforeAll(async () => {
   for (const name of ENV) saved[name] = process.env[name];
-  process.env["NULLADRIFT_TEST_LOCAL_SOURCES"] = "1";
+  process.env["STANCHIT_TEST_LOCAL_SOURCES"] = "1";
   for (const name of ENV.slice(2)) delete process.env[name];
 
   const reply = (id: unknown, result: object) => ({
@@ -97,7 +97,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), "nulladrift-plugin-servers-")));
+  base = await realpath(await mkdtemp(join(tmpdir(), "stanchit-plugin-servers-")));
   root = join(base, "project");
   market = join(base, "market");
   marker = join(base, "started");
@@ -183,7 +183,7 @@ describe("a plugin's remote server", () => {
       expect(init.output).toContain("Pinned 1 server(s) and 1 plugin(s)");
       // Under its plugin, attributed to it.
       expect(init.output.indexOf(SERVER)).toBeGreaterThan(init.output.indexOf(`✓ ${KEY}`));
-      expect(init.output).toContain("lockfileVersion 4 and needs nulladrift 0.24.0 or later");
+      expect(init.output).toContain("lockfileVersion 4 and needs stanchit 0.24.0 or later");
       const text = await lockText();
       expect(JSON.parse(text).lockfileVersion).toBe(4);
       const lock = await readLockfile(join(root, "mcp.lock"));
@@ -223,7 +223,7 @@ describe("a plugin's remote server", () => {
       expect((await captured(() => runInit(options()))).result).toBe(EXIT_CLEAN);
       const text = await lockText();
       // What 0.23.0 reads: versions 2 and 3.
-      expect(() => parseLockfile(text, "mcp.lock", [2, 3])).toThrow("mcp.lock is lockfileVersion 4; this build understands 2 and 3. Upgrade nulladrift rather than letting it guess.");
+      expect(() => parseLockfile(text, "mcp.lock", [2, 3])).toThrow("mcp.lock is lockfileVersion 4; this build understands 2 and 3. Upgrade stanchit rather than letting it guess.");
       expect(parseLockfile(text, "mcp.lock").subjects[SERVER]).toBeDefined();
     },
     TIMEOUT,
@@ -674,7 +674,7 @@ describe("push and policy export", () => {
       expect(run.result).toBe(EXIT_CLEAN);
       expect(run.output).toContain("Policy for 2 approved server(s) and 1 approved plugin(s)");
       expect(run.output).toMatch(new RegExp(`${KEY}: marketplace file:.* on its default branch, which can change with nothing in this repository changing`));
-      const written = JSON.parse(await readFile(join(out, "claude-code", "managed-settings.d", "50-nulladrift.json"), "utf8")) as {
+      const written = JSON.parse(await readFile(join(out, "claude-code", "managed-settings.d", "50-stanchit.json"), "utf8")) as {
         allowedMcpServers: unknown[];
         strictKnownMarketplaces: Array<{ source: string; url: string }>;
         enabledPlugins: Record<string, boolean>;
