@@ -10,6 +10,10 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.31.0] - 2026-12-18
+
 ### Changed
 
 - **Renamed to Stanchit.** The CLI is published as `stanchit` and the engine as
@@ -24,7 +28,6 @@ telemetry). Renaming a change kind breaks every consumer that matched on it.
   it is exported again. The CI integrations take the new names (the CircleCI orb
   `stanchit/stanchit`, the Bitbucket pipe `stanchit/stanchit-pipe`, the Azure task, the GitLab
   component and the Buildkite plugin).
-
 ## [0.30.0] - 2026-12-14
 
 ### Added
