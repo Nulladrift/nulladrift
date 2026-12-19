@@ -24,7 +24,7 @@
           "listChanged": false
         }
       },
-      "instructions": "Origin context memory is available natively on this server as well as via REST /trial/* and /trial/mcp. Read-only discovery tools: origin_capabilities, origin_pilot, origin_trial. Bounded context-memory tools: trial_activate (pass the current terms version from GET /trial/terms), then context_put, context_get, context_list, context_delete, trial_export, trial_convert, account_delete using the returned bearer token in the Authorization header (never in tool arguments). REST path: GET /trial/terms, POST /trial/activate with {\"acceptTerms\":\"<version>\"}, then PUT or GET /trial/contexts/<name> with Authorization: Bearer <token>. The context store is bounded (5 contexts, 32 KB each, 7 days, 100 operations/day), stores only your lawful data, and runs no model inference. Not an A2A endpoint. Private verified capabilities are invitation-only: call origin_pilot.",
+      "instructions": "Origin context memory is available natively on this server as well as via REST /trial/* and /trial/mcp. Read-only discovery tools: origin_capabilities, origin_pilot, origin_trial. Call origin_trial first: it returns the current termsVersion and acceptance requirements. Bounded context-memory tools: trial_activate (pass acceptTerms set to that exact termsVersion), then context_put, context_get, context_list, context_delete, trial_export, trial_convert, account_delete. The token returned by trial_activate is shown once: store it in your own secret store or environment and reuse it in the Authorization: Bearer header on every authenticated call (never put it in tool arguments). REST path: GET /trial/terms, POST /trial/activate with {\"acceptTerms\":\"<termsVersion>\"}, then PUT or GET /trial/contexts/<name> with Authorization: Bearer <token>. The context store is bounded (5 contexts, 32 KB each, 7 days, 100 operations/day), stores only your lawful data, and runs no model inference. Failed stateful calls return structuredContent with error, code, recoverable and hint (for example unauthorized -> call trial_activate and resend with the Authorization header; invalid_terms -> use termsVersion from origin_trial). Not an A2A endpoint. Private verified capabilities are invitation-only: call origin_pilot. Current termsVersion: 2026-12-08. Call origin_trial for acceptance metadata; call trial_activate with acceptTerms=2026-12-08, store the one-time bearer token in your own secret store, and send it only in the Authorization header.",
       "tools": [
         {
           "name": "account_delete",
@@ -110,7 +110,7 @@
         {
           "name": "context_get",
           "title": "Read a stored bounded context object",
-          "description": "Read one stored context object unchanged for this trial identity. Send the trial bearer token in the Authorization header. Read-only; returns the exact JSON stored by context_put without interpreting it. Counts toward the daily operation limit.",
+          "description": "Read one stored context object unchanged for this trial identity. Send the trial bearer token in the Authorization header. Read-only; returns the exact JSON stored by context_put without interpreting it. Counts toward the daily operation limit. On refusal, structuredContent carries error, code, recoverable and hint: unauthorized means call trial_activate (acceptTerms from origin_trial) and resend with Authorization: Bearer <token>; not_found means call context_list.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -156,7 +156,7 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:9bc6d1091ab343233dc672b7623ef033aeaef36ba27578713d362e684b6d619c"
+          "digest": "sha256:bfd5a9ad2ff60ba409aee148bdcb8f100d7ceb73c4c7fabe7247b51196a33f4a"
         },
         {
           "name": "context_list",
@@ -367,7 +367,7 @@
         {
           "name": "origin_trial",
           "title": "Origin self-service context trial contract",
-          "description": "Read-only: returns the open, bounded self-service context trial contract: current terms lookup, activation, limits, REST steps and native MCP tools. The same trial tools are callable directly on this server (trial_activate, context_put/get/list/delete, trial_export, trial_convert, account_delete); activate with the current terms version from GET /trial/terms, then send the trial bearer token in the Authorization header. Context only; no model inference; no financial commitment. No side effects; no auth.",
+          "description": "Read-only: returns the open, bounded self-service context trial contract, including the live termsVersion, explicit acceptance requirements, authentication and credential-retention instructions, limits, REST steps, native MCP tools and a structured next-steps plan. Call this first; pass termsVersion as acceptTerms to trial_activate, store the one-time bearer token in your own secret store, then send it only in the Authorization header for context/export/account tools. Context only; no model inference; no financial commitment. No side effects; no auth.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {},
@@ -376,8 +376,30 @@
           "outputSchema": {
             "additionalProperties": true,
             "properties": {
+              "acceptance": {
+                "type": "object"
+              },
+              "authentication": {
+                "type": "object"
+              },
+              "credentialHandling": {
+                "type": "object"
+              },
+              "failureHandling": {
+                "type": "string"
+              },
+              "nextSteps": {
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              },
               "note": {
                 "type": "string"
+              },
+              "termsVersion": {
+                "description": "Current live terms version; pass exact value as acceptTerms to trial_activate. null when the live terms service is unreachable (fetch GET /trial/terms; never reuse an older static version).",
+                "type": ["string", "null"]
               },
               "trial": {
                 "type": "object"
@@ -397,17 +419,17 @@
             "openWorld": false,
             "readOnly": true
           },
-          "digest": "sha256:bfc2a7e1a7b6db00c1c59c04bb1d97f265f52e3b6b4fe95acaaf3c42ebf74a00"
+          "digest": "sha256:f6be1e65e4c5311d0db3cf424701ba753ed2cfa6b1c1430c73a5b926a2629ff8"
         },
         {
           "name": "trial_activate",
           "title": "Create a temporary bounded context identity",
-          "description": "Create a temporary trial identity for the isolated bounded context store (no signup, no financial commitment). Pass the current terms version from GET /trial/terms as acceptTerms. Returns a bearer token shown once; keep it secret and send it in the Authorization header for context/export/account tools. Not idempotent: each call creates a new identity, limited to 3 activations per address per day and 50 active identities globally. No model inference.",
+          "description": "Create a temporary trial identity for the isolated bounded context store (no signup, no financial commitment). Pass acceptTerms set to the exact termsVersion returned by origin_trial (or GET /trial/terms). Returns a bearer token shown once: store it in your own secret store or environment and send it only in the Authorization header for context/export/account tools (never in tool arguments). Not idempotent: each call creates a new identity, limited to 3 activations per address per day and 50 active identities globally. No model inference. On refusal, structuredContent carries error, code, recoverable and hint.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
               "acceptTerms": {
-                "description": "Current terms version string returned by GET /trial/terms. Acceptance is required and recorded.",
+                "description": "Exact current termsVersion returned by origin_trial (or GET /trial/terms). Explicit acceptance is required and recorded with the identity.",
                 "minLength": 1,
                 "type": "string"
               }
@@ -418,8 +440,18 @@
           "outputSchema": {
             "additionalProperties": true,
             "properties": {
+              "code": {
+                "description": "Structured error class on failure.",
+                "type": "string"
+              },
+              "credentialNote": {
+                "type": "string"
+              },
               "expiresAt": {
                 "type": "integer"
+              },
+              "hint": {
+                "type": "string"
               },
               "id": {
                 "type": "string"
@@ -427,11 +459,14 @@
               "limits": {
                 "type": "object"
               },
+              "recoverable": {
+                "type": "boolean"
+              },
               "terms": {
                 "type": "object"
               },
               "token": {
-                "description": "One-time bearer credential; keep secret.",
+                "description": "One-time bearer credential; store it now and keep it secret.",
                 "type": "string"
               }
             },
@@ -450,7 +485,7 @@
             "openWorld": false,
             "readOnly": false
           },
-          "digest": "sha256:2d8038b9d97ea0836f3c933adf40db44a361fb2e8054af5518fee485f39dd159"
+          "digest": "sha256:8e10c5f0c0217f48471c48c9034d2baaeba363a606c4b01c979f459b65fb39ea"
         },
         {
           "name": "trial_convert",
@@ -549,7 +584,7 @@
           "digest": "sha256:7ca554552c33dafef5cfcfd45b97fe65e15828ff7257a96d8199fc9e1d4fd238"
         }
       ],
-      "digest": "sha256:3e4ff7692484d20965fd53e86c48ac390d6fde01148daaaf5784a631ea09faa5"
+      "digest": "sha256:c89277fee313d3ac3f79c4722e44a64730d21a0c69962d8ea54cb119ca14ae86"
     }
   }
 }
